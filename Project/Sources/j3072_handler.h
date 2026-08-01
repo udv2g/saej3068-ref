@@ -1,7 +1,7 @@
 #ifndef J3072_HANDLER_H
 #define J3072_HANDLER_H
 
-enum {CERT_INCOMPLETE = 0, CERT_COMPLETE, SUNSPEC};
+enum {CERT_NOT_READY = 0, CERT_INCOMPLETE, CERT_COMPLETE, SUNSPEC};
 
 bool cert_parse(uint8_t ch);
 void cert_xmit(uint8_t ch, uint8_t page);

@@ -1,7 +1,7 @@
 #ifndef IDS_HANDLER_H
 #define IDS_HANDLER_H
 
-enum {ID_INCOMPLETE = 0, ID_COMPLETE, DATA};
+enum {ID_NOT_READY = 0, ID_INCOMPLETE, ID_COMPLETE, DATA};
 
 bool id_parse(uint8_t ch);
 void id_xmit(uint8_t ch, uint8_t page);

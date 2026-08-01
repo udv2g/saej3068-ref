@@ -2,7 +2,7 @@
 * 
 * Freescale Semiconductor Inc.
 * (c) Copyright 2013-2016 Freescale Semiconductor, Inc.
-* Copyright 2016-2023 NXP
+* Copyright 2016-2026 NXP
 * ALL RIGHTS RESERVED.
 * 
 ****************************************************************************//*!
@@ -13,7 +13,7 @@
 *
 * @version   1.0
 *
-* @date      Wed Oct 11 19:28:15 EDT 2023
+* @date      Sat Aug 01 12:55:06 EDT 2026
 *
 * @brief     Common LIN configuration, data structure
 *
@@ -21,9 +21,7 @@
 #include "lin_cfg.h"
 #include "lin.h"
 /* Mapping interface with hardware */
-
 const lin_hardware_name lin_virtual_ifc[LIN_NUM_OF_IFCS] = {SCI0, SCI1};
-
 /* Low level response buffer */
 l_u8 lin_lld_response_buffer[LIN_NUM_OF_IFCS][10];
  /* Successful transfer flags */
@@ -40,9 +38,7 @@ l_u8 lin_next_transmit[LIN_NUM_OF_IFCS];
 lin_word_status_str lin_word_status[LIN_NUM_OF_IFCS];
 /* current pid */
 l_u8 lin_current_pid[LIN_NUM_OF_IFCS];
-
 volatile l_u8 buffer_backup_data[8];
-volatile l_u8            lin_frame_updating_flag_tbl[LIN_NUM_OF_FRMS];
 
 /* definition and initialization of signal array */
 l_u8    lin_pFrameBuf[LIN_FRAME_BUF_SIZE] =
@@ -161,7 +157,7 @@ l_u8    lin_pFrameBuf[LIN_FRAME_BUF_SIZE] =
     ,0xff /* 117 : 11111111 */
     ,0xff /* 118 : 11111111 */
     ,0xff /* 119 : 11111111 */
-    ,0xff /* 120 : 11111111 */ /* start of frame LI0_SeID */
+    ,0xff /* 120 : 11111111 */ /* start of frame LI0_EvID */
   ,0xff /* 121 : 11111111 */
     ,0xff /* 122 : 11111111 */
     ,0xff /* 123 : 11111111 */
@@ -169,7 +165,7 @@ l_u8    lin_pFrameBuf[LIN_FRAME_BUF_SIZE] =
     ,0xff /* 125 : 11111111 */
     ,0xff /* 126 : 11111111 */
     ,0xff /* 127 : 11111111 */
-    ,0xff /* 128 : 11111111 */ /* start of frame LI0_EvID */
+    ,0xff /* 128 : 11111111 */ /* start of frame LI0_SeID */
   ,0xff /* 129 : 11111111 */
     ,0xff /* 130 : 11111111 */
     ,0xff /* 131 : 11111111 */
@@ -337,7 +333,7 @@ l_u8    lin_pFrameBuf[LIN_FRAME_BUF_SIZE] =
     ,0xff /* 293 : 11111111 */
     ,0xff /* 294 : 11111111 */
     ,0xff /* 295 : 11111111 */
-    ,0xff /* 296 : 11111111 */ /* start of frame LI1_SeID */
+    ,0xff /* 296 : 11111111 */ /* start of frame LI1_EvID */
   ,0xff /* 297 : 11111111 */
     ,0xff /* 298 : 11111111 */
     ,0xff /* 299 : 11111111 */
@@ -345,7 +341,7 @@ l_u8    lin_pFrameBuf[LIN_FRAME_BUF_SIZE] =
     ,0xff /* 301 : 11111111 */
     ,0xff /* 302 : 11111111 */
     ,0xff /* 303 : 11111111 */
-    ,0xff /* 304 : 11111111 */ /* start of frame LI1_EvID */
+    ,0xff /* 304 : 11111111 */ /* start of frame LI1_SeID */
   ,0xff /* 305 : 11111111 */
     ,0xff /* 306 : 11111111 */
     ,0xff /* 307 : 11111111 */
@@ -399,56 +395,56 @@ l_u8    lin_pFrameBuf[LIN_FRAME_BUF_SIZE] =
 /* definition and initialization of signal array */
 l_u8    lin_flag_handle_tbl[LIN_FLAG_BUF_SIZE] =
 {
-  0x00 /* 0: start of flag frame LI0_SeVersionList */
-  ,0x00 /* 1: */
-  ,0x00 /* 2: start of flag frame LI0_EvVersionList */
-  ,0x00 /* 3: */
-    ,0x00 /* 4: start of flag frame LI0_SeStatus */
-  ,0x00 /* 5: start of flag frame LI0_EvStatus */
-  ,0x00 /* 6: */
-    ,0x00 /* 7: start of flag frame LI0_EvPresentCurrents */
-  ,0x00 /* 8: start of flag frame LI0_SeNomVoltages */
-  ,0x00 /* 9: start of flag frame LI0_SeMaxCurrents */
-  ,0x00 /* 10: start of flag frame LI0_EvMaxVoltages */
-  ,0x00 /* 11: start of flag frame LI0_EvMinVoltages */
-  ,0x00 /* 12: start of flag frame LI0_EvMaxMinCurrents */
-  ,0x00 /* 13: start of flag frame LI0_CaProperties */
-  ,0x00 /* 14: start of flag frame LI0_SeInfoList */
-  ,0x00 /* 15: start of flag frame LI0_EvInfoList */
-  ,0x00 /* 16: start of flag frame LI0_StErrorList */
-  ,0x00 /* 17: start of flag frame LI0_EvErrorList */
-  ,0x00 /* 18: start of flag frame LI0_SeID */
-  ,0x00 /* 19: start of flag frame LI0_EvID */
-  ,0x00 /* 20: start of flag frame LI0_EvModeCtrl */
-  ,0x00 /* 21: start of flag frame LI0_SeModeCtrl */
-  ,0x00 /* 22: start of flag frame LI0_EvJ3072 */
-  ,0x00 /* 23: start of flag frame LI0_SeJ3072 */
-  ,0x00 /* 24: start of flag frame LI0_SeTargets1 */
-  ,0x00 /* 25: start of flag frame LI1_SeVersionList */
-  ,0x00 /* 26: */
-    ,0x00 /* 27: start of flag frame LI1_EvVersionList */
-  ,0x00 /* 28: */
-    ,0x00 /* 29: start of flag frame LI1_SeStatus */
-  ,0x00 /* 30: start of flag frame LI1_EvStatus */
-  ,0x00 /* 31: */
-    ,0x00 /* 32: start of flag frame LI1_EvPresentCurrents */
-  ,0x00 /* 33: start of flag frame LI1_SeNomVoltages */
-  ,0x00 /* 34: start of flag frame LI1_SeMaxCurrents */
-  ,0x00 /* 35: start of flag frame LI1_EvMaxVoltages */
-  ,0x00 /* 36: start of flag frame LI1_EvMinVoltages */
-  ,0x00 /* 37: start of flag frame LI1_EvMaxMinCurrents */
-  ,0x00 /* 38: start of flag frame LI1_CaProperties */
-  ,0x00 /* 39: start of flag frame LI1_SeInfoList */
-  ,0x00 /* 40: start of flag frame LI1_EvInfoList */
-  ,0x00 /* 41: start of flag frame LI1_StErrorList */
-  ,0x00 /* 42: start of flag frame LI1_EvErrorList */
-  ,0x00 /* 43: start of flag frame LI1_SeID */
-  ,0x00 /* 44: start of flag frame LI1_EvID */
-  ,0x00 /* 45: start of flag frame LI1_EvModeCtrl */
-  ,0x00 /* 46: start of flag frame LI1_SeModeCtrl */
-  ,0x00 /* 47: start of flag frame LI1_EvJ3072 */
-  ,0x00 /* 48: start of flag frame LI1_SeJ3072 */
-  ,0x00 /* 49: start of flag frame LI1_SeTargets1 */
+  0xFF /* 0: start of flag frame LI0_SeVersionList */
+  ,0xFF /* 1: */
+  ,0xFF /* 2: start of flag frame LI0_EvVersionList */
+  ,0xFF /* 3: */
+    ,0xFF /* 4: start of flag frame LI0_SeStatus */
+  ,0xFF /* 5: start of flag frame LI0_EvStatus */
+  ,0xFF /* 6: */
+    ,0xFF /* 7: start of flag frame LI0_EvPresentCurrents */
+  ,0xFF /* 8: start of flag frame LI0_SeNomVoltages */
+  ,0xFF /* 9: start of flag frame LI0_SeMaxCurrents */
+  ,0xFF /* 10: start of flag frame LI0_EvMaxVoltages */
+  ,0xFF /* 11: start of flag frame LI0_EvMinVoltages */
+  ,0xFF /* 12: start of flag frame LI0_EvMaxMinCurrents */
+  ,0xFF /* 13: start of flag frame LI0_CaProperties */
+  ,0xFF /* 14: start of flag frame LI0_SeInfoList */
+  ,0xFF /* 15: start of flag frame LI0_EvInfoList */
+  ,0xFF /* 16: start of flag frame LI0_StErrorList */
+  ,0xFF /* 17: start of flag frame LI0_EvErrorList */
+  ,0xFF /* 18: start of flag frame LI0_EvID */
+  ,0xFF /* 19: start of flag frame LI0_SeID */
+  ,0xFF /* 20: start of flag frame LI0_EvModeCtrl */
+  ,0xFF /* 21: start of flag frame LI0_SeModeCtrl */
+  ,0xFF /* 22: start of flag frame LI0_EvJ3072 */
+  ,0xFF /* 23: start of flag frame LI0_SeJ3072 */
+  ,0xFF /* 24: start of flag frame LI0_SeTargets1 */
+  ,0xFF /* 25: start of flag frame LI1_SeVersionList */
+  ,0xFF /* 26: */
+    ,0xFF /* 27: start of flag frame LI1_EvVersionList */
+  ,0xFF /* 28: */
+    ,0xFF /* 29: start of flag frame LI1_SeStatus */
+  ,0xFF /* 30: start of flag frame LI1_EvStatus */
+  ,0xFF /* 31: */
+    ,0xFF /* 32: start of flag frame LI1_EvPresentCurrents */
+  ,0xFF /* 33: start of flag frame LI1_SeNomVoltages */
+  ,0xFF /* 34: start of flag frame LI1_SeMaxCurrents */
+  ,0xFF /* 35: start of flag frame LI1_EvMaxVoltages */
+  ,0xFF /* 36: start of flag frame LI1_EvMinVoltages */
+  ,0xFF /* 37: start of flag frame LI1_EvMaxMinCurrents */
+  ,0xFF /* 38: start of flag frame LI1_CaProperties */
+  ,0xFF /* 39: start of flag frame LI1_SeInfoList */
+  ,0xFF /* 40: start of flag frame LI1_EvInfoList */
+  ,0xFF /* 41: start of flag frame LI1_StErrorList */
+  ,0xFF /* 42: start of flag frame LI1_EvErrorList */
+  ,0xFF /* 43: start of flag frame LI1_EvID */
+  ,0xFF /* 44: start of flag frame LI1_SeID */
+  ,0xFF /* 45: start of flag frame LI1_EvModeCtrl */
+  ,0xFF /* 46: start of flag frame LI1_SeModeCtrl */
+  ,0xFF /* 47: start of flag frame LI1_EvJ3072 */
+  ,0xFF /* 48: start of flag frame LI1_SeJ3072 */
+  ,0xFF /* 49: start of flag frame LI1_SeTargets1 */
 
 };
 
@@ -461,6 +457,7 @@ l_u8 lin_diag_signal_tbl[LIN_NUM_OF_IFCS][16];
 
 /*****************************sporadic frame*****************************/
 /*all sporadic frames for master node*/
+
 /**********************************  Frame table **********************************/
 const lin_frame_struct lin_frame_tbl[LIN_NUM_OF_FRMS] ={
     { LIN_FRM_UNCD, 8, LIN_RES_PUB, 0, 0, 2   , (l_u8*)0 }
@@ -478,8 +475,8 @@ const lin_frame_struct lin_frame_tbl[LIN_NUM_OF_FRMS] ={
     ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 96, 15, 1 , (l_u8*)0 }
     ,{ LIN_FRM_UNCD, 8, LIN_RES_PUB, 104, 16, 1 , (l_u8*)0 }
     ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 112, 17, 1 , (l_u8*)0 }
-    ,{ LIN_FRM_UNCD, 8, LIN_RES_PUB, 120, 18, 1 , (l_u8*)0 }
-    ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 128, 19, 1 , (l_u8*)0 }
+    ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 120, 18, 1 , (l_u8*)0 }
+    ,{ LIN_FRM_UNCD, 8, LIN_RES_PUB, 128, 19, 1 , (l_u8*)0 }
     ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 136, 20, 1 , (l_u8*)0 }
     ,{ LIN_FRM_UNCD, 8, LIN_RES_PUB, 144, 21, 1 , (l_u8*)0 }
     ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 152, 22, 1 , (l_u8*)0 }
@@ -502,8 +499,8 @@ const lin_frame_struct lin_frame_tbl[LIN_NUM_OF_FRMS] ={
     ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 272, 40, 1 , (l_u8*)0 }
     ,{ LIN_FRM_UNCD, 8, LIN_RES_PUB, 280, 41, 1 , (l_u8*)0 }
     ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 288, 42, 1 , (l_u8*)0 }
-    ,{ LIN_FRM_UNCD, 8, LIN_RES_PUB, 296, 43, 1 , (l_u8*)0 }
-    ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 304, 44, 1 , (l_u8*)0 }
+    ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 296, 43, 1 , (l_u8*)0 }
+    ,{ LIN_FRM_UNCD, 8, LIN_RES_PUB, 304, 44, 1 , (l_u8*)0 }
     ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 312, 45, 1 , (l_u8*)0 }
     ,{ LIN_FRM_UNCD, 8, LIN_RES_PUB, 320, 46, 1 , (l_u8*)0 }
     ,{ LIN_FRM_UNCD, 8, LIN_RES_SUB, 328, 47, 1 , (l_u8*)0 }
@@ -515,7 +512,11 @@ const lin_frame_struct lin_frame_tbl[LIN_NUM_OF_FRMS] ={
 };
 
 /*********************************** Frame flag Initialization **********************/
+/*************************** Frame flag for send/receive successfully ***************/
 l_bool lin_frame_flag_tbl[LIN_NUM_OF_FRMS] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+/*************************** Frame flag for updating signal in frame ****************/
+volatile l_u8 lin_frame_updating_flag_tbl[LIN_NUM_OF_FRMS] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+
 
 /**************************** Lin configuration Initialization ***********************/
 /* max_response_frame_timeout = round((1.4x(10+Nx10)xTbit)/Tbase_period) + 3 */
@@ -531,6 +532,7 @@ l_u8 LI1_lin_configuration_RAM[LI1_LIN_SIZE_OF_CFG]= {0x00, 0x00, 0x01, 0x02, 0x
 
 const l_u16  LI0_lin_configuration_ROM[LI0_LIN_SIZE_OF_CFG]= {0x0000, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x15, 0x16, 0x17, 0x18, 0x19, 0x3C, 0x3D ,0xFFFF};
 const l_u16  LI1_lin_configuration_ROM[LI1_LIN_SIZE_OF_CFG]= {0x0000, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x15, 0x16, 0x17, 0x18, 0x19, 0x3C, 0x3D ,0xFFFF};
+
 
 /**************** Node attributes Initialization  ****************************/
 
@@ -699,7 +701,7 @@ const lin_schedule_data LI1_Op252_data[21] = {
 /* (1.4*(34+10*(8+1))*1000/LIN_speed+jitter) ms, then rounded up to a value */
 /* that is multiple of time base */
 const lin_schedule_data LI0_MasterReqTable_data[1] = {
-   {LI0_MasterReq, 10, 0}
+   {LI0_MasterReq, 26, 0}
   
 };
 /******************** Schedule table Initialization ************************/
@@ -707,7 +709,7 @@ const lin_schedule_data LI0_MasterReqTable_data[1] = {
 /* (1.4*(34+10*(8+1))*1000/LIN_speed+jitter) ms, then rounded up to a value */
 /* that is multiple of time base */
 const lin_schedule_data LI0_SlaveRespTable_data[1] = {
-   {LI0_SlaveResp, 10, 0}
+   {LI0_SlaveResp, 26, 0}
   
 };
 /******************** Schedule table Initialization ************************/
@@ -715,7 +717,7 @@ const lin_schedule_data LI0_SlaveRespTable_data[1] = {
 /* (1.4*(34+10*(8+1))*1000/LIN_speed+jitter) ms, then rounded up to a value */
 /* that is multiple of time base */
 const lin_schedule_data LI1_MasterReqTable_data[1] = {
-   {LI1_MasterReq, 10, 0}
+   {LI1_MasterReq, 26, 0}
   
 };
 /******************** Schedule table Initialization ************************/
@@ -723,7 +725,7 @@ const lin_schedule_data LI1_MasterReqTable_data[1] = {
 /* (1.4*(34+10*(8+1))*1000/LIN_speed+jitter) ms, then rounded up to a value */
 /* that is multiple of time base */
 const lin_schedule_data LI1_SlaveRespTable_data[1] = {
-   {LI1_SlaveResp, 10, 0}
+   {LI1_SlaveResp, 26, 0}
   
 };
 
@@ -786,7 +788,6 @@ l_u8 LI1_lin_diag_services_flag[_LI1_DIAG_NUMBER_OF_SERVICES_] = {0,0,0,0,0};
 lin_tl_descriptor lin_tl_desc[LIN_NUM_OF_IFCS] = {
    /* interface_name = LI0 */
    {
-#pragma MESSAGE DISABLE C1825   
    &tx_single_pdu_data[LI0],          /* *pointer to transmit queue on TL */
    &rx_single_pdu_data[LI0],          /* *pointer to receive queue on TL */
    (lin_tl_pdu_data*)0,          /* tl_current_tx_pdu_ptr */
@@ -838,7 +839,7 @@ const lin_configuration lin_ifc_configuration[LIN_NUM_OF_IFCS] = {
    LIN_PROTOCOL_21,         /*lin_language_version */
    19200,            /*  baud_rate */
    _MASTER_,                 /*  function _SLAVE_ | _MASTER_*/
-   (lin_node_attribute*) 0,                        /*  node attribute is only used for slave node*/
+   0,                        /*  node attribute is only used for slave node*/
    /* LIN data pointer */
    &lin_lld_response_buffer[LI0][0],        /*  *response_buffer */
    &lin_successful_transfer[LI0],           /*  *lin_successful_transfer */
@@ -909,22 +910,13 @@ const lin_configuration lin_ifc_configuration[LIN_NUM_OF_IFCS] = {
 };
 /*************************** Node hardware configuration definition *************************/
 /* Node hardware configuration */
-#ifdef S12X
-lin_node lin_node_descrs[NUM_OF_SCI_CHANNEL]={
-   {(tSCI*)SCI0_ADDR, 0, 0xFF, UNINIT,  0, 0,(l_u8*)0, 0x00, (l_u8*)0, 0x80, 0, 0, 0, 0 },
-   {(tSCI*)SCI1_ADDR, 0, 0xFF, UNINIT,  0, 0,(l_u8*)0, 0x00, (l_u8*)0, 0x80, 0, 0, 0, 0 },
-   {(tSCI*)SCI2_ADDR, 0, 0xFF, UNINIT,  0, 0,(l_u8*)0, 0x00, (l_u8*)0, 0x80, 0, 0, 0, 0 },
-   {(tSCI*)SCI3_ADDR, 0, 0xFF, UNINIT,  0, 0,(l_u8*)0, 0x00, (l_u8*)0, 0x80, 0, 0, 0, 0 },
-   {(tSCI*)SCI4_ADDR, 0, 0xFF, UNINIT,  0, 0,(l_u8*)0, 0x00, (l_u8*)0, 0x80, 0, 0, 0, 0 },
-   {(tSCI*)SCI5_ADDR, 0, 0xFF, UNINIT,  0, 0,(l_u8*)0, 0x00, (l_u8*)0, 0x80, 0, 0, 0, 0 }
-};
-#else
 lin_node lin_node_descrs[NUM_OF_SCI_CHANNEL]={
    {(tSCI*)SCI0_ADDR, 0, 0xFF, UNINIT,  0, 0,(l_u8*)0, 0x00, (l_u8*)0, 0x80, 0, 0, 0, 0 },
    {(tSCI*)SCI1_ADDR, 0, 0xFF, UNINIT,  0, 0,(l_u8*)0, 0x00, (l_u8*)0, 0x80, 0, 0, 0, 0 },
    {(tSCI*)SCI2_ADDR, 0, 0xFF, UNINIT,  0, 0,(l_u8*)0, 0x00, (l_u8*)0, 0x80, 0, 0, 0, 0 }
+
 };
-#endif
+
 
 /*This ld_read_by_id_callout() function is used when the master node transmits a read by
  identifier request with an identifier in the user defined area (id from 32 to 63).

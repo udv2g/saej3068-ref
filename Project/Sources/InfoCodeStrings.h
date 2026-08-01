@@ -34,19 +34,19 @@ const char * const EV_Info_Codes[] = {  "Depricated_Unspecified",               
                                         "Interrupt_Clean",                       // 20      
                                         "Interrupt_Dirty",                       // 21      
                                         "Available_voltage_too_low",             // 22      
-                                        rsvd,                                    // 23      
-                                        rsvd,                                    // 24      
-                                        rsvd,                                    // 25      
-                                        rsvd,                                    // 26      
-                                        rsvd,                                    // 27      
-                                        rsvd,                                    // 28      
-                                        rsvd,                                    // 29      
-                                        rsvd,                                    // 2A      
-                                        rsvd,                                    // 2B      
-                                        rsvd,                                    // 2C      
-                                        rsvd,                                    // 2D      
+                                        "Charging_Delayed_lock",                 // 23      
+                                        "Paging_error",                          // 24      
+                                        "Load_requires_EvMinCurrentX",           // 25      
+                                        "HVESS_Full",                            // 26      
+                                        "Temporarily_Cannot_Charge",             // 27      
+                                        "Fatal_Charging_Error",                  // 28      
+                                        "Incompatible",                          // 29      
+                                        "Delayed_Identification",                // 2A      
+                                        "Disallowed_Identification",             // 2B      
+                                        "Prox_Power_Req",                        // 2C      
+                                        "Inlet_Over_temperature ",               // 2D      
                                         rsvd,                                    // 2E      
-                                        rsvd,                                    // 2F      
+                                        "Prox_Out_of_Range ",                    // 2F      
                                         rsvd,                                    // 30      
                                         rsvd,                                    // 31      
                                         rsvd,                                    // 32      
@@ -308,15 +308,15 @@ const char * const SE_Info_Codes[] = {  "Depricated_Unspecified",               
                                         "Comm_Fault",                            // 31      
                                         "Internal_Fault",                        // 32      
                                         "Available_voltage_too_low",             // 33      
-                                        rsvd,                                    // 34      
-                                        rsvd,                                    // 35      
-                                        rsvd,                                    // 36      
-                                        rsvd,                                    // 37      
-                                        rsvd,                                    // 38      
-                                        rsvd,                                    // 39      
-                                        rsvd,                                    // 3A      
-                                        rsvd,                                    // 3B      
-                                        rsvd,                                    // 3C      
+                                        "Paging_error",                          // 34      
+                                        "Incompatible",                          // 35      
+                                        "Delayed_Identification",                // 36      
+                                        "Delayed_Payment",                       // 37      
+                                        "Disallowed_Identification",             // 38      
+                                        "Cannot_Fill",                           // 39      
+                                        "Unlock_Req",                            // 3A      
+                                        "Prox_Power_Req",                        // 3B      
+                                        "Prox_Out_of_Range ",                    // 3C      
                                         rsvd,                                    // 3D      
                                         rsvd,                                    // 3E      
                                         rsvd,                                    // 3F      
