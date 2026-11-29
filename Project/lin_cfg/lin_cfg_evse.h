@@ -2200,49 +2200,57 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvErrorList]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvSelectedVersion(A) \    { \
+#define l_u8_wr_LI0_EvSelectedVersion(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvVersionList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvVersionList],\
          LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvStatus] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvStatus); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvPresentCurrents] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvPresentCurrents] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvPresentCurrents],\
          LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvPresentCurrents); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvMaxVoltages] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvMaxVoltages] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvMaxVoltages],\
          LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvMaxVoltages); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvMinVoltages] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvMinVoltages] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvMinVoltages],\
          LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvMinVoltages); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvMaxMinCurrents] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvMaxMinCurrents] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvMaxMinCurrents],\
          LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvMaxMinCurrents); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvInfoList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvInfoList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvInfoList],\
          LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvInfoList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvErrorList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSelectedVersion_EvErrorList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2259,13 +2267,15 @@ typedef enum {
     (LIN_TEST_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvResponseError_EvStatus], \
     LIN_BIT_OFFSET_LI0_EvResponseError_EvStatus))
 
-#define l_bool_wr_LI0_EvResponseError(A) \    {(A) ? \
+#define l_bool_wr_LI0_EvResponseError(A) \
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvResponseError_EvVersionList], \
     LIN_BIT_OFFSET_LI0_EvResponseError_EvVersionList)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvResponseError_EvVersionList], \
     LIN_BIT_OFFSET_LI0_EvResponseError_EvVersionList));\
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvResponseError_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvResponseError_EvVersionList);}\    {(A) ? \
+         LIN_FLAG_BIT_OFFSET_LI0_EvResponseError_EvVersionList);}\
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvResponseError_EvStatus], \
     LIN_BIT_OFFSET_LI0_EvResponseError_EvStatus)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvResponseError_EvStatus], \
@@ -2281,13 +2291,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusVer_EvStatus]) >> 1U) & 0x03U))
 
 
-#define l_u8_wr_LI0_EvStatusVer(A) \    { \
+#define l_u8_wr_LI0_EvStatusVer(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusVer_EvVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusVer_EvVersionList] & 0xf9U) | \
     (((A) << 1U) & 0x06U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusVer_EvVersionList],\
          LIN_FLAG_BIT_OFFSET_LI0_EvStatusVer_EvVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusVer_EvStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusVer_EvStatus] & 0xf9U) | \
     (((A) << 1U) & 0x06U)); \
@@ -2304,13 +2316,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusInit_EvStatus]) >> 3U) & 0x03U))
 
 
-#define l_u8_wr_LI0_EvStatusInit(A) \    { \
+#define l_u8_wr_LI0_EvStatusInit(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusInit_EvVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusInit_EvVersionList] & 0xe7U) | \
     (((A) << 3U) & 0x18U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusInit_EvVersionList],\
          LIN_FLAG_BIT_OFFSET_LI0_EvStatusInit_EvVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusInit_EvStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusInit_EvStatus] & 0xe7U) | \
     (((A) << 3U) & 0x18U)); \
@@ -2327,13 +2341,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusOp_EvStatus]) >> 5U) & 0x03U))
 
 
-#define l_u8_wr_LI0_EvStatusOp(A) \    { \
+#define l_u8_wr_LI0_EvStatusOp(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusOp_EvVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusOp_EvVersionList] & 0x9fU) | \
     (((A) << 5U) & 0x60U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusOp_EvVersionList],\
          LIN_FLAG_BIT_OFFSET_LI0_EvStatusOp_EvVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusOp_EvStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvStatusOp_EvStatus] & 0x9fU) | \
     (((A) << 5U) & 0x60U)); \
@@ -2350,13 +2366,15 @@ typedef enum {
     (LIN_TEST_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvAwake_EvStatus], \
     LIN_BIT_OFFSET_LI0_EvAwake_EvStatus))
 
-#define l_bool_wr_LI0_EvAwake(A) \    {(A) ? \
+#define l_bool_wr_LI0_EvAwake(A) \
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvAwake_EvVersionList], \
     LIN_BIT_OFFSET_LI0_EvAwake_EvVersionList)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvAwake_EvVersionList], \
     LIN_BIT_OFFSET_LI0_EvAwake_EvVersionList));\
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvAwake_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvAwake_EvVersionList);}\    {(A) ? \
+         LIN_FLAG_BIT_OFFSET_LI0_EvAwake_EvVersionList);}\
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvAwake_EvStatus], \
     LIN_BIT_OFFSET_LI0_EvAwake_EvStatus)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvAwake_EvStatus], \
@@ -2369,7 +2387,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvVersionPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvVersionPageNumber(A) \    { \
+#define l_u8_wr_LI0_EvVersionPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvVersionPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvVersionPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2383,7 +2402,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvSupportedVersion1(A) \    { \
+#define l_u8_wr_LI0_EvSupportedVersion1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2397,7 +2417,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvSupportedVersion2(A) \    { \
+#define l_u8_wr_LI0_EvSupportedVersion2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2411,7 +2432,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvSupportedVersion3(A) \    { \
+#define l_u8_wr_LI0_EvSupportedVersion3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2425,7 +2447,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvSupportedVersion4(A) \    { \
+#define l_u8_wr_LI0_EvSupportedVersion4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2439,7 +2462,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvSupportedVersion5(A) \    { \
+#define l_u8_wr_LI0_EvSupportedVersion5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvSupportedVersion5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2453,7 +2477,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvRequestedCurrentL1(A) \    { \
+#define l_u8_wr_LI0_EvRequestedCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2467,7 +2492,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvRequestedCurrentL2(A) \    { \
+#define l_u8_wr_LI0_EvRequestedCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2481,7 +2507,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvRequestedCurrentL3(A) \    { \
+#define l_u8_wr_LI0_EvRequestedCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2495,7 +2522,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvRequestedCurrentN(A) \    { \
+#define l_u8_wr_LI0_EvRequestedCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvRequestedCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2524,37 +2552,43 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_StErrorList]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeSelectedVersion(A) \    { \
+#define l_u8_wr_LI0_SeSelectedVersion(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_SeVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_SeVersionList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeVersionList],\
          LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_SeStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_SeStatus] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeStatus); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_SeNomVoltages] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_SeNomVoltages] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeNomVoltages],\
          LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeNomVoltages); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_SeMaxCurrents] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_SeMaxCurrents] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeMaxCurrents],\
          LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeMaxCurrents); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_SeInfoList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_SeInfoList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeInfoList],\
          LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeInfoList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_StErrorList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSelectedVersion_StErrorList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2571,13 +2605,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusVer_SeStatus]) >> 1U) & 0x03U))
 
 
-#define l_u8_wr_LI0_SeStatusVer(A) \    { \
+#define l_u8_wr_LI0_SeStatusVer(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusVer_SeVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusVer_SeVersionList] & 0xf9U) | \
     (((A) << 1U) & 0x06U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusVer_SeVersionList],\
          LIN_FLAG_BIT_OFFSET_LI0_SeStatusVer_SeVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusVer_SeStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusVer_SeStatus] & 0xf9U) | \
     (((A) << 1U) & 0x06U)); \
@@ -2594,13 +2630,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusInit_SeStatus]) >> 3U) & 0x03U))
 
 
-#define l_u8_wr_LI0_SeStatusInit(A) \    { \
+#define l_u8_wr_LI0_SeStatusInit(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusInit_SeVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusInit_SeVersionList] & 0xe7U) | \
     (((A) << 3U) & 0x18U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusInit_SeVersionList],\
          LIN_FLAG_BIT_OFFSET_LI0_SeStatusInit_SeVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusInit_SeStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusInit_SeStatus] & 0xe7U) | \
     (((A) << 3U) & 0x18U)); \
@@ -2617,13 +2655,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusOp_SeStatus]) >> 5U) & 0x03U))
 
 
-#define l_u8_wr_LI0_SeStatusOp(A) \    { \
+#define l_u8_wr_LI0_SeStatusOp(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusOp_SeVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusOp_SeVersionList] & 0x9fU) | \
     (((A) << 5U) & 0x60U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusOp_SeVersionList],\
          LIN_FLAG_BIT_OFFSET_LI0_SeStatusOp_SeVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusOp_SeStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeStatusOp_SeStatus] & 0x9fU) | \
     (((A) << 5U) & 0x60U)); \
@@ -2637,7 +2677,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeVersionPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeVersionPageNumber(A) \    { \
+#define l_u8_wr_LI0_SeVersionPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeVersionPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeVersionPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2651,7 +2692,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeSupportedVersion1(A) \    { \
+#define l_u8_wr_LI0_SeSupportedVersion1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2665,7 +2707,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeSupportedVersion2(A) \    { \
+#define l_u8_wr_LI0_SeSupportedVersion2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2679,7 +2722,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeSupportedVersion3(A) \    { \
+#define l_u8_wr_LI0_SeSupportedVersion3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2693,7 +2737,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeSupportedVersion4(A) \    { \
+#define l_u8_wr_LI0_SeSupportedVersion4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2707,7 +2752,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeSupportedVersion5(A) \    { \
+#define l_u8_wr_LI0_SeSupportedVersion5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeSupportedVersion5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2721,7 +2767,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeAvailableCurrentL1(A) \    { \
+#define l_u8_wr_LI0_SeAvailableCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2735,7 +2782,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeAvailableCurrentL2(A) \    { \
+#define l_u8_wr_LI0_SeAvailableCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2749,7 +2797,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeAvailableCurrentL3(A) \    { \
+#define l_u8_wr_LI0_SeAvailableCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2763,7 +2812,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeAvailableCurrentN(A) \    { \
+#define l_u8_wr_LI0_SeAvailableCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeAvailableCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2777,7 +2827,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvPresentCurrentL1(A) \    { \
+#define l_u8_wr_LI0_EvPresentCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2791,7 +2842,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvPresentCurrentL2(A) \    { \
+#define l_u8_wr_LI0_EvPresentCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2805,7 +2857,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvPresentCurrentL3(A) \    { \
+#define l_u8_wr_LI0_EvPresentCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2819,7 +2872,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvPresentCurrentN(A) \    { \
+#define l_u8_wr_LI0_EvPresentCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPresentCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2833,7 +2887,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeNomVoltageL1N] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeNomVoltageL1N + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_SeNomVoltageL1N(A) \    { \
+#define l_u16_wr_LI0_SeNomVoltageL1N(A) \
+    { \
     buffer_backup_data[1U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeNomVoltageL1N]; \
     lin_frame_updating_flag_tbl[LI0_SeNomVoltages] |= (1U << 1); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeNomVoltageL1N] = \
@@ -2855,7 +2910,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeNomVoltageLL] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeNomVoltageLL + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_SeNomVoltageLL(A) \    { \
+#define l_u16_wr_LI0_SeNomVoltageLL(A) \
+    { \
     buffer_backup_data[3U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeNomVoltageLL]; \
     lin_frame_updating_flag_tbl[LI0_SeNomVoltages] |= (1U << 3); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeNomVoltageLL] = \
@@ -2877,7 +2933,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeFrequency]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeFrequency(A) \    { \
+#define l_u8_wr_LI0_SeFrequency(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeFrequency] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeFrequency] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2891,7 +2948,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeMaxCurrentL1(A) \    { \
+#define l_u8_wr_LI0_SeMaxCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2905,7 +2963,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeMaxCurrentL2(A) \    { \
+#define l_u8_wr_LI0_SeMaxCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2919,7 +2978,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeMaxCurrentL3(A) \    { \
+#define l_u8_wr_LI0_SeMaxCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2933,7 +2993,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeMaxCurrentN(A) \    { \
+#define l_u8_wr_LI0_SeMaxCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeMaxCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2947,7 +3008,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeConnectionType]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeConnectionType(A) \    { \
+#define l_u8_wr_LI0_SeConnectionType(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeConnectionType] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeConnectionType] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -2961,7 +3023,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxVoltageL1N] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxVoltageL1N + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_EvMaxVoltageL1N(A) \    { \
+#define l_u16_wr_LI0_EvMaxVoltageL1N(A) \
+    { \
     buffer_backup_data[1U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxVoltageL1N]; \
     lin_frame_updating_flag_tbl[LI0_EvMaxVoltages] |= (1U << 1); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxVoltageL1N] = \
@@ -2983,7 +3046,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxVoltageLL] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxVoltageLL + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_EvMaxVoltageLL(A) \    { \
+#define l_u16_wr_LI0_EvMaxVoltageLL(A) \
+    { \
     buffer_backup_data[3U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxVoltageLL]; \
     lin_frame_updating_flag_tbl[LI0_EvMaxVoltages] |= (1U << 3); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxVoltageLL] = \
@@ -3005,7 +3069,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvFrequencies]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvFrequencies(A) \    { \
+#define l_u8_wr_LI0_EvFrequencies(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvFrequencies] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvFrequencies] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3019,7 +3084,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinVoltageL1N] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinVoltageL1N + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_EvMinVoltageL1N(A) \    { \
+#define l_u16_wr_LI0_EvMinVoltageL1N(A) \
+    { \
     buffer_backup_data[1U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinVoltageL1N]; \
     lin_frame_updating_flag_tbl[LI0_EvMinVoltages] |= (1U << 1); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinVoltageL1N] = \
@@ -3041,7 +3107,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinVoltageLL] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinVoltageLL + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_EvMinVoltageLL(A) \    { \
+#define l_u16_wr_LI0_EvMinVoltageLL(A) \
+    { \
     buffer_backup_data[3U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinVoltageLL]; \
     lin_frame_updating_flag_tbl[LI0_EvMinVoltages] |= (1U << 3); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinVoltageLL] = \
@@ -3063,7 +3130,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvConnectionType]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvConnectionType(A) \    { \
+#define l_u8_wr_LI0_EvConnectionType(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvConnectionType] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvConnectionType] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3077,7 +3145,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvMaxCurrentL1(A) \    { \
+#define l_u8_wr_LI0_EvMaxCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3091,7 +3160,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvMaxCurrentL2(A) \    { \
+#define l_u8_wr_LI0_EvMaxCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3105,7 +3175,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvMaxCurrentL3(A) \    { \
+#define l_u8_wr_LI0_EvMaxCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3119,7 +3190,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvMaxCurrentN(A) \    { \
+#define l_u8_wr_LI0_EvMaxCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMaxCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3133,7 +3205,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvMinCurrentL1(A) \    { \
+#define l_u8_wr_LI0_EvMinCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3147,7 +3220,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvMinCurrentL2(A) \    { \
+#define l_u8_wr_LI0_EvMinCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3161,7 +3235,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvMinCurrentL3(A) \    { \
+#define l_u8_wr_LI0_EvMinCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvMinCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3175,7 +3250,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvInfoEntry1(A) \    { \
+#define l_u8_wr_LI0_EvInfoEntry1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3189,7 +3265,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvInfoEntry2(A) \    { \
+#define l_u8_wr_LI0_EvInfoEntry2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3203,7 +3280,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvInfoEntry3(A) \    { \
+#define l_u8_wr_LI0_EvInfoEntry3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3217,7 +3295,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvInfoEntry4(A) \    { \
+#define l_u8_wr_LI0_EvInfoEntry4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3231,7 +3310,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvInfoEntry5(A) \    { \
+#define l_u8_wr_LI0_EvInfoEntry5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3245,7 +3325,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry6]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvInfoEntry6(A) \    { \
+#define l_u8_wr_LI0_EvInfoEntry6(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry6] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoEntry6] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3259,7 +3340,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeInfoEntry1(A) \    { \
+#define l_u8_wr_LI0_SeInfoEntry1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3273,7 +3355,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeInfoEntry2(A) \    { \
+#define l_u8_wr_LI0_SeInfoEntry2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3287,7 +3370,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeInfoEntry3(A) \    { \
+#define l_u8_wr_LI0_SeInfoEntry3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3301,7 +3385,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeInfoEntry4(A) \    { \
+#define l_u8_wr_LI0_SeInfoEntry4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3315,7 +3400,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeInfoEntry5(A) \    { \
+#define l_u8_wr_LI0_SeInfoEntry5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3329,7 +3415,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry6]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeInfoEntry6(A) \    { \
+#define l_u8_wr_LI0_SeInfoEntry6(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry6] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoEntry6] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3343,7 +3430,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvInfoPageNumber(A) \    { \
+#define l_u8_wr_LI0_EvInfoPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInfoPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3357,7 +3445,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeInfoPageNumber(A) \    { \
+#define l_u8_wr_LI0_SeInfoPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInfoPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3371,7 +3460,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaVersion]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_CaVersion(A) \    { \
+#define l_u8_wr_LI0_CaVersion(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaVersion] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaVersion] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3385,7 +3475,8 @@ typedef enum {
     (LIN_TEST_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaResponseError], \
     LIN_BIT_OFFSET_LI0_CaResponseError))
 
-#define l_bool_wr_LI0_CaResponseError(A) \    {(A) ? \
+#define l_bool_wr_LI0_CaResponseError(A) \
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaResponseError], \
     LIN_BIT_OFFSET_LI0_CaResponseError)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaResponseError], \
@@ -3397,7 +3488,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxVoltage] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxVoltage + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_CaMaxVoltage(A) \    { \
+#define l_u16_wr_LI0_CaMaxVoltage(A) \
+    { \
     buffer_backup_data[2U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxVoltage]; \
     lin_frame_updating_flag_tbl[LI0_CaProperties] |= (1U << 2); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxVoltage] = \
@@ -3419,7 +3511,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_CaMaxCurrentL1(A) \    { \
+#define l_u8_wr_LI0_CaMaxCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3433,7 +3526,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_CaMaxCurrentL2(A) \    { \
+#define l_u8_wr_LI0_CaMaxCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3447,7 +3541,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_CaMaxCurrentL3(A) \    { \
+#define l_u8_wr_LI0_CaMaxCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3461,7 +3556,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_CaMaxCurrentN(A) \    { \
+#define l_u8_wr_LI0_CaMaxCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_CaMaxCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3475,7 +3571,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_StErrorPageNumber(A) \    { \
+#define l_u8_wr_LI0_StErrorPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3489,7 +3586,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_StErrorCode1(A) \    { \
+#define l_u8_wr_LI0_StErrorCode1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3503,7 +3601,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_StErrorCode2(A) \    { \
+#define l_u8_wr_LI0_StErrorCode2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3517,7 +3616,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_StErrorCode3(A) \    { \
+#define l_u8_wr_LI0_StErrorCode3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3531,7 +3631,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_StErrorCode4(A) \    { \
+#define l_u8_wr_LI0_StErrorCode4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3545,7 +3646,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_StErrorCode5(A) \    { \
+#define l_u8_wr_LI0_StErrorCode5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3559,7 +3661,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode6]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_StErrorCode6(A) \    { \
+#define l_u8_wr_LI0_StErrorCode6(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode6] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_StErrorCode6] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3573,7 +3676,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvErrorPageNumber(A) \    { \
+#define l_u8_wr_LI0_EvErrorPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3587,7 +3691,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvErrorCode1(A) \    { \
+#define l_u8_wr_LI0_EvErrorCode1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3601,7 +3706,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvErrorCode2(A) \    { \
+#define l_u8_wr_LI0_EvErrorCode2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3615,7 +3721,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvErrorCode3(A) \    { \
+#define l_u8_wr_LI0_EvErrorCode3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3629,7 +3736,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvErrorCode4(A) \    { \
+#define l_u8_wr_LI0_EvErrorCode4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3643,7 +3751,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvErrorCode5(A) \    { \
+#define l_u8_wr_LI0_EvErrorCode5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3657,7 +3766,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode6]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvErrorCode6(A) \    { \
+#define l_u8_wr_LI0_EvErrorCode6(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode6] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvErrorCode6] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3671,7 +3781,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDPage]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeIDPage(A) \    { \
+#define l_u8_wr_LI0_SeIDPage(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDPage] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDPage] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3685,7 +3796,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteA]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeIDByteA(A) \    { \
+#define l_u8_wr_LI0_SeIDByteA(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteA] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteA] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3699,7 +3811,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteB]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeIDByteB(A) \    { \
+#define l_u8_wr_LI0_SeIDByteB(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteB] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteB] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3713,7 +3826,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteC]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeIDByteC(A) \    { \
+#define l_u8_wr_LI0_SeIDByteC(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteC] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteC] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3727,7 +3841,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteD]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeIDByteD(A) \    { \
+#define l_u8_wr_LI0_SeIDByteD(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteD] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteD] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3741,7 +3856,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteE]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeIDByteE(A) \    { \
+#define l_u8_wr_LI0_SeIDByteE(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteE] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteE] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3755,7 +3871,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteF]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeIDByteF(A) \    { \
+#define l_u8_wr_LI0_SeIDByteF(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteF] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteF] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3769,7 +3886,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteG]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeIDByteG(A) \    { \
+#define l_u8_wr_LI0_SeIDByteG(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteG] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeIDByteG] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3783,7 +3901,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDPage]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvIDPage(A) \    { \
+#define l_u8_wr_LI0_EvIDPage(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDPage] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDPage] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3797,7 +3916,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteA]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvIDByteA(A) \    { \
+#define l_u8_wr_LI0_EvIDByteA(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteA] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteA] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3811,7 +3931,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteB]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvIDByteB(A) \    { \
+#define l_u8_wr_LI0_EvIDByteB(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteB] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteB] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3825,7 +3946,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteC]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvIDByteC(A) \    { \
+#define l_u8_wr_LI0_EvIDByteC(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteC] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteC] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3839,7 +3961,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteD]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvIDByteD(A) \    { \
+#define l_u8_wr_LI0_EvIDByteD(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteD] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteD] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3853,7 +3976,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteE]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvIDByteE(A) \    { \
+#define l_u8_wr_LI0_EvIDByteE(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteE] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteE] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3867,7 +3991,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteF]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvIDByteF(A) \    { \
+#define l_u8_wr_LI0_EvIDByteF(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteF] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteF] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3881,7 +4006,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteG]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvIDByteG(A) \    { \
+#define l_u8_wr_LI0_EvIDByteG(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteG] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvIDByteG] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3895,7 +4021,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvGridCodeStatus] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvGridCodeStatus + 1U] << 8U)) >> 1U) & 0x7fffU))
 
 
-#define l_u16_wr_LI0_EvGridCodeStatus(A) \    { \
+#define l_u16_wr_LI0_EvGridCodeStatus(A) \
+    { \
     buffer_backup_data[0U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvGridCodeStatus]; \
     lin_frame_updating_flag_tbl[LI0_EvModeCtrl] |= (1U << 0); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvGridCodeStatus] = \
@@ -3917,7 +4044,8 @@ typedef enum {
     (LIN_TEST_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvGridCodeStatusMod], \
     LIN_BIT_OFFSET_LI0_EvGridCodeStatusMod))
 
-#define l_bool_wr_LI0_EvGridCodeStatusMod(A) \    {(A) ? \
+#define l_bool_wr_LI0_EvGridCodeStatusMod(A) \
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvGridCodeStatusMod], \
     LIN_BIT_OFFSET_LI0_EvGridCodeStatusMod)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvGridCodeStatusMod], \
@@ -3929,7 +4057,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlUnitsAvail] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlUnitsAvail + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_EvPwrCtrlUnitsAvail(A) \    { \
+#define l_u16_wr_LI0_EvPwrCtrlUnitsAvail(A) \
+    { \
     buffer_backup_data[4U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlUnitsAvail]; \
     lin_frame_updating_flag_tbl[LI0_EvModeCtrl] |= (1U << 4); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlUnitsAvail] = \
@@ -3951,7 +4080,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlModesAvail] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlModesAvail + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_EvPwrCtrlModesAvail(A) \    { \
+#define l_u16_wr_LI0_EvPwrCtrlModesAvail(A) \
+    { \
     buffer_backup_data[6U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlModesAvail]; \
     lin_frame_updating_flag_tbl[LI0_EvModeCtrl] |= (1U << 6); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlModesAvail] = \
@@ -3973,7 +4103,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlModeAck]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvPwrCtrlModeAck(A) \    { \
+#define l_u8_wr_LI0_EvPwrCtrlModeAck(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlModeAck] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvPwrCtrlModeAck] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -3987,7 +4118,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInverterState]) >> 0U) & 0x0fU))
 
 
-#define l_u8_wr_LI0_EvInverterState(A) \    { \
+#define l_u8_wr_LI0_EvInverterState(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInverterState] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvInverterState] & 0xf0U) | \
     (((A) << 0U) & 0x0fU)); \
@@ -4001,7 +4133,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteA]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvJ3072ByteA(A) \    { \
+#define l_u8_wr_LI0_EvJ3072ByteA(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteA] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteA] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4015,7 +4148,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteB]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvJ3072ByteB(A) \    { \
+#define l_u8_wr_LI0_EvJ3072ByteB(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteB] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteB] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4029,7 +4163,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteC]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvJ3072ByteC(A) \    { \
+#define l_u8_wr_LI0_EvJ3072ByteC(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteC] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteC] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4043,7 +4178,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteD]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvJ3072ByteD(A) \    { \
+#define l_u8_wr_LI0_EvJ3072ByteD(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteD] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteD] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4057,7 +4193,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteE]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvJ3072ByteE(A) \    { \
+#define l_u8_wr_LI0_EvJ3072ByteE(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteE] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteE] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4071,7 +4208,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteF]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvJ3072ByteF(A) \    { \
+#define l_u8_wr_LI0_EvJ3072ByteF(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteF] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteF] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4085,7 +4223,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteG]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvJ3072ByteG(A) \    { \
+#define l_u8_wr_LI0_EvJ3072ByteG(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteG] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072ByteG] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4099,7 +4238,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072Page]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_EvJ3072Page(A) \    { \
+#define l_u8_wr_LI0_EvJ3072Page(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072Page] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_EvJ3072Page] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4113,7 +4253,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeGridCodeRequest] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeGridCodeRequest + 1U] << 8U)) >> 1U) & 0x7fffU))
 
 
-#define l_u16_wr_LI0_SeGridCodeRequest(A) \    { \
+#define l_u16_wr_LI0_SeGridCodeRequest(A) \
+    { \
     buffer_backup_data[0U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeGridCodeRequest]; \
     lin_frame_updating_flag_tbl[LI0_SeModeCtrl] |= (1U << 0); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeGridCodeRequest] = \
@@ -4135,7 +4276,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SePwrCtrlMode]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SePwrCtrlMode(A) \    { \
+#define l_u8_wr_LI0_SePwrCtrlMode(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SePwrCtrlMode] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SePwrCtrlMode] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4149,7 +4291,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SePwrCtrlAuth]) >> 4U) & 0x0fU))
 
 
-#define l_u8_wr_LI0_SePwrCtrlAuth(A) \    { \
+#define l_u8_wr_LI0_SePwrCtrlAuth(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SePwrCtrlAuth] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SePwrCtrlAuth] & 0x0fU) | \
     (((A) << 4U) & 0xf0U)); \
@@ -4163,7 +4306,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInverterRequest]) >> 0U) & 0x0fU))
 
 
-#define l_u8_wr_LI0_SeInverterRequest(A) \    { \
+#define l_u8_wr_LI0_SeInverterRequest(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInverterRequest] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeInverterRequest] & 0xf0U) | \
     (((A) << 0U) & 0x0fU)); \
@@ -4177,7 +4321,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteA]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeJ3072ByteA(A) \    { \
+#define l_u8_wr_LI0_SeJ3072ByteA(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteA] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteA] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4191,7 +4336,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteB]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeJ3072ByteB(A) \    { \
+#define l_u8_wr_LI0_SeJ3072ByteB(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteB] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteB] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4205,7 +4351,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteC]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeJ3072ByteC(A) \    { \
+#define l_u8_wr_LI0_SeJ3072ByteC(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteC] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteC] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4219,7 +4366,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteD]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeJ3072ByteD(A) \    { \
+#define l_u8_wr_LI0_SeJ3072ByteD(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteD] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteD] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4233,7 +4381,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteE]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeJ3072ByteE(A) \    { \
+#define l_u8_wr_LI0_SeJ3072ByteE(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteE] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteE] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4247,7 +4396,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteF]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeJ3072ByteF(A) \    { \
+#define l_u8_wr_LI0_SeJ3072ByteF(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteF] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteF] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4261,7 +4411,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteG]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeJ3072ByteG(A) \    { \
+#define l_u8_wr_LI0_SeJ3072ByteG(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteG] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072ByteG] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4275,7 +4426,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072Page]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeJ3072Page(A) \    { \
+#define l_u8_wr_LI0_SeJ3072Page(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072Page] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeJ3072Page] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4289,7 +4441,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SePwrCtrlUnits]) >> 0U) & 0x0fU))
 
 
-#define l_u8_wr_LI0_SePwrCtrlUnits(A) \    { \
+#define l_u8_wr_LI0_SePwrCtrlUnits(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SePwrCtrlUnits] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SePwrCtrlUnits] & 0xf0U) | \
     (((A) << 0U) & 0x0fU)); \
@@ -4303,7 +4456,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementA] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementA + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_SeTargets1ElementA(A) \    { \
+#define l_u16_wr_LI0_SeTargets1ElementA(A) \
+    { \
     buffer_backup_data[0U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementA]; \
     lin_frame_updating_flag_tbl[LI0_SeTargets1] |= (1U << 0); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementA] = \
@@ -4325,7 +4479,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementB] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementB + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_SeTargets1ElementB(A) \    { \
+#define l_u16_wr_LI0_SeTargets1ElementB(A) \
+    { \
     buffer_backup_data[2U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementB]; \
     lin_frame_updating_flag_tbl[LI0_SeTargets1] |= (1U << 2); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementB] = \
@@ -4347,7 +4502,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementC] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementC + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_SeTargets1ElementC(A) \    { \
+#define l_u16_wr_LI0_SeTargets1ElementC(A) \
+    { \
     buffer_backup_data[4U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementC]; \
     lin_frame_updating_flag_tbl[LI0_SeTargets1] |= (1U << 4); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementC] = \
@@ -4369,7 +4525,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementD] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementD + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI0_SeTargets1ElementD(A) \    { \
+#define l_u16_wr_LI0_SeTargets1ElementD(A) \
+    { \
     buffer_backup_data[6U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementD]; \
     lin_frame_updating_flag_tbl[LI0_SeTargets1] |= (1U << 6); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTargets1ElementD] = \
@@ -4391,7 +4548,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTimeStamp]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI0_SeTimeStamp(A) \    { \
+#define l_u8_wr_LI0_SeTimeStamp(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTimeStamp] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI0_SeTimeStamp] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4427,49 +4585,57 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvErrorList]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvSelectedVersion(A) \    { \
+#define l_u8_wr_LI1_EvSelectedVersion(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvVersionList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvVersionList],\
          LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvStatus] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvStatus); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvPresentCurrents] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvPresentCurrents] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvPresentCurrents],\
          LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvPresentCurrents); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvMaxVoltages] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvMaxVoltages] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvMaxVoltages],\
          LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvMaxVoltages); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvMinVoltages] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvMinVoltages] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvMinVoltages],\
          LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvMinVoltages); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvMaxMinCurrents] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvMaxMinCurrents] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvMaxMinCurrents],\
          LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvMaxMinCurrents); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvInfoList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvInfoList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvInfoList],\
          LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvInfoList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvErrorList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSelectedVersion_EvErrorList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4486,13 +4652,15 @@ typedef enum {
     (LIN_TEST_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvResponseError_EvStatus], \
     LIN_BIT_OFFSET_LI1_EvResponseError_EvStatus))
 
-#define l_bool_wr_LI1_EvResponseError(A) \    {(A) ? \
+#define l_bool_wr_LI1_EvResponseError(A) \
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvResponseError_EvVersionList], \
     LIN_BIT_OFFSET_LI1_EvResponseError_EvVersionList)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvResponseError_EvVersionList], \
     LIN_BIT_OFFSET_LI1_EvResponseError_EvVersionList));\
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvResponseError_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvResponseError_EvVersionList);}\    {(A) ? \
+         LIN_FLAG_BIT_OFFSET_LI1_EvResponseError_EvVersionList);}\
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvResponseError_EvStatus], \
     LIN_BIT_OFFSET_LI1_EvResponseError_EvStatus)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvResponseError_EvStatus], \
@@ -4508,13 +4676,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusVer_EvStatus]) >> 1U) & 0x03U))
 
 
-#define l_u8_wr_LI1_EvStatusVer(A) \    { \
+#define l_u8_wr_LI1_EvStatusVer(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusVer_EvVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusVer_EvVersionList] & 0xf9U) | \
     (((A) << 1U) & 0x06U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusVer_EvVersionList],\
          LIN_FLAG_BIT_OFFSET_LI1_EvStatusVer_EvVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusVer_EvStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusVer_EvStatus] & 0xf9U) | \
     (((A) << 1U) & 0x06U)); \
@@ -4531,13 +4701,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusInit_EvStatus]) >> 3U) & 0x03U))
 
 
-#define l_u8_wr_LI1_EvStatusInit(A) \    { \
+#define l_u8_wr_LI1_EvStatusInit(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusInit_EvVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusInit_EvVersionList] & 0xe7U) | \
     (((A) << 3U) & 0x18U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusInit_EvVersionList],\
          LIN_FLAG_BIT_OFFSET_LI1_EvStatusInit_EvVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusInit_EvStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusInit_EvStatus] & 0xe7U) | \
     (((A) << 3U) & 0x18U)); \
@@ -4554,13 +4726,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusOp_EvStatus]) >> 5U) & 0x03U))
 
 
-#define l_u8_wr_LI1_EvStatusOp(A) \    { \
+#define l_u8_wr_LI1_EvStatusOp(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusOp_EvVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusOp_EvVersionList] & 0x9fU) | \
     (((A) << 5U) & 0x60U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusOp_EvVersionList],\
          LIN_FLAG_BIT_OFFSET_LI1_EvStatusOp_EvVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusOp_EvStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvStatusOp_EvStatus] & 0x9fU) | \
     (((A) << 5U) & 0x60U)); \
@@ -4577,13 +4751,15 @@ typedef enum {
     (LIN_TEST_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvAwake_EvStatus], \
     LIN_BIT_OFFSET_LI1_EvAwake_EvStatus))
 
-#define l_bool_wr_LI1_EvAwake(A) \    {(A) ? \
+#define l_bool_wr_LI1_EvAwake(A) \
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvAwake_EvVersionList], \
     LIN_BIT_OFFSET_LI1_EvAwake_EvVersionList)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvAwake_EvVersionList], \
     LIN_BIT_OFFSET_LI1_EvAwake_EvVersionList));\
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvAwake_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvAwake_EvVersionList);}\    {(A) ? \
+         LIN_FLAG_BIT_OFFSET_LI1_EvAwake_EvVersionList);}\
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvAwake_EvStatus], \
     LIN_BIT_OFFSET_LI1_EvAwake_EvStatus)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvAwake_EvStatus], \
@@ -4596,7 +4772,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvVersionPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvVersionPageNumber(A) \    { \
+#define l_u8_wr_LI1_EvVersionPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvVersionPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvVersionPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4610,7 +4787,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvSupportedVersion1(A) \    { \
+#define l_u8_wr_LI1_EvSupportedVersion1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4624,7 +4802,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvSupportedVersion2(A) \    { \
+#define l_u8_wr_LI1_EvSupportedVersion2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4638,7 +4817,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvSupportedVersion3(A) \    { \
+#define l_u8_wr_LI1_EvSupportedVersion3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4652,7 +4832,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvSupportedVersion4(A) \    { \
+#define l_u8_wr_LI1_EvSupportedVersion4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4666,7 +4847,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvSupportedVersion5(A) \    { \
+#define l_u8_wr_LI1_EvSupportedVersion5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvSupportedVersion5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4680,7 +4862,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvRequestedCurrentL1(A) \    { \
+#define l_u8_wr_LI1_EvRequestedCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4694,7 +4877,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvRequestedCurrentL2(A) \    { \
+#define l_u8_wr_LI1_EvRequestedCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4708,7 +4892,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvRequestedCurrentL3(A) \    { \
+#define l_u8_wr_LI1_EvRequestedCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4722,7 +4907,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvRequestedCurrentN(A) \    { \
+#define l_u8_wr_LI1_EvRequestedCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvRequestedCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4751,37 +4937,43 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_StErrorList]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeSelectedVersion(A) \    { \
+#define l_u8_wr_LI1_SeSelectedVersion(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_SeVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_SeVersionList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeVersionList],\
          LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_SeStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_SeStatus] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeStatus); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_SeNomVoltages] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_SeNomVoltages] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeNomVoltages],\
          LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeNomVoltages); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_SeMaxCurrents] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_SeMaxCurrents] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeMaxCurrents],\
          LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeMaxCurrents); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_SeInfoList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_SeInfoList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeInfoList],\
          LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeInfoList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_StErrorList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSelectedVersion_StErrorList] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4798,13 +4990,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusVer_SeStatus]) >> 1U) & 0x03U))
 
 
-#define l_u8_wr_LI1_SeStatusVer(A) \    { \
+#define l_u8_wr_LI1_SeStatusVer(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusVer_SeVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusVer_SeVersionList] & 0xf9U) | \
     (((A) << 1U) & 0x06U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusVer_SeVersionList],\
          LIN_FLAG_BIT_OFFSET_LI1_SeStatusVer_SeVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusVer_SeStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusVer_SeStatus] & 0xf9U) | \
     (((A) << 1U) & 0x06U)); \
@@ -4821,13 +5015,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusInit_SeStatus]) >> 3U) & 0x03U))
 
 
-#define l_u8_wr_LI1_SeStatusInit(A) \    { \
+#define l_u8_wr_LI1_SeStatusInit(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusInit_SeVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusInit_SeVersionList] & 0xe7U) | \
     (((A) << 3U) & 0x18U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusInit_SeVersionList],\
          LIN_FLAG_BIT_OFFSET_LI1_SeStatusInit_SeVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusInit_SeStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusInit_SeStatus] & 0xe7U) | \
     (((A) << 3U) & 0x18U)); \
@@ -4844,13 +5040,15 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusOp_SeStatus]) >> 5U) & 0x03U))
 
 
-#define l_u8_wr_LI1_SeStatusOp(A) \    { \
+#define l_u8_wr_LI1_SeStatusOp(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusOp_SeVersionList] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusOp_SeVersionList] & 0x9fU) | \
     (((A) << 5U) & 0x60U)); \
     LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusOp_SeVersionList],\
          LIN_FLAG_BIT_OFFSET_LI1_SeStatusOp_SeVersionList); \
-    } \    { \
+    } \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusOp_SeStatus] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeStatusOp_SeStatus] & 0x9fU) | \
     (((A) << 5U) & 0x60U)); \
@@ -4864,7 +5062,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeVersionPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeVersionPageNumber(A) \    { \
+#define l_u8_wr_LI1_SeVersionPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeVersionPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeVersionPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4878,7 +5077,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeSupportedVersion1(A) \    { \
+#define l_u8_wr_LI1_SeSupportedVersion1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4892,7 +5092,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeSupportedVersion2(A) \    { \
+#define l_u8_wr_LI1_SeSupportedVersion2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4906,7 +5107,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeSupportedVersion3(A) \    { \
+#define l_u8_wr_LI1_SeSupportedVersion3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4920,7 +5122,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeSupportedVersion4(A) \    { \
+#define l_u8_wr_LI1_SeSupportedVersion4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4934,7 +5137,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeSupportedVersion5(A) \    { \
+#define l_u8_wr_LI1_SeSupportedVersion5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeSupportedVersion5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4948,7 +5152,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeAvailableCurrentL1(A) \    { \
+#define l_u8_wr_LI1_SeAvailableCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4962,7 +5167,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeAvailableCurrentL2(A) \    { \
+#define l_u8_wr_LI1_SeAvailableCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4976,7 +5182,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeAvailableCurrentL3(A) \    { \
+#define l_u8_wr_LI1_SeAvailableCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -4990,7 +5197,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeAvailableCurrentN(A) \    { \
+#define l_u8_wr_LI1_SeAvailableCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeAvailableCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5004,7 +5212,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvPresentCurrentL1(A) \    { \
+#define l_u8_wr_LI1_EvPresentCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5018,7 +5227,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvPresentCurrentL2(A) \    { \
+#define l_u8_wr_LI1_EvPresentCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5032,7 +5242,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvPresentCurrentL3(A) \    { \
+#define l_u8_wr_LI1_EvPresentCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5046,7 +5257,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvPresentCurrentN(A) \    { \
+#define l_u8_wr_LI1_EvPresentCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPresentCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5060,7 +5272,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeNomVoltageL1N] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeNomVoltageL1N + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_SeNomVoltageL1N(A) \    { \
+#define l_u16_wr_LI1_SeNomVoltageL1N(A) \
+    { \
     buffer_backup_data[1U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeNomVoltageL1N]; \
     lin_frame_updating_flag_tbl[LI1_SeNomVoltages] |= (1U << 1); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeNomVoltageL1N] = \
@@ -5082,7 +5295,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeNomVoltageLL] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeNomVoltageLL + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_SeNomVoltageLL(A) \    { \
+#define l_u16_wr_LI1_SeNomVoltageLL(A) \
+    { \
     buffer_backup_data[3U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeNomVoltageLL]; \
     lin_frame_updating_flag_tbl[LI1_SeNomVoltages] |= (1U << 3); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeNomVoltageLL] = \
@@ -5104,7 +5318,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeFrequency]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeFrequency(A) \    { \
+#define l_u8_wr_LI1_SeFrequency(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeFrequency] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeFrequency] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5118,7 +5333,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeMaxCurrentL1(A) \    { \
+#define l_u8_wr_LI1_SeMaxCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5132,7 +5348,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeMaxCurrentL2(A) \    { \
+#define l_u8_wr_LI1_SeMaxCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5146,7 +5363,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeMaxCurrentL3(A) \    { \
+#define l_u8_wr_LI1_SeMaxCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5160,7 +5378,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeMaxCurrentN(A) \    { \
+#define l_u8_wr_LI1_SeMaxCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeMaxCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5174,7 +5393,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeConnectionType]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeConnectionType(A) \    { \
+#define l_u8_wr_LI1_SeConnectionType(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeConnectionType] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeConnectionType] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5188,7 +5408,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxVoltageL1N] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxVoltageL1N + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_EvMaxVoltageL1N(A) \    { \
+#define l_u16_wr_LI1_EvMaxVoltageL1N(A) \
+    { \
     buffer_backup_data[1U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxVoltageL1N]; \
     lin_frame_updating_flag_tbl[LI1_EvMaxVoltages] |= (1U << 1); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxVoltageL1N] = \
@@ -5210,7 +5431,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxVoltageLL] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxVoltageLL + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_EvMaxVoltageLL(A) \    { \
+#define l_u16_wr_LI1_EvMaxVoltageLL(A) \
+    { \
     buffer_backup_data[3U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxVoltageLL]; \
     lin_frame_updating_flag_tbl[LI1_EvMaxVoltages] |= (1U << 3); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxVoltageLL] = \
@@ -5232,7 +5454,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvFrequencies]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvFrequencies(A) \    { \
+#define l_u8_wr_LI1_EvFrequencies(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvFrequencies] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvFrequencies] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5246,7 +5469,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinVoltageL1N] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinVoltageL1N + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_EvMinVoltageL1N(A) \    { \
+#define l_u16_wr_LI1_EvMinVoltageL1N(A) \
+    { \
     buffer_backup_data[1U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinVoltageL1N]; \
     lin_frame_updating_flag_tbl[LI1_EvMinVoltages] |= (1U << 1); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinVoltageL1N] = \
@@ -5268,7 +5492,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinVoltageLL] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinVoltageLL + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_EvMinVoltageLL(A) \    { \
+#define l_u16_wr_LI1_EvMinVoltageLL(A) \
+    { \
     buffer_backup_data[3U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinVoltageLL]; \
     lin_frame_updating_flag_tbl[LI1_EvMinVoltages] |= (1U << 3); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinVoltageLL] = \
@@ -5290,7 +5515,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvConnectionType]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvConnectionType(A) \    { \
+#define l_u8_wr_LI1_EvConnectionType(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvConnectionType] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvConnectionType] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5304,7 +5530,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvMaxCurrentL1(A) \    { \
+#define l_u8_wr_LI1_EvMaxCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5318,7 +5545,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvMaxCurrentL2(A) \    { \
+#define l_u8_wr_LI1_EvMaxCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5332,7 +5560,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvMaxCurrentL3(A) \    { \
+#define l_u8_wr_LI1_EvMaxCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5346,7 +5575,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvMaxCurrentN(A) \    { \
+#define l_u8_wr_LI1_EvMaxCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMaxCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5360,7 +5590,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvMinCurrentL1(A) \    { \
+#define l_u8_wr_LI1_EvMinCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5374,7 +5605,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvMinCurrentL2(A) \    { \
+#define l_u8_wr_LI1_EvMinCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5388,7 +5620,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvMinCurrentL3(A) \    { \
+#define l_u8_wr_LI1_EvMinCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvMinCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5402,7 +5635,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvInfoEntry1(A) \    { \
+#define l_u8_wr_LI1_EvInfoEntry1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5416,7 +5650,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvInfoEntry2(A) \    { \
+#define l_u8_wr_LI1_EvInfoEntry2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5430,7 +5665,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvInfoEntry3(A) \    { \
+#define l_u8_wr_LI1_EvInfoEntry3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5444,7 +5680,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvInfoEntry4(A) \    { \
+#define l_u8_wr_LI1_EvInfoEntry4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5458,7 +5695,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvInfoEntry5(A) \    { \
+#define l_u8_wr_LI1_EvInfoEntry5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5472,7 +5710,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry6]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvInfoEntry6(A) \    { \
+#define l_u8_wr_LI1_EvInfoEntry6(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry6] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoEntry6] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5486,7 +5725,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeInfoEntry1(A) \    { \
+#define l_u8_wr_LI1_SeInfoEntry1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5500,7 +5740,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeInfoEntry2(A) \    { \
+#define l_u8_wr_LI1_SeInfoEntry2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5514,7 +5755,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeInfoEntry3(A) \    { \
+#define l_u8_wr_LI1_SeInfoEntry3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5528,7 +5770,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeInfoEntry4(A) \    { \
+#define l_u8_wr_LI1_SeInfoEntry4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5542,7 +5785,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeInfoEntry5(A) \    { \
+#define l_u8_wr_LI1_SeInfoEntry5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5556,7 +5800,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry6]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeInfoEntry6(A) \    { \
+#define l_u8_wr_LI1_SeInfoEntry6(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry6] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoEntry6] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5570,7 +5815,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvInfoPageNumber(A) \    { \
+#define l_u8_wr_LI1_EvInfoPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInfoPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5584,7 +5830,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeInfoPageNumber(A) \    { \
+#define l_u8_wr_LI1_SeInfoPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInfoPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5598,7 +5845,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaVersion]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_CaVersion(A) \    { \
+#define l_u8_wr_LI1_CaVersion(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaVersion] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaVersion] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5612,7 +5860,8 @@ typedef enum {
     (LIN_TEST_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaResponseError], \
     LIN_BIT_OFFSET_LI1_CaResponseError))
 
-#define l_bool_wr_LI1_CaResponseError(A) \    {(A) ? \
+#define l_bool_wr_LI1_CaResponseError(A) \
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaResponseError], \
     LIN_BIT_OFFSET_LI1_CaResponseError)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaResponseError], \
@@ -5624,7 +5873,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxVoltage] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxVoltage + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_CaMaxVoltage(A) \    { \
+#define l_u16_wr_LI1_CaMaxVoltage(A) \
+    { \
     buffer_backup_data[2U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxVoltage]; \
     lin_frame_updating_flag_tbl[LI1_CaProperties] |= (1U << 2); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxVoltage] = \
@@ -5646,7 +5896,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentL1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_CaMaxCurrentL1(A) \    { \
+#define l_u8_wr_LI1_CaMaxCurrentL1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentL1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentL1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5660,7 +5911,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentL2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_CaMaxCurrentL2(A) \    { \
+#define l_u8_wr_LI1_CaMaxCurrentL2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentL2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentL2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5674,7 +5926,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentL3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_CaMaxCurrentL3(A) \    { \
+#define l_u8_wr_LI1_CaMaxCurrentL3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentL3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentL3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5688,7 +5941,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentN]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_CaMaxCurrentN(A) \    { \
+#define l_u8_wr_LI1_CaMaxCurrentN(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentN] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_CaMaxCurrentN] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5702,7 +5956,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_StErrorPageNumber(A) \    { \
+#define l_u8_wr_LI1_StErrorPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5716,7 +5971,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_StErrorCode1(A) \    { \
+#define l_u8_wr_LI1_StErrorCode1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5730,7 +5986,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_StErrorCode2(A) \    { \
+#define l_u8_wr_LI1_StErrorCode2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5744,7 +6001,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_StErrorCode3(A) \    { \
+#define l_u8_wr_LI1_StErrorCode3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5758,7 +6016,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_StErrorCode4(A) \    { \
+#define l_u8_wr_LI1_StErrorCode4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5772,7 +6031,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_StErrorCode5(A) \    { \
+#define l_u8_wr_LI1_StErrorCode5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5786,7 +6046,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode6]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_StErrorCode6(A) \    { \
+#define l_u8_wr_LI1_StErrorCode6(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode6] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_StErrorCode6] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5800,7 +6061,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorPageNumber]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvErrorPageNumber(A) \    { \
+#define l_u8_wr_LI1_EvErrorPageNumber(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorPageNumber] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorPageNumber] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5814,7 +6076,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode1]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvErrorCode1(A) \    { \
+#define l_u8_wr_LI1_EvErrorCode1(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode1] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode1] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5828,7 +6091,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode2]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvErrorCode2(A) \    { \
+#define l_u8_wr_LI1_EvErrorCode2(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode2] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode2] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5842,7 +6106,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode3]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvErrorCode3(A) \    { \
+#define l_u8_wr_LI1_EvErrorCode3(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode3] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode3] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5856,7 +6121,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode4]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvErrorCode4(A) \    { \
+#define l_u8_wr_LI1_EvErrorCode4(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode4] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode4] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5870,7 +6136,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode5]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvErrorCode5(A) \    { \
+#define l_u8_wr_LI1_EvErrorCode5(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode5] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode5] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5884,7 +6151,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode6]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvErrorCode6(A) \    { \
+#define l_u8_wr_LI1_EvErrorCode6(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode6] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvErrorCode6] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5898,7 +6166,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDPage]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeIDPage(A) \    { \
+#define l_u8_wr_LI1_SeIDPage(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDPage] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDPage] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5912,7 +6181,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteA]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeIDByteA(A) \    { \
+#define l_u8_wr_LI1_SeIDByteA(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteA] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteA] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5926,7 +6196,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteB]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeIDByteB(A) \    { \
+#define l_u8_wr_LI1_SeIDByteB(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteB] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteB] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5940,7 +6211,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteC]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeIDByteC(A) \    { \
+#define l_u8_wr_LI1_SeIDByteC(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteC] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteC] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5954,7 +6226,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteD]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeIDByteD(A) \    { \
+#define l_u8_wr_LI1_SeIDByteD(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteD] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteD] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5968,7 +6241,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteE]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeIDByteE(A) \    { \
+#define l_u8_wr_LI1_SeIDByteE(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteE] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteE] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5982,7 +6256,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteF]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeIDByteF(A) \    { \
+#define l_u8_wr_LI1_SeIDByteF(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteF] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteF] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -5996,7 +6271,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteG]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeIDByteG(A) \    { \
+#define l_u8_wr_LI1_SeIDByteG(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteG] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeIDByteG] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6010,7 +6286,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDPage]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvIDPage(A) \    { \
+#define l_u8_wr_LI1_EvIDPage(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDPage] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDPage] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6024,7 +6301,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteA]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvIDByteA(A) \    { \
+#define l_u8_wr_LI1_EvIDByteA(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteA] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteA] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6038,7 +6316,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteB]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvIDByteB(A) \    { \
+#define l_u8_wr_LI1_EvIDByteB(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteB] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteB] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6052,7 +6331,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteC]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvIDByteC(A) \    { \
+#define l_u8_wr_LI1_EvIDByteC(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteC] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteC] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6066,7 +6346,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteD]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvIDByteD(A) \    { \
+#define l_u8_wr_LI1_EvIDByteD(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteD] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteD] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6080,7 +6361,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteE]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvIDByteE(A) \    { \
+#define l_u8_wr_LI1_EvIDByteE(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteE] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteE] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6094,7 +6376,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteF]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvIDByteF(A) \    { \
+#define l_u8_wr_LI1_EvIDByteF(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteF] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteF] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6108,7 +6391,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteG]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvIDByteG(A) \    { \
+#define l_u8_wr_LI1_EvIDByteG(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteG] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvIDByteG] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6122,7 +6406,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvGridCodeStatus] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvGridCodeStatus + 1U] << 8U)) >> 1U) & 0x7fffU))
 
 
-#define l_u16_wr_LI1_EvGridCodeStatus(A) \    { \
+#define l_u16_wr_LI1_EvGridCodeStatus(A) \
+    { \
     buffer_backup_data[0U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvGridCodeStatus]; \
     lin_frame_updating_flag_tbl[LI1_EvModeCtrl] |= (1U << 0); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvGridCodeStatus] = \
@@ -6144,7 +6429,8 @@ typedef enum {
     (LIN_TEST_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvGridCodeStatusMod], \
     LIN_BIT_OFFSET_LI1_EvGridCodeStatusMod))
 
-#define l_bool_wr_LI1_EvGridCodeStatusMod(A) \    {(A) ? \
+#define l_bool_wr_LI1_EvGridCodeStatusMod(A) \
+    {(A) ? \
     (LIN_SET_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvGridCodeStatusMod], \
     LIN_BIT_OFFSET_LI1_EvGridCodeStatusMod)):\
     (LIN_CLEAR_BIT(lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvGridCodeStatusMod], \
@@ -6156,7 +6442,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlUnitsAvail] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlUnitsAvail + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_EvPwrCtrlUnitsAvail(A) \    { \
+#define l_u16_wr_LI1_EvPwrCtrlUnitsAvail(A) \
+    { \
     buffer_backup_data[4U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlUnitsAvail]; \
     lin_frame_updating_flag_tbl[LI1_EvModeCtrl] |= (1U << 4); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlUnitsAvail] = \
@@ -6178,7 +6465,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlModesAvail] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlModesAvail + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_EvPwrCtrlModesAvail(A) \    { \
+#define l_u16_wr_LI1_EvPwrCtrlModesAvail(A) \
+    { \
     buffer_backup_data[6U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlModesAvail]; \
     lin_frame_updating_flag_tbl[LI1_EvModeCtrl] |= (1U << 6); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlModesAvail] = \
@@ -6200,7 +6488,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlModeAck]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvPwrCtrlModeAck(A) \    { \
+#define l_u8_wr_LI1_EvPwrCtrlModeAck(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlModeAck] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvPwrCtrlModeAck] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6214,7 +6503,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInverterState]) >> 0U) & 0x0fU))
 
 
-#define l_u8_wr_LI1_EvInverterState(A) \    { \
+#define l_u8_wr_LI1_EvInverterState(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInverterState] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvInverterState] & 0xf0U) | \
     (((A) << 0U) & 0x0fU)); \
@@ -6228,7 +6518,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteA]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvJ3072ByteA(A) \    { \
+#define l_u8_wr_LI1_EvJ3072ByteA(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteA] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteA] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6242,7 +6533,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteB]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvJ3072ByteB(A) \    { \
+#define l_u8_wr_LI1_EvJ3072ByteB(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteB] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteB] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6256,7 +6548,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteC]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvJ3072ByteC(A) \    { \
+#define l_u8_wr_LI1_EvJ3072ByteC(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteC] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteC] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6270,7 +6563,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteD]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvJ3072ByteD(A) \    { \
+#define l_u8_wr_LI1_EvJ3072ByteD(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteD] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteD] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6284,7 +6578,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteE]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvJ3072ByteE(A) \    { \
+#define l_u8_wr_LI1_EvJ3072ByteE(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteE] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteE] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6298,7 +6593,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteF]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvJ3072ByteF(A) \    { \
+#define l_u8_wr_LI1_EvJ3072ByteF(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteF] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteF] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6312,7 +6608,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteG]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvJ3072ByteG(A) \    { \
+#define l_u8_wr_LI1_EvJ3072ByteG(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteG] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072ByteG] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6326,7 +6623,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072Page]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_EvJ3072Page(A) \    { \
+#define l_u8_wr_LI1_EvJ3072Page(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072Page] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_EvJ3072Page] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6340,7 +6638,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeGridCodeRequest] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeGridCodeRequest + 1U] << 8U)) >> 1U) & 0x7fffU))
 
 
-#define l_u16_wr_LI1_SeGridCodeRequest(A) \    { \
+#define l_u16_wr_LI1_SeGridCodeRequest(A) \
+    { \
     buffer_backup_data[0U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeGridCodeRequest]; \
     lin_frame_updating_flag_tbl[LI1_SeModeCtrl] |= (1U << 0); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeGridCodeRequest] = \
@@ -6362,7 +6661,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SePwrCtrlMode]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SePwrCtrlMode(A) \    { \
+#define l_u8_wr_LI1_SePwrCtrlMode(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SePwrCtrlMode] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SePwrCtrlMode] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6376,7 +6676,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SePwrCtrlAuth]) >> 4U) & 0x0fU))
 
 
-#define l_u8_wr_LI1_SePwrCtrlAuth(A) \    { \
+#define l_u8_wr_LI1_SePwrCtrlAuth(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SePwrCtrlAuth] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SePwrCtrlAuth] & 0x0fU) | \
     (((A) << 4U) & 0xf0U)); \
@@ -6390,7 +6691,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInverterRequest]) >> 0U) & 0x0fU))
 
 
-#define l_u8_wr_LI1_SeInverterRequest(A) \    { \
+#define l_u8_wr_LI1_SeInverterRequest(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInverterRequest] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeInverterRequest] & 0xf0U) | \
     (((A) << 0U) & 0x0fU)); \
@@ -6404,7 +6706,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteA]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeJ3072ByteA(A) \    { \
+#define l_u8_wr_LI1_SeJ3072ByteA(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteA] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteA] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6418,7 +6721,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteB]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeJ3072ByteB(A) \    { \
+#define l_u8_wr_LI1_SeJ3072ByteB(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteB] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteB] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6432,7 +6736,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteC]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeJ3072ByteC(A) \    { \
+#define l_u8_wr_LI1_SeJ3072ByteC(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteC] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteC] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6446,7 +6751,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteD]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeJ3072ByteD(A) \    { \
+#define l_u8_wr_LI1_SeJ3072ByteD(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteD] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteD] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6460,7 +6766,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteE]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeJ3072ByteE(A) \    { \
+#define l_u8_wr_LI1_SeJ3072ByteE(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteE] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteE] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6474,7 +6781,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteF]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeJ3072ByteF(A) \    { \
+#define l_u8_wr_LI1_SeJ3072ByteF(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteF] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteF] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6488,7 +6796,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteG]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeJ3072ByteG(A) \    { \
+#define l_u8_wr_LI1_SeJ3072ByteG(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteG] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072ByteG] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6502,7 +6811,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072Page]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeJ3072Page(A) \    { \
+#define l_u8_wr_LI1_SeJ3072Page(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072Page] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeJ3072Page] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6516,7 +6826,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SePwrCtrlUnits]) >> 0U) & 0x0fU))
 
 
-#define l_u8_wr_LI1_SePwrCtrlUnits(A) \    { \
+#define l_u8_wr_LI1_SePwrCtrlUnits(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SePwrCtrlUnits] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SePwrCtrlUnits] & 0xf0U) | \
     (((A) << 0U) & 0x0fU)); \
@@ -6530,7 +6841,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementA] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementA + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_SeTargets1ElementA(A) \    { \
+#define l_u16_wr_LI1_SeTargets1ElementA(A) \
+    { \
     buffer_backup_data[0U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementA]; \
     lin_frame_updating_flag_tbl[LI1_SeTargets1] |= (1U << 0); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementA] = \
@@ -6552,7 +6864,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementB] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementB + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_SeTargets1ElementB(A) \    { \
+#define l_u16_wr_LI1_SeTargets1ElementB(A) \
+    { \
     buffer_backup_data[2U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementB]; \
     lin_frame_updating_flag_tbl[LI1_SeTargets1] |= (1U << 2); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementB] = \
@@ -6574,7 +6887,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementC] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementC + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_SeTargets1ElementC(A) \    { \
+#define l_u16_wr_LI1_SeTargets1ElementC(A) \
+    { \
     buffer_backup_data[4U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementC]; \
     lin_frame_updating_flag_tbl[LI1_SeTargets1] |= (1U << 4); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementC] = \
@@ -6596,7 +6910,8 @@ typedef enum {
     ((l_u16)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementD] + (lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementD + 1U] << 8U)) >> 0U) & 0xffffU))
 
 
-#define l_u16_wr_LI1_SeTargets1ElementD(A) \    { \
+#define l_u16_wr_LI1_SeTargets1ElementD(A) \
+    { \
     buffer_backup_data[6U] =  lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementD]; \
     lin_frame_updating_flag_tbl[LI1_SeTargets1] |= (1U << 6); \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTargets1ElementD] = \
@@ -6618,7 +6933,8 @@ typedef enum {
     ((l_u8)  (((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTimeStamp]) >> 0U) & 0xffU))
 
 
-#define l_u8_wr_LI1_SeTimeStamp(A) \    { \
+#define l_u8_wr_LI1_SeTimeStamp(A) \
+    { \
     lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTimeStamp] = \
     (l_u8)((lin_pFrameBuf[LIN_BYTE_OFFSET_LI1_SeTimeStamp] & 0x00U) | \
     (((A) << 0U) & 0xffU)); \
@@ -6655,14 +6971,22 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvErrorList],\
          LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvErrorList)
 
-#define l_flg_clr_LI0_EvSelectedVersion_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvStatus],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvStatus);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvPresentCurrents],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvPresentCurrents);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvMaxVoltages],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvMaxVoltages);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvMinVoltages],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvMinVoltages);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvMaxMinCurrents],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvMaxMinCurrents);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvInfoList],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvInfoList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvErrorList],\
+#define l_flg_clr_LI0_EvSelectedVersion_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvStatus],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvStatus);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvPresentCurrents],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvPresentCurrents);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvMaxVoltages],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvMaxVoltages);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvMinVoltages],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvMinVoltages);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvMaxMinCurrents],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvMaxMinCurrents);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvInfoList],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvInfoList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvSelectedVersion_EvErrorList],\
          LIN_FLAG_BIT_OFFSET_LI0_EvSelectedVersion_EvErrorList);}\
  #define l_flg_tst_LI0_EvResponseError_EvVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvResponseError_EvVersionList],\
@@ -6671,8 +6995,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvResponseError_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvResponseError_EvStatus)
 
-#define l_flg_clr_LI0_EvResponseError_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvResponseError_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvResponseError_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvResponseError_EvStatus],\
+#define l_flg_clr_LI0_EvResponseError_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvResponseError_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvResponseError_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvResponseError_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvResponseError_EvStatus);}\
  #define l_flg_tst_LI0_EvStatusVer_EvVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusVer_EvVersionList],\
@@ -6681,8 +7007,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusVer_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvStatusVer_EvStatus)
 
-#define l_flg_clr_LI0_EvStatusVer_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusVer_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvStatusVer_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusVer_EvStatus],\
+#define l_flg_clr_LI0_EvStatusVer_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusVer_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvStatusVer_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusVer_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvStatusVer_EvStatus);}\
  #define l_flg_tst_LI0_EvStatusInit_EvVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusInit_EvVersionList],\
@@ -6691,8 +7019,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusInit_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvStatusInit_EvStatus)
 
-#define l_flg_clr_LI0_EvStatusInit_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusInit_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvStatusInit_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusInit_EvStatus],\
+#define l_flg_clr_LI0_EvStatusInit_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusInit_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvStatusInit_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusInit_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvStatusInit_EvStatus);}\
  #define l_flg_tst_LI0_EvStatusOp_EvVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusOp_EvVersionList],\
@@ -6701,8 +7031,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusOp_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvStatusOp_EvStatus)
 
-#define l_flg_clr_LI0_EvStatusOp_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusOp_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvStatusOp_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusOp_EvStatus],\
+#define l_flg_clr_LI0_EvStatusOp_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusOp_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvStatusOp_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvStatusOp_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvStatusOp_EvStatus);}\
  #define l_flg_tst_LI0_EvAwake_EvVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvAwake_EvVersionList],\
@@ -6711,8 +7043,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvAwake_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvAwake_EvStatus)
 
-#define l_flg_clr_LI0_EvAwake_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvAwake_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_EvAwake_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvAwake_EvStatus],\
+#define l_flg_clr_LI0_EvAwake_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvAwake_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI0_EvAwake_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvAwake_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_EvAwake_EvStatus);}\
 #define l_flg_tst_LI0_EvVersionPageNumber_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_EvVersionPageNumber],\
@@ -6793,12 +7127,18 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_StErrorList],\
          LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_StErrorList)
 
-#define l_flg_clr_LI0_SeSelectedVersion_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeStatus],\
-         LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeStatus);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeNomVoltages],\
-         LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeNomVoltages);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeMaxCurrents],\
-         LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeMaxCurrents);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeInfoList],\
-         LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeInfoList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_StErrorList],\
+#define l_flg_clr_LI0_SeSelectedVersion_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeStatus],\
+         LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeStatus);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeNomVoltages],\
+         LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeNomVoltages);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeMaxCurrents],\
+         LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeMaxCurrents);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_SeInfoList],\
+         LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_SeInfoList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeSelectedVersion_StErrorList],\
          LIN_FLAG_BIT_OFFSET_LI0_SeSelectedVersion_StErrorList);}\
  #define l_flg_tst_LI0_SeStatusVer_SeVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusVer_SeVersionList],\
@@ -6807,8 +7147,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusVer_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_SeStatusVer_SeStatus)
 
-#define l_flg_clr_LI0_SeStatusVer_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusVer_SeVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_SeStatusVer_SeVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusVer_SeStatus],\
+#define l_flg_clr_LI0_SeStatusVer_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusVer_SeVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI0_SeStatusVer_SeVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusVer_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_SeStatusVer_SeStatus);}\
  #define l_flg_tst_LI0_SeStatusInit_SeVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusInit_SeVersionList],\
@@ -6817,8 +7159,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusInit_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_SeStatusInit_SeStatus)
 
-#define l_flg_clr_LI0_SeStatusInit_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusInit_SeVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_SeStatusInit_SeVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusInit_SeStatus],\
+#define l_flg_clr_LI0_SeStatusInit_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusInit_SeVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI0_SeStatusInit_SeVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusInit_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_SeStatusInit_SeStatus);}\
  #define l_flg_tst_LI0_SeStatusOp_SeVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusOp_SeVersionList],\
@@ -6827,8 +7171,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusOp_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_SeStatusOp_SeStatus)
 
-#define l_flg_clr_LI0_SeStatusOp_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusOp_SeVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI0_SeStatusOp_SeVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusOp_SeStatus],\
+#define l_flg_clr_LI0_SeStatusOp_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusOp_SeVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI0_SeStatusOp_SeVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeStatusOp_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI0_SeStatusOp_SeStatus);}\
 #define l_flg_tst_LI0_SeVersionPageNumber_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI0_SeVersionPageNumber],\
@@ -7564,14 +7910,22 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvErrorList],\
          LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvErrorList)
 
-#define l_flg_clr_LI1_EvSelectedVersion_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvStatus],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvStatus);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvPresentCurrents],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvPresentCurrents);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvMaxVoltages],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvMaxVoltages);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvMinVoltages],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvMinVoltages);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvMaxMinCurrents],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvMaxMinCurrents);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvInfoList],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvInfoList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvErrorList],\
+#define l_flg_clr_LI1_EvSelectedVersion_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvStatus],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvStatus);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvPresentCurrents],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvPresentCurrents);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvMaxVoltages],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvMaxVoltages);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvMinVoltages],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvMinVoltages);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvMaxMinCurrents],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvMaxMinCurrents);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvInfoList],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvInfoList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvSelectedVersion_EvErrorList],\
          LIN_FLAG_BIT_OFFSET_LI1_EvSelectedVersion_EvErrorList);}\
  #define l_flg_tst_LI1_EvResponseError_EvVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvResponseError_EvVersionList],\
@@ -7580,8 +7934,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvResponseError_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvResponseError_EvStatus)
 
-#define l_flg_clr_LI1_EvResponseError_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvResponseError_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvResponseError_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvResponseError_EvStatus],\
+#define l_flg_clr_LI1_EvResponseError_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvResponseError_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvResponseError_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvResponseError_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvResponseError_EvStatus);}\
  #define l_flg_tst_LI1_EvStatusVer_EvVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusVer_EvVersionList],\
@@ -7590,8 +7946,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusVer_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvStatusVer_EvStatus)
 
-#define l_flg_clr_LI1_EvStatusVer_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusVer_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvStatusVer_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusVer_EvStatus],\
+#define l_flg_clr_LI1_EvStatusVer_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusVer_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvStatusVer_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusVer_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvStatusVer_EvStatus);}\
  #define l_flg_tst_LI1_EvStatusInit_EvVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusInit_EvVersionList],\
@@ -7600,8 +7958,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusInit_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvStatusInit_EvStatus)
 
-#define l_flg_clr_LI1_EvStatusInit_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusInit_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvStatusInit_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusInit_EvStatus],\
+#define l_flg_clr_LI1_EvStatusInit_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusInit_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvStatusInit_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusInit_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvStatusInit_EvStatus);}\
  #define l_flg_tst_LI1_EvStatusOp_EvVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusOp_EvVersionList],\
@@ -7610,8 +7970,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusOp_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvStatusOp_EvStatus)
 
-#define l_flg_clr_LI1_EvStatusOp_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusOp_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvStatusOp_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusOp_EvStatus],\
+#define l_flg_clr_LI1_EvStatusOp_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusOp_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvStatusOp_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvStatusOp_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvStatusOp_EvStatus);}\
  #define l_flg_tst_LI1_EvAwake_EvVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvAwake_EvVersionList],\
@@ -7620,8 +7982,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvAwake_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvAwake_EvStatus)
 
-#define l_flg_clr_LI1_EvAwake_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvAwake_EvVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_EvAwake_EvVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvAwake_EvStatus],\
+#define l_flg_clr_LI1_EvAwake_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvAwake_EvVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI1_EvAwake_EvVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvAwake_EvStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_EvAwake_EvStatus);}\
 #define l_flg_tst_LI1_EvVersionPageNumber_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_EvVersionPageNumber],\
@@ -7702,12 +8066,18 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_StErrorList],\
          LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_StErrorList)
 
-#define l_flg_clr_LI1_SeSelectedVersion_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeStatus],\
-         LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeStatus);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeNomVoltages],\
-         LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeNomVoltages);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeMaxCurrents],\
-         LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeMaxCurrents);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeInfoList],\
-         LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeInfoList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_StErrorList],\
+#define l_flg_clr_LI1_SeSelectedVersion_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeStatus],\
+         LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeStatus);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeNomVoltages],\
+         LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeNomVoltages);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeMaxCurrents],\
+         LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeMaxCurrents);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_SeInfoList],\
+         LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_SeInfoList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeSelectedVersion_StErrorList],\
          LIN_FLAG_BIT_OFFSET_LI1_SeSelectedVersion_StErrorList);}\
  #define l_flg_tst_LI1_SeStatusVer_SeVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusVer_SeVersionList],\
@@ -7716,8 +8086,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusVer_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_SeStatusVer_SeStatus)
 
-#define l_flg_clr_LI1_SeStatusVer_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusVer_SeVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_SeStatusVer_SeVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusVer_SeStatus],\
+#define l_flg_clr_LI1_SeStatusVer_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusVer_SeVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI1_SeStatusVer_SeVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusVer_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_SeStatusVer_SeStatus);}\
  #define l_flg_tst_LI1_SeStatusInit_SeVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusInit_SeVersionList],\
@@ -7726,8 +8098,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusInit_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_SeStatusInit_SeStatus)
 
-#define l_flg_clr_LI1_SeStatusInit_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusInit_SeVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_SeStatusInit_SeVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusInit_SeStatus],\
+#define l_flg_clr_LI1_SeStatusInit_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusInit_SeVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI1_SeStatusInit_SeVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusInit_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_SeStatusInit_SeStatus);}\
  #define l_flg_tst_LI1_SeStatusOp_SeVersionList_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusOp_SeVersionList],\
@@ -7736,8 +8110,10 @@ typedef enum {
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusOp_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_SeStatusOp_SeStatus)
 
-#define l_flg_clr_LI1_SeStatusOp_flag() \        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusOp_SeVersionList],\
-         LIN_FLAG_BIT_OFFSET_LI1_SeStatusOp_SeVersionList);}\        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusOp_SeStatus],\
+#define l_flg_clr_LI1_SeStatusOp_flag() \
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusOp_SeVersionList],\
+         LIN_FLAG_BIT_OFFSET_LI1_SeStatusOp_SeVersionList);}\
+        {LIN_CLEAR_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeStatusOp_SeStatus],\
          LIN_FLAG_BIT_OFFSET_LI1_SeStatusOp_SeStatus);}\
 #define l_flg_tst_LI1_SeVersionPageNumber_flag() \
          LIN_TEST_BIT(lin_flag_handle_tbl[LIN_FLAG_BYTE_OFFSET_LI1_SeVersionPageNumber],\
