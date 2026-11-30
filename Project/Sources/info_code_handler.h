@@ -12,7 +12,7 @@ void rcv_info_code_page(uint8_t ch);
 void print_info_code_change(uint8_t ch, uint8_t id, uint8_t code, uint8_t op);	//id TRUE->SE, FALSE->EV; op 0->clear, 1-> set, 2->priority set (local only)
 void print_all_info_codes(uint8_t ch);
 
-bool check_remote_code(uint8_t code);
+bool check_remote_code(uint8_t ch, uint8_t code);   //TRUE if the peer on channel ch listed code in its last complete list
 
 #define PRIORITY 2
 

@@ -47,7 +47,7 @@ static uint8_t info_codes_rcv_buff[2][RCV_BUFFER_SIZE] = {{RCV_INFOENTRY_EMPTY, 
 static uint8_t xmit_page[2]  = {0,0};
 static uint8_t rcvd_pages[2] = {0,0};
 
-uint8_t current_rcvd_codes[32] = {0};
+static uint8_t current_rcvd_codes[2][32] = {{0}};   //the codes in the peer's last complete list, as a bit set, per channel
 
 void copy_buffer(uint8_t source[], uint8_t destination[], uint8_t size) {
   uint8_t i, j;
@@ -155,7 +155,6 @@ void parse_info_codes(uint8_t ch) {
   uint8_t i, j;
   uint8_t index;
   uint8_t size     = RCV_BUFFER_SIZE / 6; //we know size is evenly divisible by 6
-  bool valid_codes = FALSE;
   uint8_t new_rcvd_codes[32] = {0};
   uint8_t partial, check_bit;
 
@@ -165,31 +164,29 @@ void parse_info_codes(uint8_t ch) {
     for (j = 0; j < 6; j++) {
       index = i * 6 + j;
       if (info_codes_rcv_buff[ch][index] != RCV_INFOENTRY_EMPTY) {
-        valid_codes = TRUE;
         set_rcvd_code(info_codes_rcv_buff[ch][index]);
       }
     }
     if (info_codes_rcv_buff[ch][index] == RCV_INFOENTRY_EMPTY) break;
   }
 
-  if (valid_codes) {
-    for (i = 0; i < 32; i++)	{
-      if ((partial = (new_rcvd_codes[i] ^ current_rcvd_codes[i])))	{
-        for (j = 0; j < 8; j++)	{
-          check_bit = (1 << j);
-          if (partial & check_bit)	{
-            if (partial & check_bit & current_rcvd_codes[i])	{
-              print_info_code_change(ch, !MY_ID_BOOL, ((i << 3) | j), FALSE);
-            }	else{
-              print_info_code_change(ch, !MY_ID_BOOL, ((i << 3) | j), TRUE);
-            }
+  //Compare with this channel's previous list, also when the new list is empty, so that a peer clearing its last code is reported
+  for (i = 0; i < 32; i++)	{
+    if ((partial = (new_rcvd_codes[i] ^ current_rcvd_codes[ch][i])))	{
+      for (j = 0; j < 8; j++)	{
+        check_bit = (1 << j);
+        if (partial & check_bit)	{
+          if (partial & check_bit & current_rcvd_codes[ch][i])	{
+            print_info_code_change(ch, !MY_ID_BOOL, ((i << 3) | j), FALSE);
+          }	else{
+            print_info_code_change(ch, !MY_ID_BOOL, ((i << 3) | j), TRUE);
           }
         }
       }
     }
   }
 
-  mem_copy(new_rcvd_codes, current_rcvd_codes, 32);
+  mem_copy(new_rcvd_codes, current_rcvd_codes[ch], 32);
 }
 
 void xmit_info_code_page(uint8_t ch) {
@@ -316,6 +313,6 @@ void print_all_info_codes(uint8_t ch) {
 }
 
 #pragma INLINE
-bool check_remote_code(uint8_t code)  {
-  return !!(current_rcvd_codes[code >> 3] & (1 << (code & 0b00000111)));
+bool check_remote_code(uint8_t ch, uint8_t code)  {   //TRUE if the peer on channel ch listed code in its last complete list
+  return !!(current_rcvd_codes[ch][code >> 3] & (1 << (code & 0b00000111)));
 }
