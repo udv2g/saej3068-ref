@@ -49,7 +49,8 @@
 #define PVER_SLASH_1P  103
 #define PVER_SLASH_2   252
 
-#define SUPPORTED_PVERSIONS  PVER_SLASH_2, PVER_SLASH_1,
+#define SUPPORTED_PVERSIONS  PVER_SLASH_1,
+//#define SUPPORTED_PVERSIONS  PVER_SLASH_2, PVER_SLASH_1,   //adds SAE J3068/2 (252), which is only partly supported: see the README
 //#define SUPPORTED_PVERSIONS   //3068/null only
 /*Protocol Versions>*/
 
