@@ -11,7 +11,15 @@ Corrections to version selection, the timeouts, restarts and the paged exchange 
 ---
 Hardware
 ---
-The hardware design is provided as schematic and PCB layout files in Pulsonix format.  A free [Viewer](https://pulsonix.com/download) is available.  A single design is used for both the Electric Vehicle (EV) and the Electric Vehicle Supply Equipment (SE in SAE J3068 parlance).  Four design variants are provided for different configurations.
+The hardware design is provided as schematic and PCB layout files in two formats:
+
+| Folder              | Contents |
+| :------------------ | :------- |
+| `Hardware/Pulsonix` | The original design in Pulsonix format.  A free [Viewer](https://pulsonix.com/download) is available. |
+| `Hardware/KiCad`    | A port of the same design to [KiCad](https://www.kicad.org) 10 (free and open source), with the four variants.  See `Hardware/KiCad/README.md` for how it was made and checked. |
+| `Hardware`          | The schematic as PDF and the bill of materials of each variant (`... (<variant> Config).csv`). |
+
+The Pulsonix files remain the reference design.  A single design is used for both the Electric Vehicle (EV) and the Electric Vehicle Supply Equipment (SE in SAE J3068 parlance).  Four design variants are provided for different configurations.
 
 | Design Variant | Description |
 | :------------- | :---------- |
