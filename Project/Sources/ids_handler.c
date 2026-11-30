@@ -466,7 +466,13 @@ bool id_parse(uint8_t ch) {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == pgs_to_read[ch]) && (LR(ch, l_u8, SeIDPage) == last_pg[ch]))  {
+  // The standards do not say whether the page count (Num) includes the control page (J3068/1 7.2.2.4; J3068/2 7.3.12, 7.3.47).
+  // This reference reads Num as the number of pages after the control page (proposed erratum, not yet balloted), and its
+  // senders write it that way.  pgs_read counts the control page as well, so a cycle is complete only if pgs_read equals
+  // Num + 1 when the page numbered Last arrives.  Any other count means a page was lost, or the sender counts the control
+  // page (as revisions of this reference before 11/26 did); the cycle is not accepted, and the next control page starts
+  // a new one.
+  if ((pgs_read[ch] == pgs_to_read[ch] + 1) && (LR(ch, l_u8, SeIDPage) == last_pg[ch]))  {
     temp_ptr = inact_ids_rcv[ch];            //swap id rcv buffers
     inact_ids_rcv[ch] = act_ids_rcv[ch];
     act_ids_rcv[ch] = temp_ptr;
@@ -489,7 +495,7 @@ void id_xmit(uint8_t ch, uint8_t page){
   switch(page) {
     case 0:
       buffer[0] = ev_id_status[ch];
-      buffer[1] = 23; //pages to be sent
+      buffer[1] = 22; //pages to be sent, the control page not counted
       buffer[2] =  1; //first (non zero) page
       buffer[3] = 38; //last page
       buffer[4] = 0x00; //CRC neither sent nor read
@@ -598,7 +604,7 @@ void data_xmit(uint8_t ch, uint8_t page) {
   switch(page) {
     case 0:
       buffer[0] = ev_id_status[ch];
-      buffer[1] = 13; //pages to be sent
+      buffer[1] = 12; //pages to be sent, the control page not counted
       buffer[2] = 97; //first (non zero) page
       buffer[3] = 110; //last page
       buffer[4] = 0x00; //CRC neither sent nor read
@@ -790,7 +796,13 @@ void data_parse(uint8_t ch)  {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == pgs_to_read[ch]) && (LR(ch, l_u8, EvIDPage) == last_pg[ch]))  {
+  // The standards do not say whether the page count (Num) includes the control page (J3068/1 7.2.2.4; J3068/2 7.3.12, 7.3.47).
+  // This reference reads Num as the number of pages after the control page (proposed erratum, not yet balloted), and its
+  // senders write it that way.  pgs_read counts the control page as well, so a cycle is complete only if pgs_read equals
+  // Num + 1 when the page numbered Last arrives.  Any other count means a page was lost, or the sender counts the control
+  // page (as revisions of this reference before 11/26 did); the cycle is not accepted, and the next control page starts
+  // a new one.
+  if ((pgs_read[ch] == pgs_to_read[ch] + 1) && (LR(ch, l_u8, SeIDPage) == last_pg[ch]))  {
     temp_ptr = inact_data_rcv[ch];           //swap data rcv buffers
     inact_data_rcv[ch] = act_data_rcv[ch];
     act_data_rcv[ch] = temp_ptr;
@@ -911,7 +923,13 @@ bool id_parse(uint8_t ch) {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == pgs_to_read[ch]) && (LR(ch, l_u8, EvIDPage) == last_pg[ch]))  {
+  // The standards do not say whether the page count (Num) includes the control page (J3068/1 7.2.2.4; J3068/2 7.3.12, 7.3.47).
+  // This reference reads Num as the number of pages after the control page (proposed erratum, not yet balloted), and its
+  // senders write it that way.  pgs_read counts the control page as well, so a cycle is complete only if pgs_read equals
+  // Num + 1 when the page numbered Last arrives.  Any other count means a page was lost, or the sender counts the control
+  // page (as revisions of this reference before 11/26 did); the cycle is not accepted, and the next control page starts
+  // a new one.
+  if ((pgs_read[ch] == pgs_to_read[ch] + 1) && (LR(ch, l_u8, EvIDPage) == last_pg[ch]))  {
     temp_ptr = inact_ids_rcv[ch];            //swap id rcv buffers
     inact_ids_rcv[ch] = act_ids_rcv[ch];
     act_ids_rcv[ch] = temp_ptr;
@@ -934,7 +952,7 @@ void id_xmit(uint8_t ch, uint8_t page){
   switch(page) {
     case 0:
       buffer[0] = se_id_status[ch];
-      buffer[1] = 39; //pages to be sent
+      buffer[1] = 38; //pages to be sent, the control page not counted
       buffer[2] =  1; //first (non zero) page
       buffer[3] = 38; //last page
       buffer[4] = 0x00; //CRC neither sent nor read
@@ -1089,7 +1107,7 @@ void data_xmit(uint8_t ch, uint8_t page) {
   switch(page) {
     case 0:
       buffer[0] = se_id_status[ch];
-      buffer[1] =  3; //pages to be sent
+      buffer[1] =  2; //pages to be sent, the control page not counted
       buffer[2] = 98; //first (non zero) page
       buffer[3] = 99; //last page
       buffer[4] = 0x00; //CRC neither sent nor read
@@ -1273,7 +1291,13 @@ void data_parse(uint8_t ch)  {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == pgs_to_read[ch]) && (LR(ch, l_u8, SeIDPage) == last_pg[ch]))  {
+  // The standards do not say whether the page count (Num) includes the control page (J3068/1 7.2.2.4; J3068/2 7.3.12, 7.3.47).
+  // This reference reads Num as the number of pages after the control page (proposed erratum, not yet balloted), and its
+  // senders write it that way.  pgs_read counts the control page as well, so a cycle is complete only if pgs_read equals
+  // Num + 1 when the page numbered Last arrives.  Any other count means a page was lost, or the sender counts the control
+  // page (as revisions of this reference before 11/26 did); the cycle is not accepted, and the next control page starts
+  // a new one.
+  if ((pgs_read[ch] == pgs_to_read[ch] + 1) && (LR(ch, l_u8, EvIDPage) == last_pg[ch]))  {
     temp_ptr = inact_data_rcv[ch];           //swap data rcv buffers
     inact_data_rcv[ch] = act_data_rcv[ch];
     act_data_rcv[ch] = temp_ptr;

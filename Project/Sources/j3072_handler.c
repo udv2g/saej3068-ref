@@ -363,7 +363,13 @@ bool cert_parse(uint8_t ch) {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == pgs_to_read[ch]) && (LR(ch, l_u8, SeJ3072Page) == last_pg[ch]))  {
+  // The standards do not say whether the page count (Num) includes the control page (J3068/1 7.2.2.4; J3068/2 7.3.12, 7.3.47).
+  // This reference reads Num as the number of pages after the control page (proposed erratum, not yet balloted), and its
+  // senders write it that way.  pgs_read counts the control page as well, so a cycle is complete only if pgs_read equals
+  // Num + 1 when the page numbered Last arrives.  Any other count means a page was lost, or the sender counts the control
+  // page (as revisions of this reference before 11/26 did); the cycle is not accepted, and the next control page starts
+  // a new one.
+  if ((pgs_read[ch] == pgs_to_read[ch] + 1) && (LR(ch, l_u8, SeJ3072Page) == last_pg[ch]))  {
     temp_ptr = inact_cert_rcv[ch];            //swap cert rcv buffers
     inact_cert_rcv[ch] = act_cert_rcv[ch];
     act_cert_rcv[ch] = temp_ptr;
@@ -386,7 +392,7 @@ void cert_xmit(uint8_t ch, uint8_t page){
   switch(page) {
     case 0:
       buffer[0] = ev_j3072_status[ch];
-      buffer[1] = 12; //pages to be sent
+      buffer[1] = 11; //pages to be sent, the control page not counted
       buffer[2] =  1; //first (non zero) page
       buffer[3] = 14; //last page
       buffer[4] = 0x00; //CRC neither sent nor read
@@ -565,7 +571,13 @@ bool cert_parse(uint8_t ch) {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == pgs_to_read[ch]) && (LR(ch, l_u8, EvJ3072Page) == last_pg[ch]))  {
+  // The standards do not say whether the page count (Num) includes the control page (J3068/1 7.2.2.4; J3068/2 7.3.12, 7.3.47).
+  // This reference reads Num as the number of pages after the control page (proposed erratum, not yet balloted), and its
+  // senders write it that way.  pgs_read counts the control page as well, so a cycle is complete only if pgs_read equals
+  // Num + 1 when the page numbered Last arrives.  Any other count means a page was lost, or the sender counts the control
+  // page (as revisions of this reference before 11/26 did); the cycle is not accepted, and the next control page starts
+  // a new one.
+  if ((pgs_read[ch] == pgs_to_read[ch] + 1) && (LR(ch, l_u8, EvJ3072Page) == last_pg[ch]))  {
     temp_ptr = inact_cert_rcv[ch];            //swapcert rcv buffers
     inact_cert_rcv[ch] = act_cert_rcv[ch];
     act_cert_rcv[ch] = temp_ptr;
@@ -588,7 +600,7 @@ void cert_xmit(uint8_t ch, uint8_t page){
   switch(page) {
     case 0:
       buffer[0] = se_j3072_status[ch];
-      buffer[1] = 10; //pages to be sent
+      buffer[1] =  9; //pages to be sent, the control page not counted
       buffer[2] =  1; //first (non zero) page
       buffer[3] =  9; //last page
       buffer[4] = 0x00; //CRC neither sent nor read
