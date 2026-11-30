@@ -98,7 +98,7 @@ uint8_t rcv_protocol_version_page(uint8_t ch) {
     set_rcvd_pver(LR(ch, l_u8, RCV_PVER(SupportedVersion5)));
 
   if ((rcv_page + 1 == rcvd_pages[ch]) && (LR(ch, l_u8, RCV_PVER(SupportedVersion5)) == RCV_PVER_EMPTY)) {
-    mem_copy(new_rcvd_protocol_versions[ch], rcvd_protocol_versions, 32);
+    mem_copy(new_rcvd_protocol_versions[ch], rcvd_protocol_versions[ch], 32);   //to this channel's row (it was always channel A's)
     mem_init(new_rcvd_protocol_versions[ch], 32, 0);
 #ifdef EV_CONFIG
     chosen_pver = parse_protocol_versions(ch);
