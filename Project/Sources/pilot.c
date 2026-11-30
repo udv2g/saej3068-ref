@@ -637,6 +637,10 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
   contactor_state[ch] = 0; //open
 
   if ((Evse_State[ch] != EVSE_A0) && (Pilot_Voltage[ch] == STATE_A)) {
+#if defined(LIN_CHARGE_ENABLE) && !defined(EV_CONFIG)
+    SeStatusOp[ch] = 0;            //R#:10.8.4.1: at CP level 12 the SE opens the contactor and writes SeStatusOp = Deny_V (0).
+    LW(ch, l_u8, SeStatusOp, 0);   //The schedule stops with the link (stopLIN, below), so the signal keeps this value.
+#endif
     /* if (Gfi_State == GFI_FAULT) { */
     /*     manual_restart_gfi = 1;  */
     /* }  */

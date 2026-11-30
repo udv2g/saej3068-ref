@@ -105,7 +105,8 @@
 //Sleep States
 #define SLEEPSTATE_OFF          0x0
 #define SLEEPSTATE_DEEP_ON      0x2
-#define SLEEPSTATE_DEEP_OFF     0x3
+#define SLEEPSTATE_DEEP_OFF     0x1   //J3068/2 6.1.3: 1 is Deep Sleep Offline (it was 0x3)
+#define SLEEPSTATE_LIGHT        0x3   //J3068/2 6.1.3: 3 is Light/Transparent Sleep
 #define SLEEPSTATE_ON           0x4
 #define SLEEPSTATE_TRANSITION   0x5
 
