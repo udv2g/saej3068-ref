@@ -221,18 +221,18 @@ void rcv_info_code_page(uint8_t ch) {
   rcvd_pages[ch]++;
   if (rcv_page == 0) rcvd_pages[ch] = 1; //make sure we can resynchronize
 
-  if (!(rcv_page * 6 > RCV_BUFFER_SIZE)) { //don't overflow the buffer
+  if ((rcv_page + 1) * 6 <= RCV_BUFFER_SIZE) { //only a page whose six entries fit: a page number one past the buffer used to pass and write past it
     info_codes_rcv_buff[ch][rcv_page * 6]     = LR(ch, l_u8, RCV_INFO(Entry1));
     info_codes_rcv_buff[ch][rcv_page * 6 + 1] = LR(ch, l_u8, RCV_INFO(Entry2));
     info_codes_rcv_buff[ch][rcv_page * 6 + 2] = LR(ch, l_u8, RCV_INFO(Entry3));
     info_codes_rcv_buff[ch][rcv_page * 6 + 3] = LR(ch, l_u8, RCV_INFO(Entry4));
     info_codes_rcv_buff[ch][rcv_page * 6 + 4] = LR(ch, l_u8, RCV_INFO(Entry5));
     info_codes_rcv_buff[ch][rcv_page * 6 + 5] = LR(ch, l_u8, RCV_INFO(Entry6));
-  }
 
-  if ((rcv_page + 1 == rcvd_pages[ch]) && (info_codes_rcv_buff[ch][rcv_page * 6 + 5] == RCV_INFOENTRY_EMPTY)) {
-    parse_info_codes(ch);
-    rcvd_pages[ch] = 0;
+    if ((rcv_page + 1 == rcvd_pages[ch]) && (info_codes_rcv_buff[ch][rcv_page * 6 + 5] == RCV_INFOENTRY_EMPTY)) {
+      parse_info_codes(ch);
+      rcvd_pages[ch] = 0;
+    }
   }
 
   //clear flag
