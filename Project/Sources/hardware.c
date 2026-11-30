@@ -115,15 +115,15 @@ void near Cpu_SetStopMode() {
 uint32_t sleepCheck(void *a) {  
 
 #ifndef CH_A_ONLY
-  if((!evse_prox_present_p(A)) || (!evse_prox_present_p(B)))
+  if((!evse_prox_present_p(A)) && (!evse_prox_present_p(B))) {   //both inlets unplugged; one inlet in use keeps the MCU awake
     if (unpluggedCount < 200)  unpluggedCount++;
     // = ((!evse_present_p(A)) && (!evse_present_p(B)));  
-  else
+  } else
     unpluggedCount = 0;  
 #else
-  if(!evse_prox_present_p(A))
+  if(!evse_prox_present_p(A)) {
     if (unpluggedCount < 200) unpluggedCount++;
-  else
+  } else
     unpluggedCount = 0;
     // = !evse_present_p(A);
 #endif  
