@@ -1,0 +1,13 @@
+{
+  "comment": "Interrupt vectors of the XET256 port: vector name (as in data/s12xet256_device.json) -> routine. The routines of the open stack's S12 SCI port keep its own names. tools/gen_s12xet256_prm.py --vector NAME=routine; the vector table is at IVBR 0x7F (0x7F10-0x7FFF).",
+  "common": {
+    "RTI": "s12xet256_rti_isr",
+    "PORT_P": "s12xet256_portp_isr",
+    "ECT_CH3": "s12xet256_window_isr",
+    "SCI4": "s12xet256_sci4_isr",
+    "SCI2": "LINP_isr_sci2",
+    "PIT_CH0": "LINP_isr_tick"
+  },
+  "default": "s12xet256_trap_isr",
+  "default_comment": "every vector of the table not named above leads here; the table's three reset slots (0x7FFA, 0x7FFC, 0x7FFE) hold the entry (the loader starts the program through 0x7FFE; the hardware's reset vectors are the loader's)"
+}

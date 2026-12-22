@@ -1,0 +1,879 @@
+{
+ "application": {
+  "banked_pages": [
+   "0xFA",
+   "0xFB",
+   "0xFC",
+   "0xFE"
+  ],
+  "ivbr": 127,
+  "marker_local": 59358,
+  "ram": [
+   [
+    "0x2000",
+    "0x37E7"
+   ],
+   [
+    "0x3800",
+    "0x3FFF"
+   ]
+  ],
+  "start_guard": [
+   "0x37E8",
+   "0x37EF"
+  ],
+  "unpaged": [
+   [
+    "0x4000",
+    "0x7EFF"
+   ],
+   [
+    "0xC000",
+    "0xE7DD"
+   ]
+  ]
+ },
+ "memory": {
+  "flash_blocks_global": [
+   [
+    "0x780000",
+    "0x79FFFF"
+   ],
+   [
+    "0x7E0000",
+    "0x7FFFFF"
+   ]
+  ],
+  "local": {
+   "flash_fixed_fd": [
+    "0x4000",
+    "0x7FFF"
+   ],
+   "flash_fixed_ff": [
+    "0xC000",
+    "0xFFFF"
+   ],
+   "page_window": [
+    "0x8000",
+    "0xBFFF"
+   ],
+   "ram_fixed": [
+    "0x2000",
+    "0x3FFF"
+   ]
+  },
+  "ppages": [
+   "0xE0",
+   "0xE1",
+   "0xE2",
+   "0xE3",
+   "0xE4",
+   "0xE5",
+   "0xE6",
+   "0xE7",
+   "0xF8",
+   "0xF9",
+   "0xFA",
+   "0xFB",
+   "0xFC",
+   "0xFD",
+   "0xFE",
+   "0xFF"
+  ],
+  "ram_global": [
+   "0x0FC000",
+   "0x0FFFFF"
+  ],
+  "rpages": 4
+ },
+ "part": "MC9S12XET256",
+ "part_ids": {
+  "0xC080": [
+   "0M53J"
+  ],
+  "0xC081": [
+   "1M53J",
+   "2M53J"
+  ],
+  "0xC082": [
+   "0N36H",
+   "1N36H"
+  ]
+ },
+ "register_blocks": [
+  {
+   "bytes": 10,
+   "first": 0,
+   "last": 9,
+   "module": "PIM (port integration module)"
+  },
+  {
+   "bytes": 2,
+   "first": 10,
+   "last": 11,
+   "module": "MMC (memory map control)"
+  },
+  {
+   "bytes": 2,
+   "first": 12,
+   "last": 13,
+   "module": "PIM (port integration module)"
+  },
+  {
+   "bytes": 2,
+   "first": 14,
+   "last": 15,
+   "module": "EBI (external bus interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 16,
+   "last": 23,
+   "module": "MMC (memory map control)"
+  },
+  {
+   "bytes": 2,
+   "first": 24,
+   "last": 25,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 2,
+   "first": 26,
+   "last": 27,
+   "module": "Device ID register"
+  },
+  {
+   "bytes": 4,
+   "first": 28,
+   "last": 31,
+   "module": "PIM (port integration module)"
+  },
+  {
+   "bytes": 16,
+   "first": 32,
+   "last": 47,
+   "module": "DBG (debug module)"
+  },
+  {
+   "bytes": 2,
+   "first": 48,
+   "last": 49,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 2,
+   "first": 50,
+   "last": 51,
+   "module": "PIM (port integration module)"
+  },
+  {
+   "bytes": 12,
+   "first": 52,
+   "last": 63,
+   "module": "ECRG (clock and reset generator)"
+  },
+  {
+   "bytes": 64,
+   "first": 64,
+   "last": 127,
+   "module": "ECT (enhanced capture timer 16-bit 8-channel)s"
+  },
+  {
+   "bytes": 48,
+   "first": 128,
+   "last": 175,
+   "module": "ATD1 (analog-to-digital converter 12-bit 16-channel)"
+  },
+  {
+   "bytes": 8,
+   "first": 176,
+   "last": 183,
+   "module": "IIC1 (inter IC bus)"
+  },
+  {
+   "bytes": 8,
+   "first": 184,
+   "last": 191,
+   "module": "SCI2 (serial communications interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 192,
+   "last": 199,
+   "module": "SCI3 (serial communications interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 200,
+   "last": 207,
+   "module": "SCI0 (serial communications interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 208,
+   "last": 215,
+   "module": "SCI1 (serial communications interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 216,
+   "last": 223,
+   "module": "SPI0 (serial peripheral interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 224,
+   "last": 231,
+   "module": "IIC0 (inter IC bus)"
+  },
+  {
+   "bytes": 8,
+   "first": 232,
+   "last": 239,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 8,
+   "first": 240,
+   "last": 247,
+   "module": "SPI1 (serial peripheral interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 248,
+   "last": 255,
+   "module": "SPI2 (serial peripheral interface)"
+  },
+  {
+   "bytes": 20,
+   "first": 256,
+   "last": 275,
+   "module": "FTM control registers"
+  },
+  {
+   "bytes": 12,
+   "first": 276,
+   "last": 287,
+   "module": "MPU (memory protection unit)"
+  },
+  {
+   "bytes": 16,
+   "first": 288,
+   "last": 303,
+   "module": "INT (interrupt module)"
+  },
+  {
+   "bytes": 8,
+   "first": 304,
+   "last": 311,
+   "module": "SCI4 (serial communications interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 312,
+   "last": 319,
+   "module": "SCI5 (serial communications interface)"
+  },
+  {
+   "bytes": 64,
+   "first": 320,
+   "last": 383,
+   "module": "CAN0"
+  },
+  {
+   "bytes": 64,
+   "first": 384,
+   "last": 447,
+   "module": "CAN1"
+  },
+  {
+   "bytes": 64,
+   "first": 448,
+   "last": 511,
+   "module": "CAN2"
+  },
+  {
+   "bytes": 64,
+   "first": 512,
+   "last": 575,
+   "module": "CAN3"
+  },
+  {
+   "bytes": 64,
+   "first": 576,
+   "last": 639,
+   "module": "PIM (port integration module)"
+  },
+  {
+   "bytes": 64,
+   "first": 640,
+   "last": 703,
+   "module": "CAN4"
+  },
+  {
+   "bytes": 48,
+   "first": 704,
+   "last": 751,
+   "module": "ATD0 (analog-to-digital converter 12 bit 16-channel)"
+  },
+  {
+   "bytes": 8,
+   "first": 752,
+   "last": 759,
+   "module": "Voltage regulator"
+  },
+  {
+   "bytes": 8,
+   "first": 760,
+   "last": 767,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 40,
+   "first": 768,
+   "last": 807,
+   "module": "PWM (pulse-width modulator 8 channels)"
+  },
+  {
+   "bytes": 8,
+   "first": 808,
+   "last": 815,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 8,
+   "first": 816,
+   "last": 823,
+   "module": "SCI6 (serial communications interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 824,
+   "last": 831,
+   "module": "SCI7 (serial communications interface)"
+  },
+  {
+   "bytes": 40,
+   "first": 832,
+   "last": 871,
+   "module": "PIT (periodic interrupt timer)"
+  },
+  {
+   "bytes": 24,
+   "first": 872,
+   "last": 895,
+   "module": "PIM (port integration module)"
+  },
+  {
+   "bytes": 64,
+   "first": 896,
+   "last": 959,
+   "module": "XGATE"
+  },
+  {
+   "bytes": 16,
+   "first": 960,
+   "last": 975,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 48,
+   "first": 976,
+   "last": 1023,
+   "module": "TIM (timer module)"
+  },
+  {
+   "bytes": 1024,
+   "first": 1024,
+   "last": 2047,
+   "module": "Reserved"
+  }
+ ],
+ "source": "MC9S12XE-Family Reference Manual Rev. 1.25 (Tables 1-1, 1-4, 1-6, 1-13, 1-14; 3.3.2; 6.3.2.1)",
+ "vectors": {
+  "ATD0": {
+   "manual_text": "ATD0",
+   "offset": 210
+  },
+  "CLOCK_MONITOR": {
+   "address": 65532,
+   "fixed": true,
+   "manual_text": "Clock monitor reset"
+  },
+  "COP": {
+   "address": 65530,
+   "fixed": true,
+   "manual_text": "COP watchdog reset"
+  },
+  "ECT_CH0": {
+   "manual_text": "Enhanced capture timer channel 0",
+   "offset": 238
+  },
+  "ECT_CH1": {
+   "manual_text": "Enhanced capture timer channel 1",
+   "offset": 236
+  },
+  "ECT_CH2": {
+   "manual_text": "Enhanced capture timer channel 2",
+   "offset": 234
+  },
+  "ECT_CH3": {
+   "manual_text": "Enhanced capture timer channel 3",
+   "offset": 232
+  },
+  "ECT_CH4": {
+   "manual_text": "Enhanced capture timer channel 4",
+   "offset": 230
+  },
+  "ECT_CH5": {
+   "manual_text": "Enhanced capture timer channel 5",
+   "offset": 228
+  },
+  "ECT_CH6": {
+   "manual_text": "Enhanced capture timer channel 6",
+   "offset": 226
+  },
+  "ECT_CH7": {
+   "manual_text": "Enhanced capture timer channel 7",
+   "offset": 224
+  },
+  "IRQ": {
+   "manual_text": "IRQ",
+   "offset": 242
+  },
+  "MPU": {
+   "manual_text": "MPU Access Error",
+   "offset": 20
+  },
+  "PIT_CH0": {
+   "manual_text": "Periodic interrupt timer channel 0",
+   "offset": 122
+  },
+  "PIT_CH1": {
+   "manual_text": "Periodic interrupt timer channel 1",
+   "offset": 120
+  },
+  "PORT_H": {
+   "manual_text": "Port H",
+   "offset": 204
+  },
+  "PORT_J": {
+   "manual_text": "Port J",
+   "offset": 206
+  },
+  "PORT_P": {
+   "manual_text": "Port P Interrupt",
+   "offset": 142
+  },
+  "RESET": {
+   "address": 65534,
+   "fixed": true,
+   "manual_text": "Power-On Reset (POR)"
+  },
+  "RTI": {
+   "manual_text": "Real time interrupt",
+   "offset": 240
+  },
+  "SCI0": {
+   "manual_text": "SCI0",
+   "offset": 214
+  },
+  "SCI1": {
+   "manual_text": "SCI1",
+   "offset": 212
+  },
+  "SCI2": {
+   "manual_text": "SCI2",
+   "offset": 138
+  },
+  "SCI3": {
+   "manual_text": "SCI3",
+   "offset": 136
+  },
+  "SCI4": {
+   "manual_text": "SCI4",
+   "offset": 134
+  },
+  "SCI5": {
+   "manual_text": "SCI5",
+   "offset": 132
+  },
+  "SPURIOUS": {
+   "manual_text": "Spurious interrupt",
+   "offset": 16
+  },
+  "SWI": {
+   "manual_text": "SWI",
+   "offset": 246
+  },
+  "SYS": {
+   "manual_text": "System Call Interrupt (SYS)",
+   "offset": 18
+  },
+  "UNIMPLEMENTED": {
+   "manual_text": "Unimplemented instruction trap",
+   "offset": 248
+  },
+  "V18_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 24
+  },
+  "V1A_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 26
+  },
+  "V1C_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 28
+  },
+  "V1E_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 30
+  },
+  "V20_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 32
+  },
+  "V22_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 34
+  },
+  "V24_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 36
+  },
+  "V26_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 38
+  },
+  "V28_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 40
+  },
+  "V2A_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 42
+  },
+  "V2C_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 44
+  },
+  "V2E_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 46
+  },
+  "V30_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 48
+  },
+  "V32_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 50
+  },
+  "V34_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 52
+  },
+  "V36_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 54
+  },
+  "V38_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 56
+  },
+  "V3A_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 58
+  },
+  "V3C_ATD1_COMPARE_INTERRUPT": {
+   "manual_text": "ATD1 Compare Interrupt",
+   "offset": 60
+  },
+  "V3E_ATD0_COMPARE_INTERRUPT": {
+   "manual_text": "ATD0 Compare Interrupt",
+   "offset": 62
+  },
+  "V40_TIM_PULSE_ACCUMULATOR_INPUT_": {
+   "manual_text": "TIM Pulse accumulator input edge",
+   "offset": 64
+  },
+  "V42_TIM_PULSE_ACCUMULATOR_A_OVER": {
+   "manual_text": "TIM Pulse accumulator A overflow",
+   "offset": 66
+  },
+  "V44_TIM_TIMER_OVERFLOW": {
+   "manual_text": "TIM timer overflow",
+   "offset": 68
+  },
+  "V46_TIM_TIMER_CHANNEL_7": {
+   "manual_text": "TIM timer channel 7",
+   "offset": 70
+  },
+  "V48_TIM_TIMER_CHANNEL_6": {
+   "manual_text": "TIM timer channel 6",
+   "offset": 72
+  },
+  "V4A_TIM_TIMER_CHANNEL_5": {
+   "manual_text": "TIM timer channel 5",
+   "offset": 74
+  },
+  "V4C_TIM_TIMER_CHANNEL_4": {
+   "manual_text": "TIM timer channel 4",
+   "offset": 76
+  },
+  "V4E_TIM_TIMER_CHANNEL_3": {
+   "manual_text": "TIM timer channel 3",
+   "offset": 78
+  },
+  "V50_TIM_TIMER_CHANNEL_2": {
+   "manual_text": "TIM timer channel 2",
+   "offset": 80
+  },
+  "V52_TIM_TIMER_CHANNEL_1": {
+   "manual_text": "TIM timer channel 1",
+   "offset": 82
+  },
+  "V54_TIM_TIMER_CHANNEL_0": {
+   "manual_text": "TIM timer channel 0",
+   "offset": 84
+  },
+  "V56_SCI7": {
+   "manual_text": "SCI7",
+   "offset": 86
+  },
+  "V58_PERIODIC_INTERRUPT_TIMER_CHA": {
+   "manual_text": "Periodic interrupt timer channel 7",
+   "offset": 88
+  },
+  "V5A_PERIODIC_INTERRUPT_TIMER_CHA": {
+   "manual_text": "Periodic interrupt timer channel 6",
+   "offset": 90
+  },
+  "V5C_PERIODIC_INTERRUPT_TIMER_CHA": {
+   "manual_text": "Periodic interrupt timer channel 5",
+   "offset": 92
+  },
+  "V5E_PERIODIC_INTERRUPT_TIMER_CHA": {
+   "manual_text": "Periodic interrupt timer channel 4",
+   "offset": 94
+  },
+  "V60_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 96
+  },
+  "V62_RESERVED": {
+   "manual_text": "Reserved",
+   "offset": 98
+  },
+  "V64_XGATE_SOFTWARE_TRIGGER_7": {
+   "manual_text": "XGATE software trigger 7",
+   "offset": 100
+  },
+  "V66_XGATE_SOFTWARE_TRIGGER_6": {
+   "manual_text": "XGATE software trigger 6",
+   "offset": 102
+  },
+  "V68_XGATE_SOFTWARE_TRIGGER_5": {
+   "manual_text": "XGATE software trigger 5",
+   "offset": 104
+  },
+  "V6A_XGATE_SOFTWARE_TRIGGER_4": {
+   "manual_text": "XGATE software trigger 4",
+   "offset": 106
+  },
+  "V6C_XGATE_SOFTWARE_TRIGGER_3": {
+   "manual_text": "XGATE software trigger 3",
+   "offset": 108
+  },
+  "V6E_XGATE_SOFTWARE_TRIGGER_2": {
+   "manual_text": "XGATE software trigger 2",
+   "offset": 110
+  },
+  "V70_XGATE_SOFTWARE_TRIGGER_1": {
+   "manual_text": "XGATE software trigger 1",
+   "offset": 112
+  },
+  "V72_XGATE_SOFTWARE_TRIGGER_0": {
+   "manual_text": "XGATE software trigger 0",
+   "offset": 114
+  },
+  "V74_PERIODIC_INTERRUPT_TIMER_CHA": {
+   "manual_text": "Periodic interrupt timer channel 3",
+   "offset": 116
+  },
+  "V76_PERIODIC_INTERRUPT_TIMER_CHA": {
+   "manual_text": "Periodic interrupt timer channel 2",
+   "offset": 118
+  },
+  "V7C_HIGH_TEMPERATURE_INTERRUPT": {
+   "manual_text": "High Temperature Interrupt",
+   "offset": 124
+  },
+  "V7E_AUTONOMOUS_PERIODICAL_INTERR": {
+   "manual_text": "Autonomous periodical interrupt (API)",
+   "offset": 126
+  },
+  "V80_LOW_VOLTAGE_INTERRUPT_LVI": {
+   "manual_text": "Low-voltage interrupt (LVI)",
+   "offset": 128
+  },
+  "V82_IIC1_BUS": {
+   "manual_text": "IIC1 Bus",
+   "offset": 130
+  },
+  "V8C_PWM_EMERGENCY_SHUTDOWN": {
+   "manual_text": "PWM emergency shutdown",
+   "offset": 140
+  },
+  "V90_CAN4_TRANSMIT": {
+   "manual_text": "CAN4 transmit",
+   "offset": 144
+  },
+  "V92_CAN4_RECEIVE": {
+   "manual_text": "CAN4 receive",
+   "offset": 146
+  },
+  "V94_CAN4_ERRORS": {
+   "manual_text": "CAN4 errors",
+   "offset": 148
+  },
+  "V96_CAN4_WAKE_UP": {
+   "manual_text": "CAN4 wake-up",
+   "offset": 150
+  },
+  "V98_CAN3_TRANSMIT": {
+   "manual_text": "CAN3 transmit",
+   "offset": 152
+  },
+  "V9A_CAN3_RECEIVE": {
+   "manual_text": "CAN3 receive",
+   "offset": 154
+  },
+  "V9C_CAN3_ERRORS": {
+   "manual_text": "CAN3 errors",
+   "offset": 156
+  },
+  "V9E_CAN3_WAKE_UP": {
+   "manual_text": "CAN3 wake-up",
+   "offset": 158
+  },
+  "VA0_CAN2_TRANSMIT": {
+   "manual_text": "CAN2 transmit",
+   "offset": 160
+  },
+  "VA2_CAN2_RECEIVE": {
+   "manual_text": "CAN2 receive",
+   "offset": 162
+  },
+  "VA4_CAN2_ERRORS": {
+   "manual_text": "CAN2 errors",
+   "offset": 164
+  },
+  "VA6_CAN2_WAKE_UP": {
+   "manual_text": "CAN2 wake-up",
+   "offset": 166
+  },
+  "VA8_CAN1_TRANSMIT": {
+   "manual_text": "CAN1 transmit",
+   "offset": 168
+  },
+  "VAA_CAN1_RECEIVE": {
+   "manual_text": "CAN1 receive",
+   "offset": 170
+  },
+  "VAC_CAN1_ERRORS": {
+   "manual_text": "CAN1 errors",
+   "offset": 172
+  },
+  "VAE_CAN1_WAKE_UP": {
+   "manual_text": "CAN1 wake-up",
+   "offset": 174
+  },
+  "VB0_CAN0_TRANSMIT": {
+   "manual_text": "CAN0 transmit",
+   "offset": 176
+  },
+  "VB2_CAN0_RECEIVE": {
+   "manual_text": "CAN0 receive",
+   "offset": 178
+  },
+  "VB4_CAN0_ERRORS": {
+   "manual_text": "CAN0 errors",
+   "offset": 180
+  },
+  "VB6_CAN0_WAKE_UP": {
+   "manual_text": "CAN0 wake-up",
+   "offset": 182
+  },
+  "VB8_FLASH": {
+   "manual_text": "FLASH",
+   "offset": 184
+  },
+  "VBA_FLASH_FAULT_DETECT": {
+   "manual_text": "FLASH Fault Detect",
+   "offset": 186
+  },
+  "VBC_SPI2": {
+   "manual_text": "SPI2",
+   "offset": 188
+  },
+  "VBE_SPI1": {
+   "manual_text": "SPI1",
+   "offset": 190
+  },
+  "VC0_IIC0_BUS": {
+   "manual_text": "IIC0 bus",
+   "offset": 192
+  },
+  "VC2_SCI6": {
+   "manual_text": "SCI6",
+   "offset": 194
+  },
+  "VC4_CRG_SELF_CLOCK_MODE": {
+   "manual_text": "CRG self-clock mode",
+   "offset": 196
+  },
+  "VC6_CRG_PLL_LOCK": {
+   "manual_text": "CRG PLL lock",
+   "offset": 198
+  },
+  "VC8_PULSE_ACCUMULATOR_B_OVERFLOW": {
+   "manual_text": "Pulse accumulator B overflow",
+   "offset": 200
+  },
+  "VCA_MODULUS_DOWN_COUNTER_UNDERFL": {
+   "manual_text": "Modulus down counter underflow",
+   "offset": 202
+  },
+  "VD0_ATD1": {
+   "manual_text": "ATD1",
+   "offset": 208
+  },
+  "VD8_SPI0": {
+   "manual_text": "SPI0",
+   "offset": 216
+  },
+  "VDA_PULSE_ACCUMULATOR_INPUT_EDGE": {
+   "manual_text": "Pulse accumulator input edge",
+   "offset": 218
+  },
+  "VDC_PULSE_ACCUMULATOR_A_OVERFLOW": {
+   "manual_text": "Pulse accumulator A overflow",
+   "offset": 220
+  },
+  "VDE_ENHANCED_CAPTURE_TIMER_OVERF": {
+   "manual_text": "Enhanced capture timer overflow",
+   "offset": 222
+  },
+  "XGATE_ERROR": {
+   "manual_text": "XGATE software error interrupt",
+   "offset": 22
+  },
+  "XIRQ": {
+   "manual_text": "XIRQ",
+   "offset": 244
+  }
+ }
+}

@@ -1,0 +1,7 @@
+{
+  "comment": "Limits the build gate (tools/s12xet256_build.py gate) holds an image to. The implementer's defaults, set 2026-12-19 from the S12G96 builds of the same layer (banked code 28 KB, unpaged ROM 5.5 KB, RAM 6.3 KB with a 1 KB stack); the XET256 build is not made yet. RAM is 0x2000-0x3FFF less the loader's 16 bytes.",
+  "ram_free_min": 1024,
+  "stack_min": 1024,
+  "unpaged_rom_max": 24576,
+  "banked_code_max": 49152
+}

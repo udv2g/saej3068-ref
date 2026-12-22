@@ -1,0 +1,19 @@
+{
+ "comment": "What the board's resident serial loader expects of an application image, as the board's maintainers describe it (not read from the loader's code). tools/gen_s12xet256_device.py places the application by it, and tools/s12x_loader_image.py writes and checks images against it. Addresses are global unless named local.",
+ "loader_area_global": ["0x7FE800", "0x7FFFFF"],
+ "loader_area_comment": "the loader's code, the hardware reset vectors (0xFFFA-0xFFFE local) and the flash configuration field 0xFF00-0xFF0F (backdoor key, protection, security): an image must not touch it",
+ "app_windows_global": [["0x780000", "0x79FFFF"], ["0x7E0000", "0x7FE7DF"]],
+ "app_use_global": ["0x7E8000", "0x7FE7DF"],
+ "app_use_comment": "the range every image loaded so far has used; it lies inside the second window and is enough for this firmware",
+ "marker_local": "0xE7DE",
+ "marker_value": "0xABCD",
+ "marker_comment": "the last word of the application area: the loader starts the application only when it reads this value there",
+ "ivbr": "0x7F",
+ "vector_table_local": ["0x7F10", "0x7FFF"],
+ "reset_entry_local": "0x7FFE",
+ "reset_entry_comment": "the loader starts the application through the word at 0x7FFE (local, page 0xFD); the hardware's own reset vectors stay the loader's",
+ "handshake_ram_local": ["0x37F0", "0x37FF"],
+ "handshake_comment": "shared with the loader: the application's RAM use leaves it out and never clears it; bit 0 of 0x37F0 = enter the loader at the next reset",
+ "record_bytes": 32,
+ "record_comment": "S2 records at global addresses only, each exactly 32 data bytes at a 32-byte aligned address; the loader erases the whole application area before it writes"
+}
