@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware
+# lingen input for the EV node of the pair bench: lin/ref-ev.toml with the one real interface on hardware instance 1, so that the
+# SE (hardware instance 0) and the EV can sit on one virtual bus without the bench renaming instances. Nothing else differs.
+
+[core]
+state_in_cfg = false
+patches = ["commander-no-idle-sleep", "commander-flag-after-data", "s12-build-adaptations", "driver-event-guards", "sleep-and-idle", "commander-bus-activity", "no-tl-descriptor", "idle-through-timeouts"]
+
+[interface.LI0]
+ldf      = "../../lin/ldf/J3068-2.ldf"
+node     = "VehicleAC_charger_slave"
+role     = "responder"
+hardware = 1
+
+[interface.LI1]
+ldf      = "../../lin/ldf/J3068-2.ldf"
+node     = "VehicleAC_charger_slave"
+role     = "responder"
+inert    = true

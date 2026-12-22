@@ -1,0 +1,3002 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
+/*
+ * pair_main.c - the SE and the EV role of lincp in one process, on one virtual LIN bus and one modelled pilot line.
+ *
+ * What is real: both roles' lincp, the open LIN core with the open LIN stack's patches, the generated tables, the host HAL. What is modelled: the bus
+ * (the stack's tests/bench/vbus.c: bytes, break, wired-AND, virtual time, the core's driver functions), and here the pilot line between the two (the SE's
+ * pilot output with the EV's state load makes the levels and edges both nodes measure), the 1 ms ticks, and faults (a muted node, a pilot line
+ * that opens or shorts). Nothing here is the S12G96: the pair bench shows the layer over the core, not the port (tools/build_pair.py).
+ *
+ * Time moves in steps of 10 us. Each node's tick runs every 1000 us at its own phase; the edges of the 1 kHz pilot, the 1.3 ms sample window and the
+ * main loops are delivered at their times. The nodes' routines run one after the other (no preemption; the one-interrupt-level rule of hal.h).
+ *
+ * What the checks compare with: the standard's tables as typed in oracle/ (pair_oracle.h is made from them by tools/build_pair.py), never the
+ * generated configuration. A scenario with a `REQ:` line above it shows those requirements (tools/req_coverage.py); the others describe what the
+ * ported layer does. One scenario per process: the layer keeps its state in globals.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "lin_common_api.h"
+#include "vbus.h"
+#include "vbus_ext.h"
+#include "pair_node.h"
+#include "pair_oracle.h"
+#include "lincp.h"           /* LINCP_RESET_* (the port's word to the layer after a reset) */
+
+/* The two roles define globals of the same source name (renamed in the assembly, tools/build_pair.py); the sanitizer's ODR check goes by the
+   source name it records, so it would report each of them as defined twice. Everything else it checks stays on. */
+const char *__asan_default_options(void) { return "detect_odr_violation=0"; }
+
+/* ---- the bus model asks the core by name; there are two cores, so it asks these, which pass the call on to the node of the hardware instance ---- */
+const l_ifc_handle g_lin_hardware_ifc[HARDWARE_INSTANCE_COUNT] = { 0, 1 };   /* a pseudo interface number: the hardware instance, used as the node index */
+static const pair_node_t *nodes[2];
+
+void lin_lld_timeout_service(l_ifc_handle h) { nodes[(unsigned)h]->timeout_service(0U); }
+
+#ifdef PAIR_REAL_DRIVER
+/* With the real driver each node has its own register-level model (tests/ports/s12-sci/sim/sim.c, one copy per node). A model installs a reset hook and a tick hook into the
+   bus model, which keeps one of each: each copy's calls (renamed with the node's prefix) come here, and the bus model gets one hook that calls both. The models' own
+   tick hook does nothing (the 500 us tick is the model's own timer). */
+static void (*sim_reset_hooks[2])(void);
+void se_vb_ext_set_reset_hook(void (*fn)(void)) { sim_reset_hooks[0] = fn; }
+void ev_vb_ext_set_reset_hook(void (*fn)(void)) { sim_reset_hooks[1] = fn; }
+void se_vb_ext_set_tick_hook(void (*fn)(vb_time_t now)) { (void)fn; }
+void ev_vb_ext_set_tick_hook(void (*fn)(vb_time_t now)) { (void)fn; }
+static void combined_reset(void) { if (sim_reset_hooks[0]) sim_reset_hooks[0](); if (sim_reset_hooks[1]) sim_reset_hooks[1](); }
+static void combined_tick(vb_time_t now) { (void)now; }
+#endif
+
+/* ---- reporting -------------------------------------------------------------------------------------------------------------------------- */
+static int failures, checks;
+#define CHECK(cond, ...) do { checks++; if (!(cond)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+#define INFO(...) do { printf("info: "); printf(__VA_ARGS__); printf("\n"); } while (0)
+/* a time from `t0` to `t` in ms, or -1 when `t` is 0 (the event never happened) */
+#define DT_MS(t, t0) ((t) ? ((double)(long)((t) - (t0)) / 1e3) : -1.0)
+
+/* ---- the plant: pilot line, ticks, plug-in ------------------------------------------------------------------------------------------------ */
+static unsigned long t_us;
+static unsigned se_tick_phase_us = 0, ev_tick_phase_us = 400;
+static unsigned g_pass_mask = 3U;   /* which nodes' ticks hold interrupts off: bit 0 the SE, bit 1 the EV */
+static unsigned g_pass_end;        /* 1: the pass's work is done at the END of the hold-off (the tick's effects, the SE's header included, come when the pass is over); 0: at its start */
+static unsigned long tick_due_us[2];   /* with g_pass_end: when each node's delayed tick runs (0: none) */
+static unsigned g_pass_us;   /* the application's RTI pass: how long each node's tick holds interrupts off (real-driver build; 0: nothing) */
+static unsigned long g_param;   /* an optional number after the scenario name: where in the schedule cycle a scenario acts (ms) */
+#define SE_N 0
+#define EV_N 1
+#define MS(x) ((unsigned long)(x) * 1000UL)
+#define NOT_AV 3
+#define PICKER_RUN_OP 7   /* RunOp of SCHEDULE_PICKER (lin-cp.h) */
+#define PICKER_START_VER 2
+
+/* the board's pilot front end as the 8-bit conversion sees it: 128 + 7.9167 counts per volt (+12 V = 223, +9 V = 199, +6 V = 176, -12 V = 33) */
+static uint8_t adc_code(double volts) {
+    double c = 128.0 + 7.9167 * volts + 0.5;
+    return (uint8_t)(c < 0 ? 0 : (c > 255 ? 255 : c));
+}
+
+typedef struct {
+    int ev_present;                  /* the connector is in: the EV's load is on the pilot line and the EV node is running */
+    unsigned long plug_us;
+    int cp_open;                     /* the pilot line reads +12 V DC whatever the EV presents (connector out, conductor broken) */
+    int cp_short;                    /* the pilot line reads 0 V DC (short to ground) */
+    int force_on;                    /* the pilot's high level is forced to force_volts (a level the EV's load does not explain) */
+    double force_volts;
+    unsigned long pwm_epoch_us;
+    int pwm_on;
+    unsigned high_us;
+    unsigned long next_fall_us, next_rise_us;
+    unsigned long window_deadline_us[2];
+    unsigned window_restarts_seen[2];
+    /* the EV's charger (a load model; the layer has no load-current interface in its HAL): it draws min(demand, the limit the EV layer gives its application) on each
+       contact while the SE's contactor and the EV's S2 are both closed, moving towards that target at slew_aps amperes per second, and nothing without voltage */
+    double demand_a;                 /* 0: no charger (the scenarios before the load model) */
+    double slew_aps;
+    double load_a[4];                /* L1, L2, L3, N */
+    double load_at_contactor_open, load_at_s2_open;   /* the largest contact current at the last opening of the contactor / of S2 */
+    int ev_limit_at_s2_open;                           /* the EV layer's limit for its application (L1) at the last opening of S2 */
+    unsigned long contactor_open_us, s2_open_us;
+    int prev_contactor, prev_s2;
+} plant_t;
+static plant_t pl;
+
+static double ev_load_high(void) {
+    char st = nodes[EV_N]->hal->ev_state[0];
+    if (!pl.ev_present) return 12.0;
+    return st == 'C' ? 6.0 : (st == 'B' ? 9.0 : 12.0);   /* A or not yet set: no load */
+}
+
+static double high_level(void) { return pl.cp_short ? 0.0 : (pl.cp_open ? 12.0 : (pl.force_on ? pl.force_volts : ev_load_high())); }
+
+static double pilot_volts(unsigned long t) {
+    const hal_host_t *se = nodes[SE_N]->hal;
+    if (pl.cp_short) return 0.0;
+    if (se->pilot_mode[0] == HAL_PILOT_LOW) return -12.0;
+    if (se->pilot_mode[0] == HAL_PILOT_PWM && pl.pwm_on && !pl.cp_open) return ((t - pl.pwm_epoch_us) < pl.high_us) ? high_level() : -12.0;
+    return high_level();
+}
+
+static void deliver_edge(int rising, unsigned long t) {
+    unsigned n;
+    for (n = 0; n < 2; n++) {
+        hal_host_t *h = nodes[n]->hal;
+        if (n == EV_N && !pl.ev_present) continue;
+        if (h->edge_armed[0] && h->edge_rising[0] == (bool)rising) {
+            h->pilot_sample[0] = adc_code(rising ? high_level() : -12.0);   /* sampled after the settling delay: the level the edge led to */
+            nodes[n]->pilot_edge(0, rising ? true : false, (uint16_t)(t * 24UL));
+        }
+    }
+}
+
+static double load_max(void) {
+    unsigned k;
+    double m = 0;
+    for (k = 0; k < 4; k++) if (pl.load_a[k] > m) m = pl.load_a[k];
+    return m;
+}
+static void load_step(void) {     /* every millisecond */
+    int contactor = nodes[SE_N]->hal->contactor[0] ? 1 : 0, s2 = (pl.ev_present && nodes[EV_N]->hal->ev_state[0] == 'C') ? 1 : 0;
+    unsigned k;
+    if (pl.prev_contactor && !contactor) { pl.load_at_contactor_open = load_max(); pl.contactor_open_us = t_us; }
+    if (pl.prev_s2 && !s2) { pl.load_at_s2_open = load_max(); pl.s2_open_us = t_us; pl.ev_limit_at_s2_open = pl.ev_present ? nodes[EV_N]->avail_amps(0) : -1; }
+    pl.prev_contactor = contactor; pl.prev_s2 = s2;
+    for (k = 0; k < 4; k++) {
+        double target = 0, step_a = pl.slew_aps / 1000.0;
+        if (!(contactor && s2) || pl.demand_a <= 0) { pl.load_a[k] = 0; continue; }
+        if (pl.ev_present) { int lim = nodes[EV_N]->avail_amps(k); target = lim < 0 ? 0 : (pl.demand_a < lim ? pl.demand_a : (double)lim); }
+        if (pl.load_a[k] < target) pl.load_a[k] = (pl.load_a[k] + step_a > target) ? target : pl.load_a[k] + step_a;
+        else if (pl.load_a[k] > target) pl.load_a[k] = (pl.load_a[k] - step_a < target) ? target : pl.load_a[k] - step_a;
+    }
+}
+
+static void plant_step(void) {
+    const hal_host_t *se = nodes[SE_N]->hal;
+    unsigned n;
+    if (t_us % 1000UL == 0) load_step();
+    if (se->pilot_mode[0] == HAL_PILOT_PWM && !pl.cp_open && !pl.cp_short) {
+        if (!pl.pwm_on) { pl.pwm_on = 1; pl.pwm_epoch_us = t_us; pl.next_rise_us = t_us; pl.next_fall_us = 0; }
+        if (t_us == pl.next_rise_us) {
+            pl.pwm_epoch_us = t_us;
+            pl.high_us = (unsigned)se->pilot_duty[0] * 10U;
+            pl.next_fall_us = t_us + pl.high_us;
+            pl.next_rise_us = t_us + 1000UL;
+            deliver_edge(1, t_us);
+        }
+        if (pl.next_fall_us && t_us == pl.next_fall_us) { pl.next_fall_us = 0; deliver_edge(0, t_us); }
+    } else {
+        pl.pwm_on = 0;
+    }
+    for (n = 0; n < 2; n++) {
+        hal_host_t *h = nodes[n]->hal;
+        if (n == EV_N && !pl.ev_present) continue;
+        if (h->window_restarts != pl.window_restarts_seen[n]) { pl.window_restarts_seen[n] = h->window_restarts; pl.window_deadline_us[n] = t_us + 1300UL; }
+        if (pl.window_deadline_us[n] && t_us >= pl.window_deadline_us[n]) {
+            pl.window_deadline_us[n] = 0;
+            h->pilot_sample[0] = adc_code(pilot_volts(t_us));
+            nodes[n]->window_expired();
+        }
+    }
+}
+
+/* ---- a log of what the nodes did to the outside world, with the time ---------------------------------------------------------------------- */
+typedef struct { unsigned long t_us; char what; int value; } change_t;
+static change_t chg[512];
+static unsigned nchg;
+static int prev_ev_state, prev_contactor, prev_picker, prev_pilot_mode;
+static unsigned long exposed_since_us, max_exposed_us;   /* how long the SE's contactor has been closed while the EV's S2 is open: it must not be longer than TSEopen (3 s, 9.7.4.2) */
+
+static void note(char what, int value) {
+    if (nchg < sizeof chg / sizeof chg[0]) { chg[nchg].t_us = t_us; chg[nchg].what = what; chg[nchg].value = value; nchg++; }
+}
+static void track(void) {
+    int s = nodes[EV_N]->hal->ev_state[0], c = nodes[SE_N]->hal->contactor[0], p = nodes[SE_N]->schedule_picker(0), m = (int)nodes[SE_N]->hal->pilot_mode[0];
+    if (s != prev_ev_state) { prev_ev_state = s; note('S', s); }          /* the EV's state pins: 'A', 'B', 'C' */
+    if (c != prev_contactor) { prev_contactor = c; note('K', c); }        /* the SE's contactor */
+    if (p != prev_picker) { prev_picker = p; note('P', p); }              /* the SE's LIN-CP schedule state */
+    if (m != prev_pilot_mode) { prev_pilot_mode = m; note('M', m); }      /* the SE's pilot output mode */
+    if (c && s != 'C') { if (!exposed_since_us) exposed_since_us = t_us; if (t_us - exposed_since_us > max_exposed_us) max_exposed_us = t_us - exposed_since_us; }
+    else exposed_since_us = 0;
+}
+/* the time of the first change of `what` to `value` at or after `after_us`; 0 if none */
+static unsigned long when(char what, int value, unsigned long after_us) {
+    unsigned i;
+    for (i = 0; i < nchg; i++) if (chg[i].what == what && chg[i].value == value && chg[i].t_us >= after_us) return chg[i].t_us;
+    return 0;
+}
+static void step(void) {
+    vb_run_for_us(10);
+    t_us += 10;
+    if (!pl.ev_present && t_us >= pl.plug_us) {      /* the connector goes in: the EV starts up and its load comes onto the pilot line */
+        pl.ev_present = 1;
+        nodes[EV_N]->init();
+    }
+    {
+        unsigned n;
+        for (n = 0; n < 2; n++) {
+            unsigned long phase = n == SE_N ? se_tick_phase_us : ev_tick_phase_us;
+            unsigned pass = (g_pass_us && (g_pass_mask & (1U << n))) ? g_pass_us : 0U;
+            if (n == EV_N && !pl.ev_present) continue;
+            if (t_us % 1000UL == phase) {
+                nodes[n]->hal->ticks++;
+                if (pass && g_pass_end) { nodes[n]->cpu_busy_us(pass); tick_due_us[n] = t_us + pass; }
+                else { nodes[n]->tick(); if (pass) nodes[n]->cpu_busy_us(pass); }
+            }
+            if (tick_due_us[n] && t_us >= tick_due_us[n]) { tick_due_us[n] = 0; nodes[n]->tick(); }
+        }
+    }
+    plant_step();
+    if (t_us % 50UL == 0) { nodes[SE_N]->main_step(); if (pl.ev_present) nodes[EV_N]->main_step(); }
+    track();
+}
+
+static void run_ms(unsigned long ms) {
+    unsigned long end = t_us + ms * 1000UL;
+    while (t_us < end) step();
+}
+
+/* plug_ms: when the connector goes in (0: the EV is there from the start). `setup` may change the HAL records (identity strings) before lincp_init(). */
+static void bench_start_with(unsigned long plug_ms, void (*setup)(void)) {
+    memset(&pl, 0, sizeof pl);
+    nchg = 0;
+    prev_ev_state = prev_contactor = prev_picker = prev_pilot_mode = -1;
+    exposed_since_us = max_exposed_us = 0;
+    t_us = 0;
+    pl.plug_us = MS(plug_ms);
+    vb_reset();
+    vb_attach(0, 0);
+    vb_attach(1, 0);
+    nodes[SE_N] = se_pair_node();
+    nodes[EV_N] = ev_pair_node();
+    nodes[SE_N]->reset();
+    nodes[EV_N]->reset();
+    nodes[SE_N]->hal->prox_sample[0] = 0xF0;
+    nodes[EV_N]->hal->prox_sample[0] = 0x66;      /* the cord's rating on the proximity pin: the 32 A band of the layer's table (0x59..0x74) */
+    nodes[SE_N]->hal->pilot_sample[0] = adc_code(12.0);
+    nodes[EV_N]->hal->pilot_sample[0] = adc_code(12.0);
+    if (setup) setup();
+    nodes[SE_N]->init();
+    if (plug_ms == 0) { pl.ev_present = 1; nodes[EV_N]->init(); }
+}
+static void bench_start(unsigned long plug_ms) { bench_start_with(plug_ms, NULL); }
+
+/* ---- the wire: checks that need nothing of the nodes ------------------------------------------------------------------------------------- */
+
+static uint8_t lin_pid(uint8_t id) {   /* LIN 2.2A 2.3.1.3: P0 = ID0^ID1^ID2^ID4, P1 = !(ID1^ID3^ID4^ID5) */
+    unsigned b[6], i, p0, p1;
+    for (i = 0; i < 6; i++) b[i] = (id >> i) & 1U;
+    p0 = b[0] ^ b[1] ^ b[2] ^ b[4];
+    p1 = (b[1] ^ b[3] ^ b[4] ^ b[5]) ^ 1U;
+    return (uint8_t)(id | (p0 << 6) | (p1 << 7));
+}
+static uint8_t lin_checksum_enhanced(uint8_t pid, const uint8_t *d, unsigned n) {   /* LIN 2.2A 2.3.1.5: inverted sum with end-around carry, PID included */
+    unsigned sum = pid, i;
+    for (i = 0; i < n; i++) { sum += d[i]; if (sum > 255U) sum -= 255U; }
+    return (uint8_t)(~sum & 0xFFU);
+}
+
+static char publisher_of(unsigned id) {
+    unsigned i;
+    for (i = 0; i < ORACLE_PUBLISHER_COUNT; i++) if (ORACLE_PUBLISHERS[i].frame == id) return ORACLE_PUBLISHERS[i].publisher;
+    return 0;
+}
+
+static int sig_get(const vb_frame_t *f, const char *name, unsigned *out) {
+    unsigned i, b;
+    for (i = 0; i < ORACLE_SIGNAL_COUNT; i++) {
+        if (ORACLE_SIGNALS[i].frame == f->id && strcmp(ORACLE_SIGNALS[i].name, name) == 0) {
+            unsigned long raw = 0;
+            for (b = 0; b < (ORACLE_SIGNALS[i].bit + ORACLE_SIGNALS[i].width + 7U) / 8U; b++) raw |= (unsigned long)f->bytes[ORACLE_SIGNALS[i].byte + b] << (8U * b);
+            *out = (unsigned)((raw >> ORACLE_SIGNALS[i].bit) & ((1UL << ORACLE_SIGNALS[i].width) - 1UL));
+            return 1;
+        }
+    }
+    return 0;
+}
+static unsigned sig(const vb_frame_t *f, const char *name) {
+    unsigned v = 0xDEADU;
+    if (!sig_get(f, name, &v)) { printf("bench error: no signal %s in frame %u\n", name, f->id); exit(2); }
+    return v;
+}
+
+/* a frame's response ends this long after its break began: break + delimiter 14 bits, sync, PID, the response space, 8 data bytes and the checksum */
+static unsigned long frame_start_us(const vb_frame_t *f) { return (unsigned long)(f->break_start_ns / 1000ULL); }
+static unsigned long frame_end_us(const vb_frame_t *f) { return frame_start_us(f) + (unsigned long)((14U + 10U + 10U + VB_RESPONSE_SPACE_BITS + (f->nbytes ? 90U : 0U)) * VB_BIT_NS / 1000ULL); }
+
+/* J3068/1 7.2.2.4, 7.2.2.6 (with J3068 9.4.1.2, 9.4.1.3 for a restart): in each paged stream (ID and J3072, EV and SE), the page that follows a control
+   page of the ID or certification stage is the first page that control page announced (its byte C). A restart sets the stream back to its control
+   page, so the first cycle after a restart is a whole cycle too. Returns the number of cycles judged. */
+static unsigned long audit_first_pages(const char *label) {
+    static const char *const stream[4][3] = { { "EvIDPage", "EvIDByteA", "EvIDByteC" }, { "SeIDPage", "SeIDByteA", "SeIDByteC" },
+                                              { "EvJ3072Page", "EvJ3072ByteA", "EvJ3072ByteC" }, { "SeJ3072Page", "SeJ3072ByteA", "SeJ3072ByteC" } };
+    unsigned long n = vb_frame_count(0), i, judged = 0, bad = 0;
+    unsigned k;
+    for (k = 0; k < 4; k++) {
+        int expect = -1;
+        for (i = 0; i < n; i++) {
+            const vb_frame_t *f = vb_frame(0, i);
+            unsigned page, status, first;
+            if (!f) { expect = -1; continue; }   /* a frame the capped log no longer holds */
+            if (!f->nbytes || !sig_get(f, stream[k][0], &page)) continue;
+            if (expect >= 0 && page != 0) {
+                judged++;
+                if (page != (unsigned)expect) { bad++; if (bad <= 3) printf("  %s: %s: frame #%lu at %.3f ms carries page %u, its control page announced first page %d\n", label, stream[k][0], i, frame_start_us(f) / 1e3, page, expect); }
+            }
+            expect = -1;
+            if (page == 0 && sig_get(f, stream[k][1], &status) && sig_get(f, stream[k][2], &first) && (status == 1 || status == 2) && first != 0xFFU) expect = (int)first;
+        }
+    }
+    CHECK(bad == 0, "%s: %lu of %lu paged cycles did not begin with the first page their control page announced (J3068/1 7.2.2.4, 7.2.2.6)", label, bad, judged);
+    return judged;
+}
+
+/* every frame of the log from `first` on: the id is one of the family's, the protected identifier carries the right parity, a response is eight data
+   bytes and the enhanced checksum. Returns the number of frames with a response. */
+static unsigned audit_wire(unsigned long first, const char *label) {
+    unsigned long n = vb_frame_count(0), i;
+    unsigned bad = 0, with_response = 0;
+    for (i = first; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        int ok = 1;
+        if (f->id == 0xFFU) ok = 0;
+        else if (f->pid != lin_pid(f->id)) ok = 0;
+        else if (publisher_of(f->id) == 0) ok = 0;
+        if (ok && f->nbytes) {
+            with_response++;
+            if (f->nbytes != 9U || f->bytes[8] != lin_checksum_enhanced(f->pid, f->bytes, 8U)) ok = 0;
+        }
+        if (!ok) { bad++; if (bad <= 3) printf("  %s: frame #%lu id %u pid %02X nbytes %u is not a valid frame of the family\n", label, i, f->id, f->pid, f->nbytes); }
+    }
+    CHECK(bad == 0, "%s: %u frames on the wire are not valid frames of the standard's family (identifier, parity, length, checksum)", label, bad);
+    return with_response;
+}
+
+/* the status signals of the wire, in order: the values the standard forbids and the changes it forbids. */
+typedef struct { int se_ver, se_init, se_op, ev_ver, ev_init, ev_op; unsigned bad_na, bad_reserved, bad_permit_se, bad_permit_ev, bad_regress; } status_audit_t;
+
+static void audit_status(unsigned long first, status_audit_t *a) {
+    unsigned long n = vb_frame_count(0), i;
+    memset(a, 0, sizeof *a);
+    a->se_ver = a->se_init = a->se_op = a->ev_ver = a->ev_init = a->ev_op = -1;
+    for (i = first; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f->nbytes) continue;
+        if (f->id == 0 || f->id == 2) {
+            int v = (int)sig(f, "SeStatusVer"), in = (int)sig(f, "SeStatusInit"), op = (int)sig(f, "SeStatusOp");
+            if (v == NOT_AV || in == NOT_AV || op == NOT_AV) a->bad_na++;                         /* 8.3.30.1, 8.3.31.1, 8.3.32.1 */
+            if (sig(f, "reserved_0_0") != 1U || sig(f, "reserved_1_7") != 1U) a->bad_reserved++;  /* Table 12 */
+            if (op == 1 && !(v == 1 && in == 1)) a->bad_permit_se++;                              /* 8.3.31.2 */
+            if ((a->se_ver == 1 && v != 1) || (a->se_init == 1 && in != 1)) a->bad_regress++;     /* 9.5.2.4, 9.6.2.6 */
+            a->se_ver = v; a->se_init = in; a->se_op = op;
+        } else if (f->id == 1 || f->id == 3) {
+            int v = (int)sig(f, "EvStatusVer"), in = (int)sig(f, "EvStatusInit"), op = (int)sig(f, "EvStatusOp");
+            if (v == NOT_AV || in == NOT_AV || op == NOT_AV) a->bad_na++;                         /* 8.3.16.1, 8.3.17.1, 8.3.18.1 */
+            if (op == 1 && !(a->se_ver == 1 && a->se_init == 1)) a->bad_permit_ev++;               /* 8.3.17.2 */
+            if ((a->ev_ver == 1 && v != 1) || (a->ev_init == 1 && in != 1)) a->bad_regress++;     /* 9.5.3.3, 9.6.3.2 */
+            a->ev_ver = v; a->ev_init = in; a->ev_op = op;
+        }
+    }
+}
+
+/* Rules of the status signals that span restarts, judged over the whole log (an invariant of every scenario but the fuzzed bus):
+   - J3068 8.3.17.2: the EV writes EvStatusOp = Permit_V only while the SE's last statuses showed SeStatusVer = SeStatusInit = Complete;
+   - J3068 Table 13 with 9.5.2.1, 9.4.1.3: SeVersionList is in schedule Ver only, so every EvVersionList the EV answers shows EvStatusInit =
+     Incomplete and EvStatusOp = Deny_V (an EV still past Ver has missed the SE's restart);
+   - J3068 9.5.2.3 with 9.5.2.1 (and the project decision of 2026-11-25): the SE writes SeStatusVer = Complete only after an EvVersionList with
+     EvStatusVer = Complete, EvStatusInit = Incomplete and EvStatusOp = Deny_V;
+   - J3068 10.3.2.1, 10.4.2.1 with 9.5.2.4: an SE status that went out as Error does not go out as Complete next; a restart (start values) comes first. */
+static void audit_sequence(const char *label) {
+    unsigned long n = vb_frame_count(0), i, permit = 0, stale = 0, early = 0, back = 0;
+    int se_ver = -1, se_init = -1, ev_ver = -1, ev_init = -1, ev_op = -1, last_se_id = -1, grace = 0;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f) { se_ver = se_init = ev_ver = ev_init = ev_op = -1; continue; }   /* a frame the capped log no longer holds: judge afresh after it */
+        if (!f->nbytes) continue;
+        if (f->id == 0 || f->id == 2) {
+            int v = (int)sig(f, "SeStatusVer"), in = (int)sig(f, "SeStatusInit");
+            /* the EV's first EvVersionList after the SE enters Ver may come before the EV has handled that SeVersionList (an SE that restarted on its own,
+               a watchdog reset): the EV's own two rules start with the next one */
+            if (f->id == 0 && last_se_id != 0) grace = 1;
+            last_se_id = (int)f->id;
+            if (v == 1 && se_ver != -1 && se_ver != 1 && !(ev_ver == 1 && ev_init == 0 && ev_op == 0)) { early++; if (early <= 3) printf("  %s: frame #%lu at %.3f ms: SeStatusVer = Complete after EvVersionList statuses %d %d %d\n", label, i, frame_start_us(f) / 1e3, ev_ver, ev_init, ev_op); }
+            if ((v == 1 && se_ver == 2) || (in == 1 && se_init == 2)) { back++; if (back <= 3) printf("  %s: frame #%lu at %.3f ms: an SE status went from Error to Complete\n", label, i, frame_start_us(f) / 1e3); }
+            se_ver = v; se_init = in;
+        } else if (f->id == 1 || f->id == 3) {
+            int op = (int)sig(f, "EvStatusOp"), judged = !(f->id == 1 && grace);
+            if (f->id == 1) grace = 0;
+            if (judged && op == 1 && se_ver != -1 && !(se_ver == 1 && se_init == 1)) { permit++; if (permit <= 3) printf("  %s: frame #%lu at %.3f ms: EvStatusOp = Permit_V while the SE showed %d %d\n", label, i, frame_start_us(f) / 1e3, se_ver, se_init); }
+            if (f->id == 1) {
+                ev_ver = (int)sig(f, "EvStatusVer"); ev_init = (int)sig(f, "EvStatusInit"); ev_op = op;
+                if (judged && (ev_init != 0 || ev_op != 0)) { stale++; if (stale <= 3) printf("  %s: frame #%lu at %.3f ms: EvVersionList shows EvStatusInit %d, EvStatusOp %d\n", label, i, frame_start_us(f) / 1e3, ev_init, ev_op); }
+            }
+        }
+    }
+    CHECK(permit == 0, "%s: %lu EV frames show EvStatusOp = Permit_V while the SE's statuses were not both Complete (J3068 8.3.17.2)", label, permit);
+    CHECK(stale == 0, "%s: %lu EvVersionList responses show EvStatusInit or EvStatusOp away from its start value (J3068 Table 13, 9.5.2.1, 9.4.1.3)", label, stale);
+    CHECK(early == 0, "%s: the SE wrote SeStatusVer = Complete %lu times without an EvVersionList showing Complete, Incomplete, Deny_V (J3068 9.5.2.3, 9.5.2.1)", label, early);
+    CHECK(back == 0, "%s: an SE status went from Error to Complete %lu times without a restart (J3068 10.3.2.1, 10.4.2.1, 9.5.2.4)", label, back);
+    {   /* J3068 9.4.1.2, 9.5.2.3: in Ver, every frame the SE publishes carries the same SeSelectedVersion. An SeInfoList (11) between two SeVersionLists (0)
+           that both still show Not Available must not carry a version (seen on the build before the fixes: 252 from before a restart, for one cycle) */
+        unsigned long prev0 = (unsigned long)-1, stale11 = 0, j;
+        for (i = 0; i < n; i++) {
+            const vb_frame_t *f = vb_frame(0, i);
+            if (!f || !f->nbytes) continue;
+            if (f->id == 0) prev0 = i;
+            else if (f->id == 2) prev0 = (unsigned long)-1;     /* SeStatus: not in Ver */
+            else if (f->id == 11 && prev0 != (unsigned long)-1 && sig(f, "SeSelectedVersion") != 0xFFU && sig(vb_frame(0, prev0), "SeSelectedVersion") == 0xFFU) {
+                for (j = i + 1; j < n; j++) { const vb_frame_t *g = vb_frame(0, j); if (g && g->nbytes && (g->id == 0 || g->id == 2)) break; }
+                if (j < n && vb_frame(0, j)->id == 0 && sig(vb_frame(0, j), "SeSelectedVersion") == 0xFFU) {
+                    stale11++;
+                    if (stale11 <= 3) printf("  %s: frame #%lu at %.3f ms: SeInfoList carries SeSelectedVersion %02X while SeVersionList shows FF\n", label, i, frame_start_us(f) / 1e3, sig(f, "SeSelectedVersion"));
+                }
+            }
+        }
+        CHECK(stale11 == 0, "%s: %lu SeInfoList frames carried a SeSelectedVersion the SE's SeVersionList did not (J3068 9.4.1.2, 9.5.2.3)", label, stale11);
+    }
+}
+
+/* the first frame of an id at or after `first` (with a response when `with_response`); NULL if none */
+static const vb_frame_t *first_frame(unsigned id, unsigned long first, int with_response) {
+    unsigned long n = vb_frame_count(0), i;
+    for (i = first; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id == id && (!with_response || f->nbytes)) return f;
+    }
+    return NULL;
+}
+
+static void print_console(const char *who, const hal_host_t *h) { printf("--- %s console (%u bytes) ---\n%s\n", who, h->console_len, h->console); }
+
+static void dump_changes(void) {
+    unsigned i;
+    for (i = 0; i < nchg; i++) printf("  %9.3f ms  %c %d\n", chg[i].t_us / 1e3, chg[i].what, chg[i].value);
+}
+
+/* a session from plug-in to charging, the common start of most scenarios: returns when the SE has closed the contactor (or after `limit_ms`) */
+static int run_to_charging(unsigned long limit_ms) {
+    unsigned long end = t_us + MS(limit_ms);
+    while (t_us < end) {
+        step();
+        if (nodes[SE_N]->hal->contactor[0] && nodes[SE_N]->schedule_picker(0) == PICKER_RUN_OP) { run_ms(500); return 1; }
+    }
+    return 0;
+}
+
+/* ---- scenarios: the session ---------------------------------------------------------------------------------------------------------------- */
+
+/* what the ported layer does: plug in at 200 ms, charge starts, the identification and certification pages are exchanged */
+static void sc_session(void) {
+    int ok;
+    bench_start(200);
+    ok = run_to_charging(8000);
+    CHECK(ok, "the SE did not close the contactor in the Op schedule within 8 s");
+    run_ms(6000);   /* the identification and certification pages come after charging has begun */
+    CHECK(nodes[EV_N]->hal->ev_state[0] == 'C', "the EV presents state C (got %c)", nodes[EV_N]->hal->ev_state[0]);
+    CHECK(strstr(nodes[EV_N]->hal->console, "Version Negotiation successful") != NULL, "the EV reports a successful version negotiation");
+    CHECK(strstr(nodes[SE_N]->hal->console, "ID COMPLETE") != NULL && strstr(nodes[EV_N]->hal->console, "ID COMPLETE") != NULL, "both nodes complete the identification exchange");
+    CHECK(strstr(nodes[SE_N]->hal->console, "CERT COMPLETE") != NULL && strstr(nodes[EV_N]->hal->console, "CERT COMPLETE") != NULL, "both nodes complete the certification exchange");
+    INFO("charging at %.3f s; frames on the bus %lu", t_us / 1e6, vb_frame_count(0));
+    INFO("EV started at %.3f s, SE contactor closed at %.3f s, EV state C at %.3f s", pl.plug_us / 1e6, when('K', 1, 0) / 1e6, when('S', 'C', 0) / 1e6);
+}
+
+/* REQ: J3068 9.4.1.2 */
+static void sc_se_starts_ver_in_time(void) {
+    const vb_frame_t *f0;
+    unsigned long plug = 1000, first_break;
+    bench_start(plug);
+    run_ms(plug + 1500);
+    CHECK(vb_frame_count(0) > 0, "no frame on the bus");
+    if (vb_frame_count(0) == 0) return;
+    f0 = vb_frame(0, 0);
+    first_break = frame_start_us(f0);
+    CHECK(first_break >= MS(plug), "the SE sent a header at %.3f ms, before the connector went in (%lu ms)", first_break / 1e3, plug);
+    CHECK(first_break <= MS(plug) + 500000UL, "the SE began the Ver schedule %.1f ms after the CP changed from 12 to 9, TSEstart is 500 ms", (first_break - MS(plug)) / 1e3);
+    INFO("first header %.1f ms after the connector went in", (first_break - MS(plug)) / 1e3);
+    CHECK(f0->id == 0, "the first frame of the Ver schedule is SeVersionList (id 0), got id %u", f0->id);
+    /* the SE's published signals are at their start values when the schedule begins (8.3.30, .31, .32: Incomplete, Incomplete, Deny_V; 8.3.29: FF) */
+    if (f0->nbytes && f0->id == 0) {
+        CHECK(sig(f0, "SeStatusVer") == 0 && sig(f0, "SeStatusInit") == 0 && sig(f0, "SeStatusOp") == 0, "first SeVersionList: statuses %u %u %u, start values are 0 0 0",
+              sig(f0, "SeStatusVer"), sig(f0, "SeStatusInit"), sig(f0, "SeStatusOp"));
+        CHECK(sig(f0, "SeSelectedVersion") == 0xFFU, "first SeVersionList: SeSelectedVersion %02X, its start value is FF", sig(f0, "SeSelectedVersion"));
+    }
+}
+
+/* REQ: J3068 9.4.1.3 */
+static void sc_ev_ready_in_time(void) {
+    unsigned long plug = 500, n, i, unanswered = 0, answered = 0;
+    const vb_frame_t *f1;
+    bench_start(plug);
+    run_ms(plug + 3000);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (publisher_of(f->id) != 'E') continue;
+        if (frame_start_us(f) < MS(plug) + 1000000UL) continue;   /* before TEVstart is over the EV need not answer */
+        if (f->nbytes) answered++; else unanswered++;
+    }
+    CHECK(answered > 0, "no EV frame was answered after TEVstart");
+    CHECK(unanswered == 0, "%lu EV frames were not answered more than 1 s after the EV started (TEVstart)", unanswered);
+    f1 = first_frame(1, 0, 1);
+    CHECK(f1 != NULL, "the EV never answered EvVersionList");
+    if (f1) {
+        INFO("first EV response %.1f ms after the EV started", (frame_start_us(f1) - MS(plug)) / 1e3);
+        CHECK(frame_start_us(f1) - MS(plug) <= 1000000UL, "first EV response %.1f ms after start, TEVstart is 1 s", (frame_start_us(f1) - MS(plug)) / 1e3);
+        /* the EV's published signals are at their start values (8.3.15..8.3.18: Incomplete, Incomplete, Deny_V; EvResponseError 0; 8.3.8: FF) */
+        /* an EV that read SeVersionList before its first response may already carry its choice and, with it, EvStatusVer = Complete (9.5.3.2): the selection is then
+           in the same frame; anything else must be the start values */
+        CHECK((sig(f1, "EvStatusVer") == 0 || (sig(f1, "EvStatusVer") == 1 && sig(f1, "EvSelectedVersion") != 0xFFU)) && sig(f1, "EvStatusInit") == 0 && sig(f1, "EvStatusOp") == 0,
+              "first EvVersionList: statuses %u %u %u, start values are 0 0 0 (or Complete 0 0 with the choice)", sig(f1, "EvStatusVer"), sig(f1, "EvStatusInit"), sig(f1, "EvStatusOp"));
+        CHECK(sig(f1, "EvResponseError") == 0, "first EvVersionList: EvResponseError %u, its start value is 0", sig(f1, "EvResponseError"));
+        CHECK(sig(f1, "EvSelectedVersion") == 0xFFU || sig(f1, "EvSelectedVersion") == 0x02U || sig(f1, "EvSelectedVersion") == 0xFCU, "first EvVersionList: EvSelectedVersion %02X", sig(f1, "EvSelectedVersion"));
+    }
+}
+
+/* REQ: J3068 8.4.1.1, J3068 8.2, LIN 2.2A 2.3.1.3, J3068 8.4.1, J3068/1 5.2, J3068/2 6.2 */
+static void sc_wire_is_valid(void) {
+    unsigned seen[64], i, with_response;
+    unsigned long n;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(2000);
+    with_response = audit_wire(0, "session");
+    CHECK(with_response > 100, "too few responses on the wire (%u)", with_response);
+    memset(seen, 0, sizeof seen);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f->id < 64 && f->nbytes) seen[f->id]++; }
+    /* every frame the family defines for a session between a SE and an EV appears, answered (CaProperties, id 10, belongs to a cable assembly; 13 and 14 are
+       reserved for protocol version 1) */
+    for (i = 0; i < 64; i++) {
+        char p = publisher_of(i);
+        int expected = (p == 'S' || p == 'E') && i != 13U && i != 14U;
+        if (expected) CHECK(seen[i] > 0, "frame %u of the family never appeared with a response", i);
+        else CHECK(seen[i] == 0, "frame %u appeared with a response, but no node of this session publishes it", i);
+    }
+}
+
+/* REQ: J3068 8.1, J3068 8.4.1, J3068 8.4.1.3 */
+static void sc_publishers(void) {
+    unsigned long first, n, i;
+    unsigned s_seen[64], e_seen[64];
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    {   /* 8.4.1.3: each node answers every header of a frame it publishes (with start values at least); 2 s of Op before the EV is muted */
+        unsigned long a = vb_frame_count(0), b, j;
+        unsigned unanswered[64], asked[64];
+        memset(unanswered, 0, sizeof unanswered); memset(asked, 0, sizeof asked);
+        run_ms(2000);
+        b = vb_frame_count(0);
+        for (j = a; j < b; j++) {
+            const vb_frame_t *f = vb_frame(0, j);
+            if (f->id >= 64 || !publisher_of(f->id)) continue;
+            asked[f->id]++;
+            if (!f->nbytes) unanswered[f->id]++;
+        }
+        for (j = 0; j < 64; j++) if (asked[j]) CHECK(unanswered[j] == 0, "8.4.1.3: frame %lu (publisher %c) went unanswered %u of %u times in Op", j, publisher_of(j), unanswered[j], asked[j]);
+    }
+    /* mute the EV: it listens and never drives. A frame it publishes then comes without a response; one the SE publishes keeps its response. */
+    vb_set_mute(1, 1);
+    first = vb_frame_count(0);
+    run_ms(800);
+    n = vb_frame_count(0);
+    memset(s_seen, 0, sizeof s_seen); memset(e_seen, 0, sizeof e_seen);
+    for (i = first; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id >= 64) continue;
+        if (f->nbytes) s_seen[f->id]++; else e_seen[f->id]++;
+    }
+    for (i = 0; i < 64; i++) {
+        char p = publisher_of(i);
+        if (s_seen[i]) CHECK(p == 'S', "frame %lu got a response from the SE but the standard says its publisher is %c", i, p ? p : '-');
+        if (e_seen[i]) CHECK(p == 'E', "frame %lu got no response while the EV was muted, so the SE does not publish it, but the standard says its publisher is %c", i, p ? p : '-');
+    }
+    CHECK(s_seen[2] > 0 && s_seen[11] > 0, "SeStatus and SeInfoList did not keep coming from the SE");
+    CHECK(e_seen[3] > 0 && e_seen[4] > 0 && e_seen[12] > 0, "EvStatus, EvPresentCurrents and EvInfoList were not asked for while the EV was muted");
+}
+
+/* REQ: J3068 8.1 */
+static void sc_ev_never_sends_headers(void) {
+    unsigned long before;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    vb_set_mute(0, 1);   /* the SE listens and never drives */
+    before = vb_frame_count(0);
+    run_ms(1500);
+    CHECK(vb_frame_count(0) == before, "%lu headers appeared on the bus while the SE was silent: the EV must not send any", vb_frame_count(0) - before);
+}
+
+/* REQ: J3068 8.3.31.2, J3068 8.3.17.2, J3068 8.3.30.1, J3068 8.3.31.1, J3068 8.3.32.1, J3068 8.3.16.1, J3068 8.3.17.1, J3068 8.3.18.1, J3068 9.5.2.4, J3068 9.6.2.6, J3068 9.5.3.3, J3068 9.6.3.2, J3068 9.7.2.2, J3068 9.7.2.3 */
+static void sc_status_signals(void) {
+    status_audit_t a;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(3000);
+    audit_status(0, &a);
+    CHECK(a.bad_na == 0, "%u status values read Not Available during normal operation", a.bad_na);
+    CHECK(a.bad_reserved == 0, "%u SE frames had a reserved bit that was not 1", a.bad_reserved);
+    CHECK(a.bad_permit_se == 0, "%u times the SE wrote SeStatusOp = Permit_V before SeStatusVer and SeStatusInit were Complete", a.bad_permit_se);
+    CHECK(a.bad_permit_ev == 0, "%u times the EV wrote EvStatusOp = Permit_V before the SE's Ver and Init were Complete", a.bad_permit_ev);
+    CHECK(a.bad_regress == 0, "%u times a Complete status went back", a.bad_regress);
+    CHECK(a.se_ver == 1 && a.se_init == 1 && a.se_op == 1, "at the end SeStatus Ver/Init/Op = %d/%d/%d, expected Complete/Complete/Permit_V", a.se_ver, a.se_init, a.se_op);
+    CHECK(a.ev_ver == 1 && a.ev_init == 1 && a.ev_op == 1, "at the end EvStatus Ver/Init/Op = %d/%d/%d, expected Complete/Complete/Permit_V", a.ev_ver, a.ev_init, a.ev_op);
+}
+
+/* REQ: J3068 9.5.1.3, J3068 9.6.1.3, J3068 9.7.1.3, J3068 8.5.1.1, J3068 9.5.1.1, J3068 9.5.1.2, J3068 9.6.1.1, J3068 9.6.1.2, J3068 9.7.1.1, J3068 9.7.1.2 */
+static void sc_schedule_frames(void) {
+    /* the schedule the SE runs follows its status: Ver while SeStatusVer is not Complete, Init until SeStatusInit is Complete, then Op. Per stretch: every
+       frame the table requires comes, and in Ver only those frames come. */
+    unsigned long n, i;
+    unsigned seen[3][64], stretch = 0, k, count_frames[3];
+    int se_ver = 0, se_init = 0;
+    static const unsigned *req_list[3];
+    static const unsigned req_count[3] = { ORACLE_SCHEDULE_VER_COUNT, ORACLE_SCHEDULE_INIT_COUNT, ORACLE_SCHEDULE_OP_COUNT };
+    static const char *const names[3] = { "Ver", "Init", "Op" };
+    req_list[0] = ORACLE_SCHEDULE_VER; req_list[1] = ORACLE_SCHEDULE_INIT; req_list[2] = ORACLE_SCHEDULE_OP;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(2000);
+    memset(seen, 0, sizeof seen); memset(count_frames, 0, sizeof count_frames);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id >= 64) continue;
+        seen[stretch][f->id]++; count_frames[stretch]++;
+        if (f->nbytes && (f->id == 0 || f->id == 2)) {
+            se_ver = (int)sig(f, "SeStatusVer"); se_init = (int)sig(f, "SeStatusInit");
+            stretch = (se_ver == 1) ? ((se_init == 1) ? 2U : 1U) : 0U;
+        }
+    }
+    for (k = 0; k < 3; k++) {
+        unsigned j;
+        INFO("%s schedule: %u frames", names[k], count_frames[k]);
+        for (j = 0; j < req_count[k]; j++) CHECK(seen[k][req_list[k][j]] > 0, "the %s schedule never carried frame %u", names[k], req_list[k][j]);
+    }
+    {   /* in Ver, nothing but the four frames of the table (the frame that carries the change is the last of the stretch: allow the next schedule's first) */
+        unsigned extra = 0, j;
+        for (j = 0; j < 64; j++) {
+            unsigned in_table = 0, m;
+            for (m = 0; m < ORACLE_SCHEDULE_VER_COUNT; m++) if (ORACLE_SCHEDULE_VER[m] == j) in_table = 1;
+            if (!in_table && seen[0][j] > 1) extra += seen[0][j];
+        }
+        CHECK(extra == 0, "frames other than those of the Ver table came %u times in the Ver stretch", extra);
+    }
+}
+
+/* ---- scenarios: lost communication --------------------------------------------------------------------------------------------------------- */
+
+
+/* the start of the last header on the wire before `t`, and the end of the last response of a node's frames before it */
+static unsigned long last_header_before_us(unsigned long t) {
+    unsigned long n = vb_frame_count(0), i, best = 0;
+    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (frame_start_us(f) < t) best = frame_start_us(f); }
+    return best;
+}
+static unsigned long last_response_end_before_us(char publisher, unsigned long t) {
+    unsigned long n = vb_frame_count(0), i, best = 0;
+    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f->nbytes && publisher_of(f->id) == publisher && frame_end_us(f) < t) best = frame_end_us(f); }
+    return best;
+}
+
+/* REQ: J3068 10.7.1.1 */
+static void sc_ev_no_headers_s2_closed(void) {
+    unsigned long t_mute, t_last, t_open;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    CHECK(nodes[EV_N]->hal->ev_state[0] == 'C', "S2 is not closed before the test");
+    run_ms(g_param);     /* where in the Op schedule's cycle the SE goes silent */
+    t_mute = t_us;
+    vb_set_mute(0, 1);   /* the SE sends nothing more */
+    run_ms(5000);
+    t_open = when('S', 'B', t_mute);
+    CHECK(t_open != 0, "the EV did not open S2 within 5 s of the last header");
+    if (t_open) {
+        t_last = last_header_before_us(t_open);
+        INFO("EV opened S2 %.3f s after the last header", (t_open - t_last) / 1e6);
+        CHECK(t_open - t_last > 2000000UL, "the EV opened S2 %.3f s after the last header: TnoLIN (2 s) is the least it waits (Table 14)", (t_open - t_last) / 1e6);
+        CHECK(t_open - t_last <= 3000000UL, "the EV opened S2 %.3f s after the last header, TEVopen is 3 s", (t_open - t_last) / 1e6);
+    }
+}
+
+/* REQ: J3068 10.7.2.1 */
+static void sc_se_no_responses_contactor_closed(void) {
+    unsigned long t_mute, t_last, t_open;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    CHECK(nodes[SE_N]->hal->contactor[0], "the contactor is not closed before the test");
+    run_ms(g_param);     /* where in the Op schedule's cycle the EV goes silent */
+    t_mute = t_us;
+    vb_set_mute(1, 1);   /* the EV hears and says nothing */
+    run_ms(5000);
+    t_open = when('K', 0, t_mute);
+    CHECK(t_open != 0, "the SE did not open the contactor within 5 s");
+    if (t_open) {
+        t_last = last_response_end_before_us('E', t_open);
+        INFO("SE opened the contactor %.3f s after the last response of the EV", (t_open - t_last) / 1e6);
+        CHECK(t_open - t_last > 2000000UL, "the SE opened the contactor %.3f s after the last response: TnoLIN (2 s) is the least it waits (Table 14)", (t_open - t_last) / 1e6);
+        CHECK(t_open - t_last <= 3000000UL, "the SE opened the contactor %.3f s after the last response, TSEopen is 3 s", (t_open - t_last) / 1e6);
+    }
+}
+
+static unsigned long wire_signal_time(const char *signal, unsigned value, unsigned long after_us);
+/* REQ: J3068 10.7.2.2 */
+static void sc_se_no_responses_contactor_open(void) {
+    /* 10.7.2.2 applies once the SE has read valid values from the EV in the control sequence (project decision, 2026-12-20): here the EV answers
+       through version selection, then goes silent in Initialization, with the contactor open. */
+    unsigned long mute_ms = 5000, t_init = 0, t_mute, t_last = 0, t_r, n, i;
+    bench_start(200);
+    for (i = 0; i < 300 && !t_init; i++) { run_ms(10); t_init = when('P', 5, 0); }   /* RunInit */
+    CHECK(t_init != 0, "the SE never reached Initialization");
+    if (!t_init) return;
+    vb_set_mute(1, 1);        /* the EV stops answering */
+    t_mute = t_us;
+    run_ms(mute_ms);
+    CHECK(!nodes[SE_N]->hal->contactor[0], "the contactor closed with no response from the EV");
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f && f->nbytes && publisher_of(f->id) == 'E' && frame_start_us(f) <= t_mute) t_last = frame_end_us(f); }
+    t_r = when('P', 2, t_mute);   /* StartVer: the restart */
+    CHECK(t_r != 0, "10.7.2.2: the SE did not restart with no response for more than TnoLIN (2 s) and the contactor open");
+    if (t_r && t_last) {
+        INFO("restart %.1f ms after the EV's last response (in Initialization)", (t_r - t_last) / 1e3);
+        CHECK(t_r - t_last >= 2000000UL && t_r - t_last <= 2500000UL, "10.7.2.2: the SE restarted %.1f ms after the EV's last response: TnoLIN is 2 s, then Ver within TSEstart (0.5 s)", (t_r - t_last) / 1e3);
+    }
+    vb_set_mute(1, 0);        /* the EV answers again: the SE is ready to continue with the new control sequence */
+    CHECK(run_to_charging(8000), "after the EV resumed, the SE did not get to charging within 8 s");
+}
+
+/* REQ: J3068 10.3.2.1 */
+static void sc_se_silent_ev_from_plug_in(void) {
+    /* An EV that never answers after plug-in: no control sequence has started (project decision, 2026-12-20), so 10.7.2.2 does not apply; the SE writes
+       SeStatusVer = Error when Tver (5 s, from the first header) runs out (10.3.2.1), and does not restart before it. It holds that Error for 2 s, then
+       restarts (10.3.2.1 "for a limited time", 9.4.1.2; project decision, 2026-12-21), and once the EV answers the pair reaches charging. */
+    unsigned long mute_ms = 10000, t_first, t_err, t_r, t_r2;
+    const vb_frame_t *f0;
+    bench_start(200);
+    vb_set_mute(1, 1);        /* the EV never answers */
+    run_ms(mute_ms);
+    CHECK(!nodes[SE_N]->hal->contactor[0], "the contactor closed with no response from the EV");
+    f0 = first_frame(0, 0, 0);
+    CHECK(f0 != NULL, "no header from the SE");
+    if (!f0) return;
+    t_first = frame_start_us(f0);
+    t_err = wire_signal_time("SeStatusVer", 2, 0);
+    t_r = when('P', 2, t_first + 1);   /* StartVer after the first: a restart */
+    INFO("SeStatusVer = Error on the wire %.3f s after the first header; first restart %s", t_err ? (t_err - t_first) / 1e6 : 0.0, t_r ? "during the silence" : "none");
+    CHECK(t_err != 0 && t_err >= t_first + 4900000UL && t_err <= t_first + 5200000UL, "10.3.2.1: SeStatusVer = Error should go out when Tver (5 s) runs out; it went out %.3f s after the first header", t_err ? (t_err - t_first) / 1e6 : 0.0);
+    CHECK(t_r == 0 || (t_err && t_r > t_err), "the SE restarted %.1f ms after the first header with no response from the EV, before Tver: no control sequence has started, so no TnoLIN restart (10.7.2.2, project decision 2026-12-20)", t_r ? (t_r - t_first) / 1e3 : 0.0);
+    t_r2 = t_err ? when('P', 2, t_err) : 0;   /* StartVer after the Error: the restart after the hold */
+    if (t_r2) INFO("restart %.1f ms after SeStatusVer = Error went out", (t_r2 - t_err) / 1e3);
+    CHECK(t_r2 != 0 && t_r2 >= t_err + 1950000UL && t_r2 <= t_err + 2100000UL,
+          "10.3.2.1: the SE should hold SeStatusVer = Error for 2 s, then restart (project decision, 2026-12-21); restart %s", t_r2 ? "out of range" : "none");
+    vb_set_mute(1, 0);        /* the EV answers at last */
+    CHECK(run_to_charging(8000), "after the EV began answering, the pair did not get to charging within 8 s");
+}
+
+/* REQ: J3068 10.7.1.2 */
+static void sc_ev_no_headers_s2_open(void) {
+    bench_start(0);
+    vb_set_mute(0, 1);        /* the SE sends no header at first */
+    run_ms(4000);
+    CHECK(nodes[EV_N]->hal->ev_state[0] != 'C', "the EV closed S2 with no header from the SE");
+    vb_set_mute(0, 0);        /* the SE resumes: the EV is ready to restart the control sequence */
+    CHECK(run_to_charging(8000), "after the SE resumed, charging did not start within 8 s");
+}
+
+/* ---- scenarios: the pilot line ----------------------------------------------------------------------------------------------------------- */
+
+/* REQ: J3068 10.8.4.1 */
+static void sc_cp_level_12_while_charging(void) {
+    unsigned long t0, t_open, t_deny = 0, n, i;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    pl.cp_open = 1;           /* the pilot reads +12 V whatever the EV presents */
+    run_ms(3000);
+    t_open = when('K', 0, t0);
+    CHECK(t_open != 0, "the SE did not open the contactor when the pilot read +12 V");
+    if (t_open) {
+        INFO("contactor opened %.1f ms after the pilot went to +12 V", (t_open - t0) / 1e3);
+        CHECK(t_open - t0 <= 100000UL, "contactor opened %.1f ms after CP level 12 appeared, TSE_12 is 100 ms", (t_open - t0) / 1e3);
+    }
+    CHECK(nodes[SE_N]->own_status_op() == 0, "the SE's SeStatusOp is %d after CP level 12, it must be Deny_V (0)", nodes[SE_N]->own_status_op());
+    n = vb_frame_count(0);
+    for (i = 0; i < n && !t_deny; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id == 2 && f->nbytes && frame_start_us(f) >= t0 && sig(f, "SeStatusOp") == 0) t_deny = frame_start_us(f);
+    }
+    if (t_deny) INFO("SeStatusOp = Deny_V on the wire %.1f ms after the pilot went to +12 V", (t_deny - t0) / 1e3);
+    else INFO("SeStatusOp = Deny_V never went out on the wire after CP level 12 (the SE stopped its schedule)");
+    {   /* the last SeStatus frame the SE sent before it stopped its schedule */
+        const vb_frame_t *last = NULL;
+        for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f->id == 2 && f->nbytes && frame_start_us(f) <= t_open + 20000UL) last = f; }
+        if (last) INFO("the last SeStatus before the SE stopped its schedule (at %.1f ms) carried SeStatusOp = %u", frame_start_us(last) / 1e3, sig(last, "SeStatusOp"));
+    }
+}
+
+/* REQ: J3068 10.8.3.1 */
+static void sc_cp_level_0_while_charging(void) {
+    unsigned long t0, t_open, t_deny = 0, n, i;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    pl.cp_short = 1;          /* the pilot reads 0 V */
+    run_ms(12000);
+    t_open = when('K', 0, t0);
+    CHECK(t_open != 0, "the SE did not interrupt the supply when the pilot read 0 V");
+    if (t_open) {
+        INFO("contactor opened %.1f ms after the pilot went to 0 V", (t_open - t0) / 1e3);
+        CHECK(t_open - t0 <= 9000000UL, "contactor opened %.1f ms after CP level 0 appeared: 9.7.5 allows Trampdown (6 s) and TSEopen (3 s)", (t_open - t0) / 1e3);
+    }
+    n = vb_frame_count(0);
+    for (i = 0; i < n && !t_deny; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id == 2 && f->nbytes && frame_start_us(f) >= t0 && sig(f, "SeStatusOp") == 0) t_deny = frame_start_us(f);
+    }
+    CHECK(t_deny != 0, "SeStatusOp = Deny_V never appeared on the wire after CP level 0");
+    if (t_deny) INFO("SeStatusOp = Deny_V on the wire %.1f ms after the pilot went to 0 V", (t_deny - t0) / 1e3);
+}
+
+/* ---- scenarios: what the layer does on its own ------------------------------------------------------------------------------------------- */
+
+static void set_identity(void) {
+    hal_host_t *se = nodes[SE_N]->hal, *ev = nodes[EV_N]->hal;
+    se->identity[HAL_ID_SE_SERIAL] = "SE-SERIAL-0001";
+    se->identity[HAL_ID_SE_FIRMWARE] = "SE-FW-1.2.3";
+    se->identity[HAL_ID_SE_MANUFACTURER] = "SE-MAKER";
+    ev->identity[HAL_ID_EV_VIN] = "1EVVINNUMBER00001";
+    ev->identity[HAL_ID_EV_VEHICLE_NAME] = "EV-NAME";
+    ev->identity[HAL_ID_EV_FIRMWARE] = "EV-FW-9.8.7";
+    ev->identity[HAL_ID_EV_MANUFACTURER] = "EV-MAKER";
+}
+
+/* what the ported layer does: the strings each node is given arrive, in full, at the other */
+static void sc_identity_arrives(void) {
+    const char *se_log, *ev_log;
+    unsigned long limit;
+    bench_start_with(200, set_identity);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    for (limit = 0; limit < 30000UL; limit += 100) {   /* the strings go in pages of a few bytes, one page a schedule cycle */
+        run_ms(100);
+        if (strstr(nodes[SE_N]->hal->console, "ID COMPLETE") && strstr(nodes[EV_N]->hal->console, "ID COMPLETE")) break;
+    }
+    INFO("identification complete at %.1f s", t_us / 1e6);
+    se_log = nodes[SE_N]->hal->console;   /* what the SE learnt of the EV */
+    ev_log = nodes[EV_N]->hal->console;   /* what the EV learnt of the SE */
+    CHECK(strstr(se_log, "1EVVINNUMBER00001") != NULL, "the SE did not learn the EV's VIN");
+    CHECK(strstr(se_log, "EV-NAME") != NULL, "the SE did not learn the vehicle name");
+    CHECK(strstr(se_log, "EV-MAKER") != NULL && strstr(se_log, "EV-FW-9.8.7") != NULL, "the SE did not learn the EV's manufacturer and firmware");
+    CHECK(strstr(ev_log, "SE-SERIAL-0001") != NULL, "the EV did not learn the SE's serial number");
+    CHECK(strstr(ev_log, "SE-MAKER") != NULL && strstr(ev_log, "SE-FW-1.2.3") != NULL, "the EV did not learn the SE's manufacturer and firmware");
+}
+
+/* what the ported layer does: the session completes whatever the phase of the two ticks (arguments: EV phase and SE phase in us, 0..999) */
+static void sc_tick_phases(unsigned ev_phase, unsigned se_phase) {
+    se_tick_phase_us = se_phase; ev_tick_phase_us = ev_phase;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "ticks at SE phase %u us, EV phase %u us: no charging within 8 s", se_phase, ev_phase);
+    if (when('K', 1, 0)) INFO("SE %u us, EV %u us: contactor closed at %.3f s", se_phase, ev_phase, when('K', 1, 0) / 1e6);
+}
+
+/* what the ported layer does: wrong checksums on the bus (every 7th response of the EV loses its last bit) do not break the session */
+static void sc_checksum_faults(void) {
+    vb_fault_t f;
+    int slot;
+    memset(&f, 0, sizeof f);
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    f.bus = 0; f.frame_no = -1; f.id = 3; f.byte_index = 9; f.xor_mask = 0x01; f.and_mask = 0xFF; f.drop = 0; f.listeners = 0xFFFFFFFFU; f.remaining = 20;   /* the checksum of EvStatus */
+    slot = vb_add_fault(&f);
+    CHECK(slot >= 0, "no fault slot");
+    run_ms(3000);
+    INFO("fault hit %lu times", vb_fault_hits(slot));
+    CHECK(vb_fault_hits(slot) > 0, "the fault never hit");
+    CHECK(nodes[SE_N]->hal->contactor[0], "the SE opened the contactor over a few bad checksums");
+    CHECK(nodes[EV_N]->hal->ev_state[0] == 'C', "the EV left state C over a few bad checksums");
+}
+
+/* the first time at or after `after_us` that a frame on the wire carried `signal` = `value` (0 if never); the signal's frames come from the oracle */
+/* the value of a signal in the last response that carries it (0xFFFF if none) */
+static unsigned last_wire_value(const char *signal) {
+    unsigned long n = vb_frame_count(0), i;
+    for (i = n; i-- > 0;) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned v;
+        if (f->nbytes && sig_get(f, signal, &v)) return v;
+    }
+    return 0xFFFFU;
+}
+static unsigned long wire_signal_time(const char *signal, unsigned value, unsigned long after_us) {
+    unsigned long n = vb_frame_count(0), i;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned v;
+        if (f->nbytes && frame_start_us(f) >= after_us && sig_get(f, signal, &v) && v == value) return frame_start_us(f);
+    }
+    return 0;
+}
+
+/* ---- scenarios: failing selection, failing initialisation, restarts ---------------------------------------------------------------------- */
+
+/* REQ: J3068 10.3.1.1, J3068 10.3.2.1 */
+static void sc_ver_outcome(void) {
+    /* argument: bit 0 = the SE must write SeStatusVer = Error, bit 1 = the EV must write EvStatusVer = Error (0: the selection succeeds and neither does); bit 2 = the SE's Error must wait for Tver */
+    unsigned long first, t_se_err, t_ev_err, t_se_ok;
+    bench_start(200);
+    run_ms(9000);
+    CHECK(vb_frame_count(0) > 0, "no frame on the bus");
+    if (vb_frame_count(0) == 0) return;
+    first = frame_start_us(vb_frame(0, 0));
+    t_se_err = wire_signal_time("SeStatusVer", 2, 0);
+    t_ev_err = wire_signal_time("EvStatusVer", 2, 0);
+    t_se_ok = wire_signal_time("SeStatusVer", 1, 0);
+    INFO("Ver started %.3f s; SeStatusVer Error at %.3f s, EvStatusVer Error at %.3f s, SeStatusVer Complete at %.3f s", first / 1e6, t_se_err / 1e6, t_ev_err / 1e6, t_se_ok / 1e6);
+    if (g_param & 1U) {
+        CHECK(t_se_err != 0 && t_se_err <= first + 5100000UL, "the SE did not write SeStatusVer = Error within Tver (5 s) of the start (%.3f s)", t_se_err / 1e6);
+        {   /* 10.3.2.1: the Error is the SE's status for a limited time (the communication may go on); it does not go back to Incomplete on the SE's next pass.
+               The SE holds it for 2 s and then restarts with the start values (9.4.1.2; project decision, 2026-12-21), so Incomplete may come only after that hold */
+            unsigned long n = vb_frame_count(0), i, t_back = 0;
+            unsigned v;
+            for (i = 0; i < n && t_se_err; i++) {
+                const vb_frame_t *f = vb_frame(0, i);
+                if (f && f->nbytes && (f->id == 0 || f->id == 2) && frame_start_us(f) > t_se_err && sig_get(f, "SeStatusVer", &v) && v == 0U) { t_back = frame_start_us(f); break; }
+            }
+            CHECK(t_back == 0 || t_back >= t_se_err + 1950000UL, "10.3.2.1: the SE's SeStatusVer = Error went back to Incomplete %.1f ms later, before its 2 s hold ended", t_back ? (t_back - t_se_err) / 1e3 : 0.0);
+        }
+    } else CHECK(t_se_err == 0, "the SE wrote SeStatusVer = Error at %.3f s", t_se_err / 1e6);
+    if ((g_param & 4U) && t_se_err)   /* 9.5.2.1 with 10.3.2.1 (project decision, 2026-12-20): on EV statuses it does not expect, the SE waits for Tver */
+        CHECK(t_se_err >= first + 4900000UL, "the SE wrote SeStatusVer = Error %.3f s after the start, before Tver (5 s) ran out: on unexpected EV statuses it waits (9.5.2.1)", (t_se_err - first) / 1e6);
+    if (g_param & 2U) CHECK(t_ev_err != 0 && t_ev_err <= first + 5100000UL, "the EV did not write EvStatusVer = Error within Tver (5 s) of the start (%.3f s)", t_ev_err / 1e6);
+    else CHECK(t_ev_err == 0, "the EV wrote EvStatusVer = Error at %.3f s", t_ev_err / 1e6);
+    if (g_param) CHECK(t_se_ok == 0, "the SE wrote SeStatusVer = Complete although the selection failed");
+    else CHECK(t_se_ok != 0, "the SE never wrote SeStatusVer = Complete");
+}
+
+/* 9.5.3.1 asks the EV to wait for the SE's start values, while 9.5.1.1 / Table 13 / 10.8.2.1 let an SE publish other statuses (an Error) from the start: this project's
+   reading (project decision, 2026-12-01) is that the EV waits, and only Tver running out (10.3.1.1) makes it write EvStatusVer = Error. Built with an SE whose
+   SeStatusInit reads Error during the first two seconds (argument 1: then the start values) or throughout (argument 2) (tests/test_pair_bench.py, the variants
+   "se_shows_init_error_for_2_s" and "se_shows_init_error_throughout"). */
+/* REQ: J3068 9.5.3.1, J3068 10.3.1.1 */
+static void sc_ev_waits_for_tver(void) {
+    unsigned long first, t_ev_err, t_ok, t_se_err;
+    bench_start(200);
+    run_ms(12000);
+    CHECK(vb_frame_count(0) > 0, "no frame on the bus");
+    if (vb_frame_count(0) == 0) return;
+    first = frame_start_us(vb_frame(0, 0));
+    t_se_err = wire_signal_time("SeStatusInit", 2, 0);
+    t_ev_err = wire_signal_time("EvStatusVer", 2, 0);
+    t_ok = when('K', 1, 0);
+    INFO("Ver started %.3f s; SeStatusInit Error on the wire at %.3f s; EvStatusVer Error at %.3f s; contactor closed at %.3f s", first / 1e6, t_se_err / 1e6, t_ev_err / 1e6, t_ok / 1e6);
+    CHECK(t_se_err != 0, "the SE never showed SeStatusInit = Error (the variant is not what it should be)");
+    if (g_param == 1U) {
+        CHECK(t_ev_err == 0, "9.5.3.1: the EV wrote EvStatusVer = Error %.3f s after the start, although the SE reached its start values within Tver", (t_ev_err - first) / 1e6);
+        CHECK(t_ok != 0, "the session did not reach charging after the SE reached its start values");
+    } else {
+        CHECK(t_ev_err != 0 && t_ev_err >= first + 4900000UL, "9.5.3.1: the EV wrote EvStatusVer = Error %.3f s after the start, before Tver (5 s) ran out", t_ev_err ? (t_ev_err - first) / 1e6 : 0.0);
+        CHECK(t_ev_err != 0 && t_ev_err <= first + 5100000UL, "10.3.1.1: the EV did not write EvStatusVer = Error when Tver (5 s) ran out");
+        CHECK(t_ok == 0, "the contactor closed although the SE never reached its start values");
+    }
+}
+
+/* REQ: J3068 10.4.1.1, J3068 10.4.2.1, J3068 9.6.2.3, J3068 9.6.3.1 */
+static void sc_init_outcome(void) {
+    /* argument as above, for SeStatusInit and EvStatusInit within Tinit (5 s) of the start of the Init schedule */
+    unsigned long t_init, t_se_err, t_ev_err, t_se_ok, t_ev_ok;
+    bench_start(200);
+    run_ms(12000);
+    t_init = when('P', 5, 0);   /* RunInit */
+    CHECK(t_init != 0, "the SE never began the Init schedule");
+    if (!t_init) return;
+    t_se_err = wire_signal_time("SeStatusInit", 2, 0);
+    t_ev_err = wire_signal_time("EvStatusInit", 2, 0);
+    t_se_ok = wire_signal_time("SeStatusInit", 1, 0);
+    t_ev_ok = wire_signal_time("EvStatusInit", 1, 0);
+    INFO("Init started %.3f s; SeStatusInit Error at %.3f s, EvStatusInit Error at %.3f s, SeStatusInit Complete at %.3f s, EvStatusInit Complete at %.3f s", t_init / 1e6, t_se_err / 1e6, t_ev_err / 1e6, t_se_ok / 1e6, t_ev_ok / 1e6);
+    if (g_param & 1U) CHECK(t_se_err != 0 && t_se_err <= t_init + 5100000UL, "the SE did not write SeStatusInit = Error within Tinit (5 s) of the start of Init (%.3f s)", t_se_err / 1e6);
+    else CHECK(t_se_err == 0, "the SE wrote SeStatusInit = Error at %.3f s", t_se_err / 1e6);
+    if (g_param & 2U) CHECK(t_ev_err != 0 && t_ev_err <= t_init + 5100000UL, "the EV did not write EvStatusInit = Error within Tinit (5 s) of the start of Init (%.3f s)", t_ev_err / 1e6);
+    else CHECK(t_ev_err == 0, "the EV wrote EvStatusInit = Error at %.3f s", t_ev_err / 1e6);
+    if (g_param) CHECK(t_se_ok == 0, "the SE wrote SeStatusInit = Complete although initialisation failed (9.6.2.3)");
+    else CHECK(t_se_ok != 0, "the SE never wrote SeStatusInit = Complete");
+    if (g_param) CHECK(t_ev_ok == 0, "the EV wrote EvStatusInit = Complete although initialisation failed (9.6.3.1)");
+    else CHECK(t_ev_ok != 0, "the EV never wrote EvStatusInit = Complete");
+}
+
+/* REQ: J3068 10.2.1.3 */
+static void sc_se_restarts_on_ev_not_available(void) {
+    unsigned long t0, t_ver;
+    const vb_frame_t *f;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    nodes[EV_N]->poke_selected_version(0xFF);   /* the EV application reads as "restart": EvSelectedVersion = Not Available */
+    run_ms(5000);
+    t_ver = when('P', 3, t0);   /* RunVer */
+    CHECK(t_ver != 0, "the SE did not restart the Protocol Version selection after EvSelectedVersion = Not Available");
+    if (t_ver) {
+        INFO("SE back in the Ver schedule %.1f ms after EvSelectedVersion = Not Available", (t_ver - t0) / 1e3);
+        f = first_frame(0, 0, 1);
+        { unsigned long n = vb_frame_count(0), i; f = NULL;
+          for (i = 0; i < n; i++) { const vb_frame_t *g = vb_frame(0, i); if (g->id == 0 && g->nbytes && frame_start_us(g) >= t_ver) { f = g; break; } } }
+        CHECK(f != NULL, "no SeVersionList after the restart");
+        if (f) CHECK(sig(f, "SeStatusVer") == 0 && sig(f, "SeStatusInit") == 0 && sig(f, "SeStatusOp") == 0 && sig(f, "SeSelectedVersion") == 0xFFU,
+                     "the first SeVersionList after the restart carries statuses %u %u %u and version %02X, the start values are 0 0 0 and FF", sig(f, "SeStatusVer"),
+                     sig(f, "SeStatusInit"), sig(f, "SeStatusOp"), sig(f, "SeSelectedVersion"));
+    }
+}
+
+/* REQ: J3068 9.4.1.2, 10.4.2.1 */
+static void sc_se_init_restart_storm(void) {
+    /* An EV that sends the SE back from Initialization to Ver over and over (here its EvSelectedVersion goes to Not Available each time the SE reaches
+       Init), for longer than Tinit (5 s) after the first Init. Each restart is a new control sequence (9.4.1.2), so a Tinit of an earlier sequence must not
+       run out in a later one and write SeStatusInit = Error (10.4.2.1 counts from the Init schedule of its own sequence). Bench A, 2026-12-21: an SE that
+       left that timer running latched V:02 I:02 O:00 behind an EV that restarted about every 100 ms. After the storm the pair must reach charging. */
+    unsigned long t_first_init = 0, t_in, t_poke = 0, t_storm_end, t_err, i;
+    unsigned restarts = 0;
+    bench_start(200);
+    for (i = 0; i < 300 && !t_first_init; i++) { run_ms(10); t_first_init = when('P', 5, 0); }   /* RunInit */
+    CHECK(t_first_init != 0, "the SE never reached Initialization");
+    if (!t_first_init) return;
+    t_storm_end = t_first_init + 8000000UL;
+    t_in = t_first_init;
+    while (t_us < t_storm_end) {
+        if (t_in) {
+            run_ms(50);                                      /* some Init frames first */
+            nodes[EV_N]->poke_selected_version(0xFF);        /* the SE reads a changed EvSelectedVersion in Init and goes back to Ver */
+            restarts++;
+            t_poke = t_us;
+        }
+        run_ms(10);
+        t_in = when('P', 5, t_poke);                         /* the SE back in RunInit since the last poke */
+    }
+    t_err = wire_signal_time("SeStatusInit", 2, 0);
+    INFO("%u restarts from Init in %.1f s", restarts, (t_us - t_first_init) / 1e6);
+    CHECK(restarts >= 5, "only %u restarts from Init: the storm did not happen", restarts);
+    CHECK(t_err == 0, "SeStatusInit = Error at %.3f s, %.3f s after the first Init: a Tinit of an earlier control sequence ran out in a later one (9.4.1.2, 10.4.2.1)",
+          t_err / 1e6, t_err ? (t_err - t_first_init) / 1e6 : 0.0);
+    CHECK(run_to_charging(8000), "after the restarts stopped, the pair did not get to charging within 8 s");
+}
+
+/* REQ: J3068 10.2.2.3 */
+static void sc_ev_restarts_on_se_not_available(void) {
+    unsigned long t0, t_reset = 0, t_open;
+    unsigned long n, i;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    nodes[SE_N]->poke_selected_version(0xFF);   /* the SE application reads as "restart": SeSelectedVersion = Not Available */
+    run_ms(5000);
+    /* the EV stops drawing current: its S2 is the only thing the bench sees of that (there is no load model), so it is reported, not judged */
+    t_open = when('S', 'B', t0);
+    INFO("S2 %s after SeSelectedVersion = Not Available", t_open ? "was opened" : "stayed closed");
+    /* the EV's published signals go back to their start values: an EvStatus with all three statuses 0 after the change */
+    n = vb_frame_count(0);
+    for (i = 0; i < n && !t_reset; i++) {
+        const vb_frame_t *g = vb_frame(0, i);
+        if (g->nbytes && (g->id == 3 || g->id == 1) && frame_start_us(g) > t0 && sig(g, "EvStatusVer") == 0 && sig(g, "EvStatusInit") == 0 && sig(g, "EvStatusOp") == 0) t_reset = frame_start_us(g);
+    }
+    CHECK(t_reset != 0, "the EV did not reset its statuses to their start values after SeSelectedVersion = Not Available");
+    if (t_reset) INFO("EV statuses back at their start values %.1f ms after SeSelectedVersion = Not Available", (t_reset - t0) / 1e3);
+}
+
+/* the debug console is an input of both nodes: a command typed there stands for an operator or a supervisor */
+static void console_send(unsigned node, const char *text) {
+    while (*text) nodes[node]->console_rx((uint8_t)*text++);
+    nodes[node]->console_rx('\r'); nodes[node]->console_rx('\n');
+}
+
+/* the first time at or after `after_us` that a node's frame carried `signal` = `value`, only counting frames at or before `before_us` */
+static unsigned long last_wire_signal_time(const char *signal, unsigned value, unsigned long before_us) {
+    unsigned long n = vb_frame_count(0), i, best = 0;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned v;
+        if (f->nbytes && frame_start_us(f) <= before_us && sig_get(f, signal, &v) && v == value) best = frame_start_us(f);
+    }
+    return best;
+}
+
+/* REQ: J3068 9.7.2.4, J3068 9.7.2.5 */
+static void sc_closing_times(void) {
+    unsigned long t_ev_p, t_se_p, t_s2, t_k, t_both;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t_ev_p = wire_signal_time("EvStatusOp", 1, 0);
+    t_se_p = wire_signal_time("SeStatusOp", 1, 0);
+    t_s2 = when('S', 'C', 0);
+    t_k = when('K', 1, 0);
+    INFO("EvStatusOp Permit_V on the wire %.3f s, SeStatusOp Permit_V %.3f s, S2 closed %.3f s, contactor closed %.3f s", t_ev_p / 1e6, t_se_p / 1e6, t_s2 / 1e6, t_k / 1e6);
+    CHECK(t_ev_p && t_se_p && t_s2 && t_k, "a step of the closing sequence did not happen");
+    if (!(t_ev_p && t_se_p && t_s2 && t_k)) return;
+    t_both = t_ev_p > t_se_p ? t_ev_p : t_se_p;
+    CHECK(t_s2 <= t_both + 3000000UL, "S2 closed %.3f s after both statuses were Permit_V, TEVclose is 3 s", (long)(t_s2 - t_both) / 1e6);
+    CHECK(t_k >= t_s2, "the contactor closed at %.3f s, before S2 (%.3f s)", t_k / 1e6, t_s2 / 1e6);
+    CHECK(t_k <= t_s2 + 3000000UL, "the contactor closed %.3f s after S2, TSEclose is 3 s", (t_k - t_s2) / 1e6);
+}
+
+/* REQ: J3068 9.7.4.2, J3068 9.7.4.3, J3068 9.7.2.4, J3068 9.7.2.5 */
+static void sc_ev_stops_and_resumes(void) {
+    unsigned long t0, t_deny, t_k_open, t_s2_open, t1, t_permit, t_se_permit, t_both, t_s2, t_k;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    console_send(EV_N, ">EU:82:S#");   /* the EV stops wanting to charge */
+    run_ms(6000);
+    t_deny = wire_signal_time("EvStatusOp", 0, t0);
+    t_s2_open = when('S', 'B', t0);
+    t_k_open = when('K', 0, t0);
+    INFO("after the EV stopped: EvStatusOp Deny_V on the wire %.1f ms, S2 open %.1f ms, contactor open %.1f ms", DT_MS(t_deny, t0), DT_MS(t_s2_open, t0), DT_MS(t_k_open, t0));
+    if (!t_deny) INFO("the EV opened S2 without ever writing EvStatusOp = Deny_V (9.7.4 describes both)");
+    CHECK(t_s2_open != 0, "the EV never opened S2");
+    CHECK(t_k_open != 0, "the SE never opened the contactor");
+    /* the SE sees the EV's interruption as Deny_V or as CP level 9 (S2 open): 9.7.4.2 gives it 3 s from there */
+    { unsigned long t_see = t_deny && t_deny < t_s2_open ? t_deny : t_s2_open;
+      if (t_see && t_k_open) CHECK(t_k_open <= t_see + 3000000UL, "the contactor opened %.3f s after the EV's Deny_V or S2 opening, TSEopen is 3 s", (long)(t_k_open - t_see) / 1e6); }
+    /* the EV is ready again: it writes Permit_V, and the sequence of 9.7.2.4 and 9.7.2.5 runs again */
+    t1 = t_us;
+    console_send(EV_N, ">EU:82:C#");
+    run_ms(6000);
+    t_permit = wire_signal_time("EvStatusOp", 1, t1);
+    t_se_permit = last_wire_signal_time("SeStatusOp", 1, t1) ? t1 : 0;   /* the SE's Permit_V is on the wire from before */
+    (void)t_se_permit;
+    t_s2 = when('S', 'C', t1);
+    t_k = when('K', 1, t1);
+    INFO("after the EV resumed: EvStatusOp Permit_V on the wire %.1f ms, S2 closed %.1f ms, contactor closed %.1f ms", DT_MS(t_permit, t1), DT_MS(t_s2, t1), DT_MS(t_k, t1));
+    CHECK(t_permit != 0, "the EV never wrote EvStatusOp = Permit_V again");
+    CHECK(t_s2 != 0 && t_k != 0, "the supply did not resume (S2 %s, contactor %s)", t_s2 ? "closed" : "open", t_k ? "closed" : "open");
+    if (t_permit && t_s2) { t_both = t_permit; CHECK(t_s2 <= t_both + 3000000UL, "S2 closed %.3f s after EvStatusOp = Permit_V, TEVclose is 3 s", (long)(t_s2 - t_both) / 1e6); }
+    if (t_s2 && t_k) CHECK(t_k <= t_s2 + 3000000UL, "the contactor closed %.3f s after S2, TSEclose is 3 s", (t_k - t_s2) / 1e6);
+}
+
+/* ---- the load: the EV's charger as a plant model (pl.demand_a, pl.slew_aps), so that the current rules of 9.7.3 to 9.7.5 can be judged ------------------------------------
+   The layer has no load-current interface: the model's charger draws what the EV layer allows its application (SeAvailAmps), on every contact, while there is voltage.
+   What a check below attributes to the layer is what the layer controls: the values it writes, the limit it hands its application, and when it opens S2 or the contactor. */
+#define CORD_AMPS 32U         /* the rating of the bench's cord: the proximity sample of bench_start (0x66), the layer's 32 A band */
+
+static void charge_with_load(double demand, double slew) {
+    pl.demand_a = demand; pl.slew_aps = slew;
+}
+
+/* the time the EV layer's limit for its application first equals `amps` on contact L1 at or after now, polling every millisecond for up to `limit_ms`; also follows the load */
+static unsigned long run_until_ev_limit(unsigned amps, unsigned long limit_ms, unsigned long *t_load_ok) {
+    unsigned long end = t_us + MS(limit_ms), t_lim = 0;
+    *t_load_ok = 0;
+    while (t_us < end) {
+        run_ms(1);
+        if (!t_lim && nodes[EV_N]->avail_amps(0) == (int)amps) t_lim = t_us;
+        if (!*t_load_ok && load_max() <= (double)amps + 1e-9) *t_load_ok = t_us;
+    }
+    return t_lim;
+}
+
+/* REQ: J3068 9.7.3.2, J3068 9.7.3.6, J3068 9.7.3.3 */
+static void sc_current_adaptation(void) {
+    unsigned long t0, t_wire, t_lim, t_load;
+    double before;
+    bench_start(200);
+    charge_with_load(30.0, 20.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(4000);
+    before = load_max();
+    INFO("charging: the EV layer allows its application %d A on L1 (SeAvailableCurrentL1 on the wire %u A); the charger draws %.1f A", nodes[EV_N]->avail_amps(0), last_wire_value("SeAvailableCurrentL1"), before);
+    CHECK(before > 25.0, "the charger did not reach its demand (%.1f A): the bench's load model is not running", before);
+    /* an energy management system lowers the supply to 10 A: on the SE's console, which is the layer's input for it */
+    t0 = t_us;
+    console_send(SE_N, ">SI:0A#");
+    t_lim = run_until_ev_limit(10, 12000, &t_load);
+    t_wire = wire_signal_time("SeAvailableCurrentL1", 10, t0);
+    INFO("10 A requested at the SE: SeAvailableCurrentL1 = 10 on the wire after %.1f ms, the EV layer's limit 10 A after %.1f ms, the load at or below 10 A after %.1f ms", DT_MS(t_wire, t0), DT_MS(t_lim, t0), DT_MS(t_load, t0));
+    CHECK(t_wire != 0 && t_wire <= t0 + MS(10000), "9.7.3.2: SeAvailableCurrentL1 did not become 10 A within TSEadapt (10 s) of the new limit (%.3f s)", t_wire ? (t_wire - t0) / 1e6 : -1.0);
+    CHECK(t_lim != 0, "the EV layer never handed its application the new 10 A limit");
+    CHECK(t_wire && t_load && t_load <= t_wire + MS(5000), "9.7.3.6: the load was not at or below the new 10 A within TEVadapt (5 s) of SeAvailableCurrentL1 = 10 on the wire (%.3f s)", t_load && t_wire ? ((double)t_load - (double)t_wire) / 1e6 : -1.0);
+    /* and back up: the load follows the higher value, never above what the SE writes */
+    t0 = t_us;
+    console_send(SE_N, ">SI:1E#");
+    run_ms(6000);
+    INFO("30 A requested at the SE: the EV layer's limit %d A, the load %.1f A", nodes[EV_N]->avail_amps(0), load_max());
+    CHECK(nodes[EV_N]->avail_amps(0) == 30, "the EV layer's limit did not follow the SE back to 30 A (%d A)", nodes[EV_N]->avail_amps(0));
+    CHECK(load_max() <= 30.0 + 1e-9, "9.7.3.3: the load (%.1f A) is above SeAvailableCurrentL1 (30 A)", load_max());
+    /* the cord: 9.7.3.4 forbids drawing more than the cord's coding shows (32 A here) unless the connection types rule cable assemblies and adapters out; the layer's limit
+       for its application is SeAvailableCurrentX capped by SeMaxCurrentX only, so an application that follows it alone would draw up to 48 A on a 32 A cord */
+    INFO("the EV layer's limit for its application (lincp_ev_current_limit) is SeAvailableCurrentX capped by SeMaxCurrentX and, unless the connection types rule out an adapter, by the %u A coding (9.7.3.4; scenario current_coding)", CORD_AMPS);
+}
+
+/* 9.6.2.5: once the SE has completed Init, it never offers a current between 0 and the EV's smallest current while it supplies. An energy management system asks the SE for
+   6 A; run as it is (EvMinCurrent 0) and with an EV whose smallest current is 10 A (variant "ev_needs_at_least_10_a"), the SE must write 10 A (the layer clamps it: 9.6.2.5). */
+/* REQ: J3068 9.6.2.5 */
+static void sc_se_keeps_ev_minimum(void) {
+    unsigned long t0, n, i;
+    unsigned ev_min = 0xFFU, bad = 0, low = 0xFFFFU, seen = 0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    {   const vb_frame_t *f = NULL; unsigned v;
+        n = vb_frame_count(0);
+        for (i = 0; i < n; i++) { const vb_frame_t *g = vb_frame(0, i); if (g->id == 9 && g->nbytes) f = g; }
+        if (f && sig_get(f, "EvMinCurrentL1", &v)) ev_min = v;
+    }
+    CHECK(ev_min != 0xFFU, "EvMinCurrentL1 never seen on the wire");
+    run_ms(2000);
+    t0 = t_us;
+    console_send(SE_N, ">SI:06#");     /* 6 A asked of the SE */
+    run_ms(4000);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned v;
+        if (f->id != 2 || !f->nbytes || frame_start_us(f) < t0 || !sig_get(f, "SeAvailableCurrentL1", &v)) continue;
+        seen++;
+        if (v < low) low = v;
+        if (v != 0U && v < ev_min) bad++;
+    }
+    INFO("EvMinCurrentL1 = %u A; after 6 A was asked of the SE, the smallest SeAvailableCurrentL1 on the wire was %u A (%u frames)", ev_min, low, seen);
+    CHECK(seen > 0, "no SeStatus frame after the request");
+    CHECK(bad == 0, "9.6.2.5: the SE wrote SeAvailableCurrentL1 between 0 and EvMinCurrentL1 (%u A) %u times while it supplied", ev_min, bad);
+    CHECK(low != 0xFFFFU && low == (ev_min > 6U ? ev_min : 6U), "the SE did not follow the request: smallest SeAvailableCurrentL1 %u A, expected %u A", low, ev_min > 6U ? ev_min : 6U);
+}
+
+/* 9.7.3.4 and 9.7.3.5 with Tables 10 and 11 (and this project's reading, 2026-12-02): a 32 A or 63 A (70 A) coding may be exceeded, by the SE's offer
+   and by the EV's load, only when the connection types rule out an EV cable assembly and a dumb adapter (an SE connector and an EV inlet of one
+   coupler); otherwise both fall back to the coding. The argument is the limit expected on both sides (A); 63 and above put the 63 A resistor on the
+   proximity pin. The configurations are the variants in tests/test_pair_bench.py ("current_coding_*"). 70 is the 63 A coding on two wires, which
+   Init settles (the SE provides contact 1 only, or the EV draws single-phase only): then 8.3.21.3 lets L1 and N above 63 A only while L2 and L3 are 0
+   or Not Available, which is checked whenever the expected limit is 70 A or below (the coding counts). */
+/* REQ: J3068 9.7.3.4, J3068 9.7.3.5, J3068 8.3.21.3 */
+static void sc_current_coding(void) {
+    unsigned expect = (unsigned)g_param, sa_max = 0, se_type = 0xFFU, ev_type = 0xFFU, v, l1, l2, l3, nn, over63 = 0, bad_23 = 0;
+    unsigned long t_c, n, i;
+    int lim;
+    bench_start(200);
+    if (expect >= 63U) nodes[EV_N]->hal->prox_sample[0] = 0x38;   /* the 63 A band (0x2F..0x43) */
+    charge_with_load(120.0, 40.0);   /* a charger that takes all it is allowed */
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t_c = t_us;
+    run_ms(4000);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f->nbytes) continue;
+        if (f->id == 6 && sig_get(f, "SeConnectionType", &v)) se_type = v;
+        if (f->id == 8 && sig_get(f, "EvConnectionType", &v)) ev_type = v;
+        if (f->id == 2 && frame_start_us(f) >= t_c && sig_get(f, "SeAvailableCurrentL1", &v) && v != 0xFFU && v > sa_max) sa_max = v;
+        if (f->id == 2 && frame_start_us(f) >= t_c && sig_get(f, "SeAvailableCurrentL1", &l1) && sig_get(f, "SeAvailableCurrentL2", &l2) &&
+            sig_get(f, "SeAvailableCurrentL3", &l3) && sig_get(f, "SeAvailableCurrentN", &nn) &&
+            ((l1 != 0xFFU && l1 > 63U) || (nn != 0xFFU && nn > 63U))) {
+            over63++;
+            if (!((l2 == 0U || l2 == 0xFFU) && (l3 == 0U || l3 == 0xFFU))) bad_23++;
+        }
+    }
+    lim = nodes[EV_N]->avail_amps(0);
+    INFO("SeConnectionType %u, EvConnectionType %u; the SE offered up to %u A on L1, the EV layer allows its application %d A, the load %.1f A (expected %u A)",
+         se_type, ev_type, sa_max, lim, load_max(), expect);
+    CHECK(sa_max == expect, "9.7.3.5: the SE offered up to %u A, expected %u A (SeConnectionType %u, EvConnectionType %u)", sa_max, expect, se_type, ev_type);
+    CHECK(lim == (int)expect, "9.7.3.4: the EV layer allows its application %d A, expected %u A (SeConnectionType %u, EvConnectionType %u)", lim, expect, se_type, ev_type);
+    CHECK(load_max() <= (double)expect + 0.5, "9.7.3.4: the load reached %.1f A, above %u A", load_max(), expect);
+    if (over63) INFO("%u SeStatus frames offered more than 63 A on L1 or N; %u of them had L2 or L3 other than 0 or Not Available", over63, bad_23);
+    if (expect <= 70U) CHECK(bad_23 == 0, "8.3.21.3: the SE offered more than 63 A on L1 or N with L2 or L3 not 0 or Not Available (%u frames)", bad_23);
+}
+
+/* the first time at or after `after_us` that `signal` = `value` on the wire, reading only frames still in the bus log (0 if none) */
+static unsigned long wire_value_since(const char *signal, unsigned value, unsigned long after_us) {
+    unsigned long n = vb_frame_count(0), i;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned v;
+        if (f && f->nbytes && frame_start_us(f) >= after_us && sig_get(f, signal, &v) && v == value) return frame_start_us(f);
+    }
+    return 0;
+}
+/* the smallest and largest value of `signal` on the wire in [from_us, to_us), and how many frames carried it; 0xFF (Not Available) left out */
+static unsigned wire_range(const char *signal, unsigned long from_us, unsigned long to_us, unsigned *lo, unsigned *hi) {
+    unsigned long n = vb_frame_count(0), i;
+    unsigned seen = 0;
+    *lo = 0xFFFFU; *hi = 0;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned v;
+        if (!f || !f->nbytes || frame_start_us(f) < from_us || frame_start_us(f) >= to_us || !sig_get(f, signal, &v) || v == 0xFFU) continue;
+        seen++;
+        if (v < *lo) *lo = v;
+        if (v > *hi) *hi = v;
+    }
+    return seen;
+}
+
+/* one step of sc_coding_tracks: the EV's proximity sample and/or the SE's coding change; both sides must follow within the bench's bounds (no clause
+   sets a time for a coding change: TEVadapt, 5 s, is used for the EV and its load, TSEadapt, 10 s, for the SE's signal) */
+static void coding_step(const char *what, int ev_prox, int se_coding, unsigned ev_expect, int se_expect) {
+    unsigned long t0 = t_us, t_lim, t_load, t_wire = 0;
+    unsigned lo, hi, n;
+    if (ev_prox >= 0) nodes[EV_N]->hal->prox_sample[0] = (uint8_t)ev_prox;
+    if (se_coding >= 0) CHECK(nodes[SE_N]->set_coding((unsigned)se_coding) == 1, "lincp_se_set_connector_coding(0, %d) was refused", se_coding);
+    t_lim = run_until_ev_limit(ev_expect, 6000, &t_load);
+    if (se_expect >= 0) t_wire = wire_value_since("SeAvailableCurrentL1", (unsigned)se_expect, t0);
+    n = wire_range("SeAvailableCurrentL1", t_wire ? t_wire : t0, t_us, &lo, &hi);
+    INFO("%s: the EV layer's limit %d A (expected %u A, reached after %.1f ms), the load %.1f A (at or below after %.1f ms); SeAvailableCurrentL1 %u..%u A in %u frames%s",
+         what, nodes[EV_N]->avail_amps(0), ev_expect, t_lim ? DT_MS(t_lim, t0) : -1.0, load_max(), t_load ? DT_MS(t_load, t0) : -1.0, n ? lo : 0U, hi, n,
+         se_expect >= 0 ? " (from the first frame with the new value)" : "");
+    CHECK(t_lim != 0 && t_lim <= t0 + MS(5000), "%s: the EV layer's limit did not become %u A within 5 s (it is %d A)", what, ev_expect, nodes[EV_N]->avail_amps(0));
+    CHECK(t_load != 0 && t_load <= t0 + MS(5000), "%s: the load was not at or below %u A within 5 s (%.1f A)", what, ev_expect, load_max());
+    CHECK(nodes[EV_N]->avail_amps(0) == (int)ev_expect, "%s: the EV layer's limit is %d A at the end of the step, expected %u A", what, nodes[EV_N]->avail_amps(0), ev_expect);
+    if (se_expect >= 0) {
+        CHECK(t_wire != 0 && t_wire <= t0 + MS(10000), "%s: SeAvailableCurrentL1 did not become %d A on the wire", what, se_expect);
+        CHECK(n > 0 && lo == (unsigned)se_expect && hi == (unsigned)se_expect, "%s: after it first showed %d A, SeAvailableCurrentL1 went %u..%u A", what, se_expect, lo, hi);
+    }
+}
+
+/* Project decision (2026-12-02): the plug's or the connector's coding can change during a session, and where the coding is what limits, the limit must follow.
+   The EV reads its proximity pin on every pass; the SE takes a new reading through lincp_se_set_connector_coding(). The argument is the limit at the
+   32 A coding: 48 with matching connection types (the coding may be exceeded), 32 where it may not (variant "coding_tracks_ev_sends_no_type").
+   20 A and 13 A always limit. */
+/* REQ: J3068 9.7.3.4, J3068 9.7.3.5 */
+static void sc_coding_tracks(void) {
+    unsigned e32 = (unsigned)g_param;
+    bench_start(200);
+    charge_with_load(120.0, 40.0);   /* a charger that takes all it is allowed */
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(4000);
+    CHECK(nodes[EV_N]->avail_amps(0) == (int)e32, "at the start (32 A coding) the EV layer allows %d A, expected %u A", nodes[EV_N]->avail_amps(0), e32);
+    coding_step("the EV's coding 32 -> 20 A, the SE's stays 32 A", 0xA3, -1, 20U, -1);
+    coding_step("the SE's coding 32 -> 20 A too", -1, 20, 20U, 20);
+    coding_step("both codings 20 -> 13 A", 0xBB, 13, 13U, 13);
+    coding_step("both codings 13 -> 32 A", 0x66, 32, e32, (int)e32);
+    coding_step("both codings 32 -> 63 A (the SE's rating, 48 A, limits)", 0x38, 63, 48U, 48);
+}
+
+/* The plug codings of Table B1 that Table 10 lacks (project decision, 2026-12-03: "Approved."): 150 ohm = 48 A and 480 ohm = 0 A, which B.1.2.2 uses to cut the
+   current of a cable assembly that runs hot. A socket-outlet SE measures them on the plug of the cable assembly and gives them to
+   lincp_se_set_connector_coding(), the 0 A one as LINCP_CODING_0_A (0xFE; 0 means no coding resistor). Neither is ever exceeded (Table 10's "or higher
+   if permitted by LIN signals" is for 32 A and 63 A only). The argument is the limit before and after: 48 on the reference configuration (its rating),
+   63 on the socket-outlet SE rated 80 A with the 63 A coding (variant "plug_codings_outlet_80_a"). The EV's own coding is the 63 A one, so the SE's
+   coding is what limits. */
+/* REQ: J3068 9.7.3.4, J3068 9.7.3.5 */
+static void sc_plug_codings(void) {
+    unsigned start = (unsigned)g_param;
+    bench_start(200);
+    nodes[EV_N]->hal->prox_sample[0] = 0x38;   /* the EV's inlet sees the 63 A band (0x2F..0x43) */
+    charge_with_load(120.0, 40.0);   /* a charger that takes all it is allowed */
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(4000);
+    CHECK(nodes[EV_N]->avail_amps(0) == (int)start, "at the start the EV layer allows %d A, expected %u A", nodes[EV_N]->avail_amps(0), start);
+    coding_step("the SE's coding -> the 48 A plug coding (150 ohm)", -1, 48, 48U, 48);
+    coding_step("the SE's coding -> the 0 A plug coding (480 ohm, LINCP_CODING_0_A)", -1, 0xFE, 0U, 0);
+    CHECK(nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C', "with the 0 A coding the session stopped (contactor %d, EV state %c); "
+          "no fixed load was reported, so the SE offers 0 A and keeps the session", nodes[SE_N]->hal->contactor[0], nodes[EV_N]->hal->ev_state[0]);
+    coding_step("the SE's coding -> back to the 48 A plug coding", -1, 48, 48U, 48);
+    coding_step("the SE's coding -> back to the 63 A coding", -1, 63, start, (int)start);
+}
+
+/* one step of sc_se_limits_below_ev_minimum: run `ms` and report SeAvailableCurrentL1 on the wire from `t0` (the first frame with `settle` on, its range) */
+static unsigned long limit_step_wire(unsigned long t0, unsigned settle, unsigned *lo, unsigned *hi, unsigned *n) {
+    unsigned long t = wire_value_since("SeAvailableCurrentL1", settle, t0);
+    *n = wire_range("SeAvailableCurrentL1", t ? t : t0, t_us, lo, hi);
+    return t;
+}
+
+static void safety_step(const char *what, int fixed, int safety, int coding, unsigned expect) {
+    unsigned long t0 = t_us, t_v, t_deny = 0, t_k = 0, t_zero = 0;
+    unsigned lo, hi, n;
+    if (safety >= 0) CHECK(nodes[SE_N]->set_safety_limit((unsigned)safety) == 1, "lincp_se_set_safety_limit(0, %d) was refused", safety);
+    if (coding >= 0) CHECK(nodes[SE_N]->set_coding((unsigned)coding) == 1, "lincp_se_set_connector_coding(0, %d) was refused", coding);
+    run_ms(fixed ? 10000 : 5000);
+    if (!fixed) {
+        t_v = limit_step_wire(t0, expect, &lo, &hi, &n);
+        INFO("%s: SeAvailableCurrentL1 = %u after %.1f ms, then %u..%u A in %u frames; the EV layer's limit %d A, the load %.1f A, the contactor %s",
+             what, expect, t_v ? DT_MS(t_v, t0) : -1.0, n ? lo : 0U, hi, n, nodes[EV_N]->avail_amps(0), load_max(), nodes[SE_N]->hal->contactor[0] ? "closed" : "open");
+        CHECK(t_v != 0 && n > 0 && lo == expect && hi == expect, "%s: SeAvailableCurrentL1 should settle at %u A (%u..%u A)", what, expect, n ? lo : 0U, hi);
+        CHECK(nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C', "%s: the session stopped (contactor %d, EV state %c); no fixed load was reported", what, nodes[SE_N]->hal->contactor[0], nodes[EV_N]->hal->ev_state[0]);
+    } else {
+        t_zero = wire_value_since("SeAvailableCurrentL1", 0, t0);
+        t_deny = wire_value_since("SeStatusOp", 0, t0);
+        t_k = pl.contactor_open_us >= t0 ? pl.contactor_open_us : 0;
+        INFO("%s with a fixed load: SeAvailableCurrentL1 = 0 after %.1f ms, SeStatusOp = Deny_V after %.1f ms, the contactor opened after %.1f ms (%.1f A flowing)",
+             what, DT_MS(t_zero, t0), DT_MS(t_deny, t0), DT_MS(t_k, t0), pl.load_at_contactor_open);
+        CHECK(t_zero != 0, "%s: with a fixed load (0x25) the SE did not write SeAvailableCurrentL1 = 0", what);
+        CHECK(t_deny != 0 && t_zero != 0 && t_deny >= t_zero + MS(6000), "%s: 9.7.5.1: SeStatusOp = Deny_V did not follow SeAvailableCurrentX = 0 after Trampdown (6 s)", what);
+        CHECK(t_k != 0, "%s: the SE did not open the contactor after Deny_V", what);
+        n = wire_range("SeAvailableCurrentL1", t_zero ? t_zero : t0, t_deny ? t_deny : t_us, &lo, &hi);
+        CHECK(n > 0 && hi == 0U, "%s: between the zeros and Deny_V the SE wrote SeAvailableCurrentL1 up to %u A", what, hi);
+        n = wire_range("SeAvailableCurrentL1", t_deny ? t_deny : t_us, t_us, &lo, &hi);   /* no offer next to Deny_V (project decision, 2026-12-02) */
+        INFO("%s: after Deny_V, while the SE does not want to supply: SeAvailableCurrentL1 %u..%u A in %u frames", what, n ? lo : 0U, hi, n);
+        CHECK(n > 0 && hi == 0U, "%s: after Deny_V, while the SE does not want to supply, it wrote SeAvailableCurrentL1 up to %u A", what, hi);
+    }
+}
+static void resume_step(const char *what, int fixed, int safety, int coding) {
+    unsigned long t0 = t_us, t_v, t_c = 0, end;
+    unsigned lo, hi, n;
+    if (safety >= 0) CHECK(nodes[SE_N]->set_safety_limit((unsigned)safety) == 1, "lincp_se_set_safety_limit(0, %d) was refused", safety);
+    if (coding >= 0) CHECK(nodes[SE_N]->set_coding((unsigned)coding) == 1, "lincp_se_set_connector_coding(0, %d) was refused", coding);
+    end = t_us + MS(fixed ? 10000 : 5000);
+    while (t_us < end) { run_ms(1); if (!t_c && nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C') t_c = t_us; }
+    t_v = limit_step_wire(t0, 48, &lo, &hi, &n);
+    INFO("%s: SeAvailableCurrentL1 = 48 after %.1f ms (%u..%u A after), charging %s after %.1f ms", what, t_v ? DT_MS(t_v, t0) : -1.0, n ? lo : 0U, hi,
+         t_c ? "again" : "not", t_c ? DT_MS(t_c, t0) : -1.0);
+    CHECK(t_v != 0, "%s: the SE did not offer 48 A again", what);
+    CHECK(t_c != 0 && nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C', "%s: charging did not resume (9.7.5.4)", what);
+}
+/* The project decision (2026-12-02) on EvMinCurrentX, built with an EV whose smallest current is 16 A (variants "limits_below_ev_minimum_*"):
+   - the SE's management lowering the supply (here the console, as an energy management would) is raised to EvMinCurrentX (9.6.2.5): 6 A asked, 16 A
+     written;
+   - a safety limit (lincp_se_set_safety_limit(): a cable running hot; and the coding through lincp_se_set_connector_coding()) is never exceeded, and
+     below EvMinCurrentX it is offered all the same: 10 A (argument bit 1 clear) or 13 A (bit 1 set) written, the session goes on;
+   - unless the EV reports it needs EvMinCurrentX for a fixed load (info code 0x25; argument bit 0): then the SE stops as in 9.7.5.1 (zeros, Trampdown,
+     Deny_V, the contactor open) and supplies again when the limit allows 16 A (9.7.5.4). */
+/* REQ: J3068 9.6.2.5, J3068 9.7.3.5, J3068 9.7.5.1, J3068 9.7.5.4 */
+static void sc_se_limits_below_ev_minimum(void) {
+    int fixed = (g_param & 1) != 0, coding = (g_param & 2) != 0;   /* the bus log keeps about 40 s: one limit per run */
+    unsigned long t0, t_v;
+    unsigned lo, hi, n;
+    bench_start(200);
+    charge_with_load(120.0, 40.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    if (fixed) CHECK(nodes[EV_N]->set_fixed_load(1) == 1, "lincp_ev_set_fixed_load(0, 1) was refused");   /* the EV's application, once charging (the layer is set up at plug-in) */
+    run_ms(3000);
+    /* management: 6 A asked, EvMinCurrentL1 written */
+    t0 = t_us;
+    console_send(SE_N, ">SI:06#");
+    run_ms(3000);
+    t_v = limit_step_wire(t0, 16, &lo, &hi, &n);
+    INFO("energy management asks 6 A: SeAvailableCurrentL1 = 16 after %.1f ms (%u..%u A after)", t_v ? DT_MS(t_v, t0) : -1.0, n ? lo : 0U, hi);
+    CHECK(t_v != 0 && n > 0 && lo == 16U && hi == 16U, "9.6.2.5: a management request of 6 A should be written as EvMinCurrentL1 = 16 A (%u..%u A)", n ? lo : 0U, hi);
+    console_send(SE_N, ">SI:30#");    /* 48 A again */
+    run_ms(2000);
+    if (!coding) {
+        safety_step("a safety limit of 10 A (a cable running hot)", fixed, 10, -1, 10U);
+        resume_step("the safety limit removed", fixed, 255, -1);
+    } else {
+        safety_step("the SE's coding 32 -> 13 A", fixed, -1, 13, 13U);
+        resume_step("the SE's coding back to 32 A", fixed, -1, 32);
+    }
+}
+
+static unsigned j1772_duty(unsigned a) { return a <= 51U ? a * 5U / 3U : a * 2U / 5U + 64U; }   /* 6..51 A: A / 0.6 %; 51..80 A: A / 2.5 + 64 % */
+
+/* The SE's PWM duty for a large request: never above the connector's coding, never above the 80 A a PWM duty can signal (project decision, 2026-12-02). The
+   argument is the PWM current expected for a 100 A request: 32 on the reference configuration (48 A SE, 32 A coding), 80 for a 100 A SE whose
+   connector has no coding resistor (variant "pwm_duty_100_a_no_coding"), 63 for a 100 A SE with the 63 A coding ("pwm_duty_100_a_63_a_coding").
+   Then the coding falls to 20 A (an SE that measures it) and the duty follows. */
+/* REQ: J3068 9.7.3.5 */
+static void sc_pwm_duty_cap(void) {
+    unsigned expect = (unsigned)g_param;
+    int d100, d255, d20;
+    bench_start(200);
+    run_ms(50);
+    d100 = nodes[SE_N]->pwm_duty_for(100);
+    d255 = nodes[SE_N]->pwm_duty_for(250);
+    CHECK(nodes[SE_N]->set_coding(20) == 1, "lincp_se_set_connector_coding(0, 20) was refused");
+    d20 = nodes[SE_N]->pwm_duty_for(100);
+    INFO("PWM duty for 100 A: %d %%, for 250 A: %d %% (expected %u %%, %u A); after the coding fell to 20 A: %d %% (expected %u %%)", d100, d255, j1772_duty(expect), expect, d20, j1772_duty(20));
+    CHECK(d100 == (int)j1772_duty(expect) && d255 == (int)j1772_duty(expect), "the PWM duty for 100 A / 250 A is %d / %d %%, expected %u %% (%u A)", d100, d255, j1772_duty(expect), expect);
+    CHECK(d20 == (int)j1772_duty(20), "after the coding fell to 20 A the PWM duty for 100 A is %d %%, expected %u %%", d20, j1772_duty(20));
+}
+
+/* Project decision (2026-12-02): a J3068 AC6 inlet may accept a J1772 connector's proximity values (through an adapter; EV_ACCEPT_J1772_PROX, on by default).
+   There is no current coding then: the EV's limit is the SE's pilot. Pressing S3 makes it 0 A; releasing it gives the SE's offer back. Run with an SE
+   that has a J1772 connector without a coding resistor (variant "j1772_proximity_on_a_j3068_inlet"); the argument is the SE's offer (48 A). */
+/* REQ: J3068 9.7.3.4 */
+static void sc_j1772_proximity(void) {
+    unsigned expect = (unsigned)g_param;
+    unsigned long t0, t_lim, t_load, t_s2 = 0;
+    bench_start_with(200, NULL);
+    nodes[EV_N]->hal->prox_sample[0] = 0x4E;   /* J1772 connector, S3 closed: the layer's band 0x44..0x58 */
+    charge_with_load(120.0, 40.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s with a J1772 connector on the inlet");
+    run_ms(4000);
+    INFO("J1772 connector, S3 closed: the EV layer allows %d A (expected the SE's %u A), the load %.1f A", nodes[EV_N]->avail_amps(0), expect, load_max());
+    CHECK(nodes[EV_N]->avail_amps(0) == (int)expect, "with a J1772 connector the EV layer allows %d A, expected the SE's offer %u A", nodes[EV_N]->avail_amps(0), expect);
+    t0 = t_us;
+    nodes[EV_N]->hal->prox_sample[0] = 0x86;   /* S3 pressed: band 0x75..0x97 */
+    t_lim = t_load = 0;
+    {   unsigned long end = t_us + MS(5000);
+        while (t_us < end) {
+            run_ms(1);
+            if (!t_lim && nodes[EV_N]->avail_amps(0) == 0) t_lim = t_us;
+            if (!t_load && load_max() <= 1e-9) t_load = t_us;
+            if (!t_s2 && nodes[EV_N]->hal->ev_state[0] != 'C') t_s2 = t_us;
+        }
+    }
+    INFO("S3 pressed: the EV layer's limit 0 A after %.1f ms, the load 0 after %.1f ms, S2 open after %.1f ms", t_lim ? DT_MS(t_lim, t0) : -1.0, t_load ? DT_MS(t_load, t0) : -1.0, t_s2 ? DT_MS(t_s2, t0) : -1.0);
+    CHECK(t_lim != 0, "S3 pressed: the EV layer's limit did not become 0 A");
+    CHECK(t_load != 0 && t_load <= t0 + MS(5000), "S3 pressed: the load did not reach 0 A within 5 s");
+    t0 = t_us;
+    nodes[EV_N]->hal->prox_sample[0] = 0x4E;   /* S3 released */
+    t_lim = run_until_ev_limit(expect, 8000, &t_load);
+    INFO("S3 released: the EV layer allows %d A after %.1f ms; S2 %s", nodes[EV_N]->avail_amps(0), t_lim ? DT_MS(t_lim, t0) : -1.0, nodes[EV_N]->hal->ev_state[0] == 'C' ? "closed again" : "open");
+    CHECK(t_lim != 0, "S3 released: the EV layer's limit did not go back to %u A", expect);
+}
+
+/* 10.4.1.1, 10.4.1, 10.2.1.2, 10.1.1 (project decision, 2026-12-02): when its Initialization fails, the EV writes EvStatusInit = Error and holds it (2 s, the
+   communication going on), then restarts with every signal at its start value, at most 3 times per connection, and after the last requests sleep
+   (EvAwake = 0) and stops. Built with an EV whose smallest current (40 A) is above the 32 A cord (variant "ev_needs_40_a_on_a_32_a_cord"). The
+   SE, which accepts the EV, writes SeStatusInit = Error when its own Tinit runs out during the hold (10.4.2.1). */
+/* REQ: J3068 10.4.1.1, J3068 10.4.1, J3068 10.4.2.1, J3068 10.2.1.2 */
+static void sc_ev_init_failure_retries(void) {
+    unsigned long n, i, next = 0, err_since = 0, last_restart = 0, t_end, step;
+    unsigned restarts = 0, holds_short = 0, se_errors = 0, prev_init = 0, v_init, v_ver, v_sel, v_awake = 1;
+    double min_hold = 1e9;
+    bench_start(200);
+    for (step = 0; step < 450; step++) {   /* 45 s, the frames read as they come (the bus log keeps only the latest) */
+        run_ms(100);
+        n = vb_frame_count(0);
+        for (i = next; i < n; i++) {
+            const vb_frame_t *f = vb_frame(0, i);
+            unsigned v;
+            if (!f || !f->nbytes) continue;
+            if ((f->id == 0 || f->id == 2) && sig_get(f, "SeStatusInit", &v) && v == 2U) se_errors++;
+            if ((f->id != 1 && f->id != 3) || !sig_get(f, "EvStatusInit", &v_init) || !sig_get(f, "EvStatusVer", &v_ver) || !sig_get(f, "EvSelectedVersion", &v_sel) || !sig_get(f, "EvAwake", &v_awake)) continue;
+            if (v_init == 2U && prev_init != 2U) err_since = frame_start_us(f);
+            if (prev_init == 2U && v_init == 0U && v_ver == 0U && v_sel == 0xFFU) {      /* the restart: every status back at its start value */
+                double hold = (frame_start_us(f) - err_since) / 1e6;
+                restarts++; last_restart = frame_start_us(f);
+                if (hold < min_hold) min_hold = hold;
+                if (hold < 1.8) holds_short++;   /* the layer holds 2 s; on the wire it shows between the frames that carry the two values (one schedule cycle) */
+            }
+            prev_init = v_init;
+        }
+        next = n;
+    }
+    t_end = t_us;
+    INFO("EV restarts after Init errors: %u (shortest hold of the Error %.2f s); last restart at %.1f s; at the end EvStatusInit %u, EvAwake %u; SeStatusInit = Error in %u SE frames",
+         restarts, restarts ? min_hold : 0.0, last_restart / 1e6, prev_init, v_awake, se_errors);
+    CHECK(restarts == 3U, "10.4.1: the EV restarted %u times after failed Initializations, expected 3 (a limited number of retries)", restarts);
+    CHECK(holds_short == 0U, "10.4.1.1: the EV held its EvStatusInit = Error for only %.2f s before it restarted", min_hold);
+    CHECK(prev_init == 2U && v_awake == 0U, "10.1.1: after the last retry the EV should hold EvStatusInit = Error and request sleep (EvAwake = 0); it shows %u and %u", prev_init, v_awake);
+    CHECK(last_restart != 0 && t_end - last_restart > 10000000UL, "the EV kept restarting until the end of the run");
+    CHECK(se_errors > 0U, "10.4.2.1: the SE never wrote SeStatusInit = Error, although its Tinit ran out while the EV held its Error");
+}
+
+/* REQ: J3068 9.7.5.1 */
+static void sc_se_ramp_down(void) {
+    unsigned long t0, t_zero, t_deny, t_k;
+    bench_start(200);
+    charge_with_load(30.0, 20.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(4000);
+    t0 = t_us;
+    console_send(SE_N, ">EU:82:S#");    /* the SE is asked to stop supplying: an ordinary stop, not an exceptional one */
+    run_ms(10000);
+    t_zero = wire_signal_time("SeAvailableCurrentL1", 0, t0);
+    t_deny = wire_signal_time("SeStatusOp", 0, t0);
+    t_k = pl.contactor_open_us >= t0 ? pl.contactor_open_us : 0;
+    INFO("the SE stops: SeAvailableCurrentL1 = 0 on the wire after %.1f ms, SeStatusOp = Deny_V after %.1f ms, the contactor opened after %.1f ms with %.1f A flowing", DT_MS(t_zero, t0), DT_MS(t_deny, t0), DT_MS(t_k, t0), pl.load_at_contactor_open);
+    CHECK(t_zero != 0 && (!t_k || t_zero <= t_k), "9.7.5.1: the SE did not write SeAvailableCurrentX = 0 before it interrupted the supply");
+    CHECK(t_k == 0 || pl.load_at_contactor_open <= 1.0 || (t_zero && t_k >= t_zero + MS(6000)), "9.7.5.1: the SE opened the contactor with %.1f A flowing, before Trampdown (6 s) after SeAvailableCurrentX = 0", pl.load_at_contactor_open);
+    /* this project's reading: a console or energy-management stop is the normal stop, and with EvPresentCurrentX Not Available the SE waits the full Trampdown */
+    CHECK(t_deny != 0 && t_zero != 0 && t_deny >= t_zero + MS(6000), "9.7.5.1: SeStatusOp = Deny_V came %.1f ms after SeAvailableCurrentX = 0, before Trampdown (6 s); the EV reports no present current", DT_MS(t_deny, t_zero));
+    {
+        unsigned long t_s2 = when('S', 'B', t0);
+        INFO("S2 opened %.1f ms after Deny_V; the contactor opened %.1f ms after S2", DT_MS(t_s2, t_deny), DT_MS(t_k, t_s2));
+        CHECK(t_deny && t_s2 && t_s2 > t_deny && t_s2 <= t_deny + MS(3000), "9.7.5.2: the EV did not open S2 within TEVopen (3 s) of SeStatusOp = Deny_V");
+        CHECK(t_k && t_s2 && t_k <= t_s2 + MS(3000), "9.7.5.3: the SE did not open the contactor within TSEopen (3 s) of the EV opening S2");
+        CHECK(t_k && t_deny && t_k >= t_deny, "9.7.5.3: the SE opened the contactor %.1f ms before SeStatusOp = Deny_V reached the wire (the EV responded: its load was down)", DT_MS(t_deny, t_k));
+    }
+}
+
+/* 9.7.5.4: the SE that becomes ready to supply again during Trampdown writes its currents again and never interrupts */
+/* REQ: J3068 9.7.5.4 */
+static void sc_se_resumes_during_ramp_down(void) {
+    unsigned long t0, t1, t_zero, t_back, t_deny, t_k;
+    bench_start(200);
+    charge_with_load(30.0, 20.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(4000);
+    t0 = t_us;
+    console_send(SE_N, ">EU:82:S#");    /* an ordinary stop ... */
+    run_ms(3000);
+    t1 = t_us;
+    console_send(SE_N, ">EU:82:C#");    /* ... withdrawn within Trampdown */
+    run_ms(8000);
+    t_zero = wire_signal_time("SeAvailableCurrentL1", 0, t0);
+    t_back = 0;
+    {
+        unsigned long n = vb_frame_count(0), i;
+        for (i = 0; i < n && !t_back; i++) {
+            const vb_frame_t *f = vb_frame(0, i);
+            if (f->id == 2 && f->nbytes && frame_start_us(f) > t1 && f->bytes[2] != 0) t_back = frame_start_us(f);
+        }
+    }
+    t_deny = wire_signal_time("SeStatusOp", 0, t0);
+    t_k = when('K', 0, t0);
+    INFO("stop withdrawn after 3 s: SeAvailableCurrentL1 = 0 after %.1f ms, back above 0 %.1f ms after the withdrawal; Deny_V %s, contactor %s, load %.1f A at the end",
+         DT_MS(t_zero, t0), DT_MS(t_back, t1), t_deny ? "written" : "never written", t_k ? "opened" : "stayed closed", pl.load_a[0]);
+    CHECK(t_zero != 0 && t_zero < t1, "9.7.5.1: the SE did not write SeAvailableCurrentX = 0 after the stop");
+    CHECK(t_deny == 0, "9.7.5.4: the SE wrote SeStatusOp = Deny_V although it became ready again within Trampdown");
+    CHECK(t_k == 0, "9.7.5.4: the SE opened the contactor although it became ready again within Trampdown");
+    CHECK(t_back != 0 && t_back <= t1 + MS(1000), "9.7.5.4: the SE did not write its available currents again within 1 s of becoming ready");
+    CHECK(pl.load_a[0] > 1.0, "the load did not come back (%.1f A)", pl.load_a[0]);
+}
+
+/* the exceptional stop of 9.7.5 ("at any load current"): the layer's error and residual-current causes open the contactor at once */
+/* REQ: J3068 9.7.5 */
+static void sc_se_fault_stop(void) {
+    unsigned long t0, t_k, t_deny;
+    bench_start(200);
+    charge_with_load(30.0, 20.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(4000);
+    t0 = t_us;
+    console_send(SE_N, ">EU:84:S#");    /* a residual-current trip */
+    run_ms(5000);
+    t_k = when('K', 0, t0);
+    t_deny = wire_signal_time("SeStatusOp", 0, t0);
+    INFO("residual-current stop: contactor open after %.1f ms (%.1f A flowing), SeStatusOp = Deny_V on the wire after %.1f ms", DT_MS(t_k, t0), pl.load_at_contactor_open, DT_MS(t_deny, t0));
+    CHECK(t_k != 0 && t_k <= t0 + MS(500), "9.7.5: a residual-current stop did not open the contactor at once (the exceptional case needs no ramp-down)");
+    CHECK(t_deny != 0, "9.7.5: the SE interrupted the supply without writing SeStatusOp = Deny_V");
+}
+
+/* REQ: J3068 9.7.4.1 */
+static void sc_ev_ramp_down(void) {
+    unsigned long t0, t_s2;
+    bench_start(200);
+    charge_with_load(30.0, 20.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(4000);
+    t0 = t_us;
+    console_send(EV_N, ">EU:82:S#");    /* the EV is asked to stop charging: an ordinary stop */
+    run_ms(6000);
+    t_s2 = pl.s2_open_us >= t0 ? pl.s2_open_us : 0;
+    INFO("the EV stops: S2 opened after %.1f ms with %.1f A flowing; EvStatusOp = Deny_V on the wire after %.1f ms", DT_MS(t_s2, t0), pl.load_at_s2_open, DT_MS(wire_signal_time("EvStatusOp", 0, t0), t0));
+    CHECK(t_s2 != 0, "the EV never opened S2");
+    CHECK(pl.ev_limit_at_s2_open <= 1, "9.7.4.1: when the EV opened S2 its layer still allowed its application %d A (it should have brought the load current to 1 A first)", pl.ev_limit_at_s2_open);
+    CHECK(pl.load_at_s2_open <= 1.0, "9.7.4.1: the EV opened S2 with %.1f A flowing; S2 opened %.1f ms after the stop request (a charger that follows the layer's limit at 20 A/s)", pl.load_at_s2_open, DT_MS(t_s2, t0));
+    /* the interruption may also come from the SE's side, when it reads the EV's Deny_V (9.7.4.2): it too must not cut the load (9.7.4.1 asks the EV to reduce it first) */
+    if (pl.contactor_open_us >= t0)
+        CHECK(pl.load_at_contactor_open <= 1.0, "9.7.4.1: the supply was interrupted (the contactor opened %.1f ms after the EV's stop request) with %.1f A flowing", DT_MS(pl.contactor_open_us, t0), pl.load_at_contactor_open);
+}
+
+/* 9.8.2: the user ends the session while the supply is on. The EV is told on its console with the code the layer has for it (an unlock request); 9.8.2.1 has it command the
+   interruption as in 9.7.4 (load to 1 A, EvStatusOp = Deny_V, S2 open), the SE opens the contactor within TSEopen (9.7.4.2), and then the connector comes out: nothing may
+   be supplied afterwards. The bench has no inlet lock (9.8.1.1's unlock is not exercised) and no immobiliser (9.8.1.2). */
+/* REQ: J3068 9.8.2.1, J3068 9.7.4.2 */
+static void sc_session_end_by_user(void) {
+    unsigned long t0, t_deny, t_s2, t_k, t_out, t_see, t_k_after;
+    bench_start(200);
+    charge_with_load(30.0, 20.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(4000);
+    t0 = t_us;
+    console_send(EV_N, ">EU:85:S#");    /* the user asks to end the session (the layer's "unlock request" reason) */
+    run_ms(5000);
+    t_deny = wire_signal_time("EvStatusOp", 0, t0);
+    t_s2 = pl.s2_open_us >= t0 ? pl.s2_open_us : 0;
+    t_k = pl.contactor_open_us >= t0 ? pl.contactor_open_us : 0;
+    INFO("session end requested at the EV: EvStatusOp = Deny_V on the wire after %.1f ms, S2 open after %.1f ms (%.1f A flowing, the layer's limit %d A), contactor open after %.1f ms",
+         DT_MS(t_deny, t0), DT_MS(t_s2, t0), pl.load_at_s2_open, pl.ev_limit_at_s2_open, DT_MS(t_k, t0));
+    CHECK(t_deny != 0, "9.8.2.1 (9.7.4): the EV ended the session without writing EvStatusOp = Deny_V");
+    CHECK(t_s2 != 0, "9.8.2.1 (9.7.4): the EV never opened S2");
+    t_see = t_deny && (!t_s2 || t_deny < t_s2) ? t_deny : t_s2;
+    CHECK(t_k != 0 && t_see && t_k <= t_see + MS(3000), "9.7.4.2: the contactor did not open within TSEopen (3 s) of the EV's Deny_V or S2 opening");
+    /* the connector comes out */
+    t_out = t_us;
+    pl.cp_open = 1;
+    run_ms(8000);
+    t_k_after = when('K', 1, t_out);
+    CHECK(t_k_after == 0, "the contactor closed again %.1f ms after the connector came out", DT_MS(t_k_after, t_out));
+    CHECK(load_max() == 0.0, "current flows after the session ended (%.1f A)", load_max());
+}
+
+/* ---- 10.6: a watchdog reset of one node while the other runs. Only in the --ram-sections build: the node's RAM is cleared (its start-up clears RAM and copies nothing down),
+   its outputs go to their reset levels (hal_host_reset), and its reset entry runs again (lincp_init); the bus model's driver for its interface is set up again by that init. */
+static unsigned long watchdog_reset(unsigned n) {
+    unsigned long cleared = nodes[n]->ram_clear();
+    nodes[n]->reset();
+    nodes[n]->hal->prox_sample[0] = n == SE_N ? 0xF0 : 0x66;
+    nodes[n]->hal->pilot_sample[0] = adc_code(12.0);
+    nodes[n]->init();
+    nodes[n]->reset_cause(LINCP_RESET_SYSTEM);   /* what the port reads from the part: not a power-on reset */
+    return cleared;
+}
+/* the first time at or after `after_us` (and before `before_us`, 0: no limit) that an SeInfoList response carries `code` in one of its entries; 0 if none */
+static unsigned long se_info_code_time(unsigned code, unsigned long after_us, unsigned long before_us) {
+    unsigned long n = vb_frame_count(0), i;
+    unsigned k;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id != 11 || !f->nbytes || frame_start_us(f) < after_us || (before_us && frame_start_us(f) >= before_us)) continue;
+        for (k = 1; k <= 6; k++) { char name[24]; snprintf(name, sizeof name, "SeInfoEntry%u", k); if (sig(f, name) == code) return frame_start_us(f); }
+    }
+    return 0;
+}
+/* the first response of `frame` that starts at or after `after_us` */
+static const vb_frame_t *first_response_after(unsigned frame, unsigned long after_us) {
+    unsigned long n = vb_frame_count(0), i;
+    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f->id == frame && f->nbytes && frame_start_us(f) >= after_us) return f; }
+    return NULL;
+}
+
+/* REQ: J3068 10.6.1.1, J3068 10.6.1.2, J3068 11.1 */
+static void sc_watchdog_reset_se(void) {
+    unsigned long t0, cleared, t_hdr = 0, t_back, n, i;
+    const vb_frame_t *f0, *f1;
+    bench_start(200);
+    charge_with_load(30.0, 20.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(3000);
+    t0 = t_us;
+    cleared = watchdog_reset(SE_N);
+    CHECK(cleared > 0, "this build cannot clear a node's RAM (build it with tools/build_pair.py --ram-sections)");
+    if (!cleared) return;
+    run_ms(15000);
+    n = vb_frame_count(0);
+    for (i = 0; i < n && !t_hdr; i++) { const vb_frame_t *f = vb_frame(0, i); if (f->id == 0 && frame_start_us(f) >= t0) t_hdr = frame_start_us(f); }
+    f0 = first_response_after(0, t0);     /* SeVersionList: the SE's own signals after its restart */
+    t_back = when('K', 1, t0);
+    INFO("SE watchdog reset (%lu bytes of RAM cleared): contactor open at the reset, schedule Ver (SeVersionList header) %.1f ms after it, charging again after %.1f ms", cleared, DT_MS(t_hdr, t0), DT_MS(t_back, t0));
+    CHECK(t_hdr != 0 && t_hdr <= t0 + MS(500), "10.6.1.1 (9.4.1.2): the SE did not begin schedule Ver within TSEstart (0.5 s) of its reset");
+    if (f0) CHECK(sig(f0, "SeStatusVer") == 0 && sig(f0, "SeStatusInit") == 0 && sig(f0, "SeStatusOp") == 0 && sig(f0, "SeSelectedVersion") == 0xFF,
+                  "10.6.1.1 (9.4.1.2): the SE's first SeVersionList after its reset does not carry the start values (SeStatusVer/Init/Op %u/%u/%u, SeSelectedVersion %02X)",
+                  sig(f0, "SeStatusVer"), sig(f0, "SeStatusInit"), sig(f0, "SeStatusOp"), sig(f0, "SeSelectedVersion"));
+    /* the new selection, as this project reads 9.5.2.1/9.5.2.3 (2026-11-25): the SE may accept EvStatusVer = Complete with a valid EvSelectedVersion; it need not first read
+       EvStatusVer = Incomplete (an EV following 9.5.3.2 may never show it; the literal wait is an erratum). What is judged: the SE writes SeStatusVer = Complete only after an
+       EvVersionList of the new selection that carries either the EV's start values or its choice with Complete. Whether the EV's Init/Op statuses of the old session matter is
+       not judged: an SE restart during Ver looks to the EV like a plug-in (only an info code tells them apart). */
+    f1 = NULL;
+    {
+        unsigned long t_ev_ready = 0, t_se_complete = 0;
+        for (i = 0; i < n && t_hdr; i++) {
+            const vb_frame_t *f = vb_frame(0, i);
+            if (!f->nbytes || frame_start_us(f) < t_hdr) continue;
+            if (f->id == 1 && !f1) f1 = f;
+            if (f->id == 1 && !t_ev_ready && (sig(f, "EvStatusVer") == 0 || (sig(f, "EvStatusVer") == 1 && sig(f, "EvSelectedVersion") != 0xFFU))) t_ev_ready = frame_start_us(f);
+            if (f->id == 0 && !t_se_complete && sig(f, "SeStatusVer") == 1) t_se_complete = frame_start_us(f);
+        }
+        INFO("after the SE's restart: the EV's first EvVersionList of the new selection after %.1f ms (statuses %u/%u/%u), SeStatusVer = Complete after %.1f ms", DT_MS(t_ev_ready, t0),
+             f1 ? sig(f1, "EvStatusVer") : 9U, f1 ? sig(f1, "EvStatusInit") : 9U, f1 ? sig(f1, "EvStatusOp") : 9U, DT_MS(t_se_complete, t0));
+        CHECK(!t_se_complete || (t_ev_ready && t_ev_ready < t_se_complete), "9.5.2.3 (10.6.1.2): the SE wrote SeStatusVer = Complete before it read the EV's choice in the new selection");
+    }
+    CHECK(f0 && f1, "no SeVersionList/EvVersionList response after the reset");
+    CHECK(t_back != 0, "the session did not establish again within 15 s of the SE's reset");
+    {   /* the reset is reported to the EV in the restarted sequence (Table 16, 0x15; 11.1: values with an asterisk may be sent during schedule Ver after they occurred
+           within the connection session). The layer clears its restart codes when Init begins, but only after one SeInfoList has carried them (a quick restart can end
+           schedule Ver before a list slot): so the code appears in Ver or just after it, and then stops */
+        unsigned long t_init = when('P', 5, t0), t_code = se_info_code_time(ORACLE_SE_INFO_MCU_RESET_RESTART, t0, 0), t_before = se_info_code_time(ORACLE_SE_INFO_MCU_RESET_RESTART, 0, t0);
+        unsigned long t_last = 0, i2, n2 = vb_frame_count(0);
+        unsigned k2;
+        for (i2 = 0; i2 < n2; i2++) {
+            const vb_frame_t *f = vb_frame(0, i2);
+            if (f->id != 11 || !f->nbytes || frame_start_us(f) < t0) continue;
+            for (k2 = 1; k2 <= 6; k2++) { char name[24]; snprintf(name, sizeof name, "SeInfoEntry%u", k2); if (sig(f, name) == ORACLE_SE_INFO_MCU_RESET_RESTART) t_last = frame_start_us(f); }
+        }
+        INFO("SeInfoEntry 0x15 (MCU reset restart) in SeInfoList from %.1f ms to %.1f ms after the reset; Init began at %.1f ms", DT_MS(t_code, t0), DT_MS(t_last, t0), DT_MS(t_init, t0));
+        CHECK(t_code != 0, "the SE did not report its MCU reset (SeInfoEntry 0x15) after the restart");
+        CHECK(!t_code || !t_init || t_code <= t_init + MS(1000), "the SE reported its MCU reset only %.1f ms after Init began", DT_MS(t_code, t_init));
+        CHECK(!t_last || !t_init || t_last <= (t_init > t_code ? t_init : t_code) + MS(1000), "the SE still reported its MCU reset %.1f ms after the restarted sequence reached Init", DT_MS(t_last, t_init));
+        CHECK(t_before == 0, "SeInfoEntry 0x15 was on the wire before the SE was reset");
+    }
+}
+
+/* REQ: J3068 11.1 */
+static void sc_watchdog_reset_se_nothing_connected(void) {
+    /* the SE is reset while nothing is connected (CP level 12): the next EV's session is a new connection session, so the reset is not reported to it */
+    unsigned long t0, t_plug, cleared, t_back;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(2000);
+    pl.cp_open = 1;            /* the connector comes out */
+    run_ms(3000);
+    t0 = t_us;
+    cleared = watchdog_reset(SE_N);
+    CHECK(cleared > 0, "this build cannot clear a node's RAM (build it with tools/build_pair.py --ram-sections)");
+    if (!cleared) return;
+    run_ms(3000);              /* the SE measures CP level 12 */
+    t_plug = t_us;
+    pl.cp_open = 0;            /* a connector goes in */
+    run_ms(15000);
+    t_back = when('K', 1, t_plug);
+    INFO("SE reset with nothing connected; after the next plug-in, charging after %.1f ms; SeInfoEntry 0x15 in SeInfoList after %.1f ms", DT_MS(t_back, t_plug),
+         DT_MS(se_info_code_time(ORACLE_SE_INFO_MCU_RESET_RESTART, t0, 0), t0));
+    CHECK(t_back != 0, "no charging within 15 s of the plug-in after the SE's reset");
+    CHECK(se_info_code_time(ORACLE_SE_INFO_MCU_RESET_RESTART, t0, 0) == 0, "the SE reported its MCU reset (SeInfoEntry 0x15) to a connection session that began after it");
+}
+
+/* REQ: J3068 10.6.2.1, J3068 10.6.2.2 */
+static void sc_watchdog_reset_ev(void) {
+    unsigned long t0, cleared, t_k, t_back;
+    const vb_frame_t *f1;
+    bench_start(200);
+    charge_with_load(30.0, 20.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(3000);
+    t0 = t_us;
+    cleared = watchdog_reset(EV_N);
+    CHECK(cleared > 0, "this build cannot clear a node's RAM (build it with tools/build_pair.py --ram-sections)");
+    if (!cleared) return;
+    run_ms(15000);
+    t_k = when('K', 0, t0);
+    t_back = when('K', 1, t0);
+    f1 = first_response_after(1, t0);    /* the EV's first EvVersionList after its restart */
+    INFO("EV watchdog reset (%lu bytes of RAM cleared): its outputs at reset levels (S2 open), the contactor open after %.1f ms, charging again after %.1f ms", cleared, DT_MS(t_k, t0), DT_MS(t_back, t0));
+    CHECK(t_k != 0 && t_k <= t0 + MS(3000), "the SE did not open the contactor within TSEopen (3 s) of the EV's reset (its S2 opened)");
+    if (f1) CHECK(sig(f1, "EvStatusVer") == 0 && sig(f1, "EvStatusInit") == 0 && sig(f1, "EvStatusOp") == 0 && sig(f1, "EvSelectedVersion") == 0xFF,
+                  "10.6.2.1 (9.4.1.3): the EV's first EvVersionList after its reset does not carry the start values (EvStatusVer/Init/Op %u/%u/%u, EvSelectedVersion %02X)",
+                  sig(f1, "EvStatusVer"), sig(f1, "EvStatusInit"), sig(f1, "EvStatusOp"), sig(f1, "EvSelectedVersion"));
+    CHECK(f1 != NULL, "the EV never answered EvVersionList after its reset");
+    CHECK(t_back != 0, "10.6.2.2: the session did not establish again within 15 s of the EV's reset");
+}
+
+/* REQ: J3068 9.7.5 */
+static void sc_se_stops(void) {
+    unsigned long t0, t_zero, t_deny, t_s2_open, t_k_open;
+    const vb_frame_t *f;
+    unsigned long n, i;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    console_send(SE_N, ">EU:82:S#");   /* the SE stops wanting to supply */
+    run_ms(14000);
+    t_zero = 0;
+    n = vb_frame_count(0);
+    for (i = 0; i < n && !t_zero; i++) {
+        f = vb_frame(0, i);
+        if (f->id == 2 && f->nbytes && frame_start_us(f) > t0 && f->bytes[2] == 0 && f->bytes[3] == 0 && f->bytes[4] == 0 && f->bytes[5] == 0) t_zero = frame_start_us(f);
+    }
+    t_deny = wire_signal_time("SeStatusOp", 0, t0);
+    t_s2_open = when('S', 'B', t0);
+    t_k_open = when('K', 0, t0);
+    INFO("after the SE stopped: all SeAvailableCurrentX = 0 on the wire %.1f ms, SeStatusOp Deny_V %.1f ms, S2 open %.1f ms, contactor open %.1f ms",
+         DT_MS(t_zero, t0), DT_MS(t_deny, t0), DT_MS(t_s2_open, t0), DT_MS(t_k_open, t0));
+    CHECK(t_k_open != 0, "the SE never opened the contactor");
+    CHECK(t_deny != 0, "the SE interrupted the supply without writing SeStatusOp = Deny_V (9.7.5)");
+}
+
+/* REQ: J3068 9.7.5.2, J3068 9.7.5.3 */
+static void sc_ev_follows_deny_v(void) {
+    /* built with a layer whose SE writes SeStatusOp = Deny_V three seconds after it starts (tests/test_pair_bench.py, the variant "se_signals_deny_v"): the standard's
+       rule for the EV that reads it, and for the SE that sees S2 open */
+    unsigned long t_deny, t_s2_open, t_k_open;
+    bench_start(200);
+    run_ms(12000);
+    t_deny = wire_signal_time("SeStatusOp", 0, 4000000UL);
+    t_s2_open = when('S', 'B', 4000000UL);
+    t_k_open = when('K', 0, 4000000UL);
+    INFO("SeStatusOp Deny_V on the wire %.3f s, S2 open %.3f s, contactor open %.3f s", t_deny / 1e6, t_s2_open / 1e6, t_k_open / 1e6);
+    CHECK(t_deny != 0, "the SE did not write SeStatusOp = Deny_V (the variant is not what it should be)");
+    CHECK(t_s2_open != 0, "the EV did not open S2 after reading SeStatusOp = Deny_V");
+    CHECK(t_k_open != 0, "the contactor did not open");
+    if (t_deny && t_s2_open) CHECK(t_s2_open <= t_deny + 3000000UL, "S2 opened %.3f s after SeStatusOp = Deny_V was on the wire, TEVopen is 3 s", (long)(t_s2_open - t_deny) / 1e6);
+    if (t_s2_open && t_k_open) CHECK(t_k_open <= t_s2_open + 3000000UL, "the contactor opened %.3f s after S2, TSEopen is 3 s", (long)(t_k_open - t_s2_open) / 1e6);
+}
+
+/* REQ: J3068 9.7.2.6 */
+static void sc_cp_glitch_is_ignored(void) {
+    unsigned long t0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    pl.force_on = 1; pl.force_volts = 9.0;       /* the pilot reads CP level 9 for 0.8 s although S2 is closed */
+    run_ms(800);
+    pl.force_on = 0;
+    run_ms(3000);
+    CHECK(when('K', 0, t0) == 0, "the SE opened the contactor %.1f ms after a CP level 9 glitch of 0.8 s (Tglitch is up to 1 s)", (when('K', 0, t0) - t0) / 1e3);
+}
+
+/* REQ: J3068 9.7.4.2 */
+static void sc_cp_level_9_stays(void) {
+    unsigned long t0, t_open;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    pl.force_on = 1; pl.force_volts = 9.0;       /* CP level 9 and it stays */
+    run_ms(8000);
+    t_open = when('K', 0, t0);
+    CHECK(t_open != 0, "the SE did not open the contactor with CP level 9 for 8 s");
+    if (t_open) {
+        INFO("contactor opened %.1f ms after CP level 9 appeared", (t_open - t0) / 1e3);
+        CHECK(t_open - t0 <= 4000000UL, "contactor opened %.3f s after CP level 9 appeared: Tglitch (1 s) and TSEopen (3 s) allow 4 s", (t_open - t0) / 1e6);
+    }
+}
+
+/* the period after which a run of frame identifiers repeats, in us (0 if it does not repeat within `max_k` frames): the smallest k with seq[i] == seq[i+k] over frames
+   [first, last), and the time from frame `first` to frame `first + k` */
+static unsigned long wire_period_us(unsigned long first, unsigned long last, unsigned *frames_in_cycle) {
+    unsigned long k, i;
+    for (k = 1; k <= 64 && first + 2 * k <= last; k++) {
+        int same = 1;
+        for (i = first; i + k < last && same; i++) if (vb_frame(0, i)->id != vb_frame(0, i + k)->id) same = 0;
+        if (same) { *frames_in_cycle = (unsigned)k; return frame_start_us(vb_frame(0, first + k)) - frame_start_us(vb_frame(0, first)); }
+    }
+    return 0;
+}
+
+/* the fewest frames of one id in any window of one second that starts at one of its frames and lies inside [from, to) */
+static unsigned fewest_per_second(unsigned id, unsigned long from_us, unsigned long to_us) {
+    unsigned long n = vb_frame_count(0), i, j;
+    unsigned fewest = 0xFFFFU;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned count = 0;
+        if (f->id != id || frame_start_us(f) < from_us || frame_start_us(f) + 1000000UL > to_us) continue;
+        for (j = i; j < n; j++) { const vb_frame_t *g = vb_frame(0, j); if (frame_start_us(g) >= frame_start_us(f) + 1000000UL) break; if (g->id == id) count++; }
+        if (count < fewest) fewest = count;
+    }
+    return fewest;
+}
+
+static unsigned long longest_gap_us(unsigned id, unsigned long from_us, unsigned long to_us) {
+    unsigned long n = vb_frame_count(0), i, prev = 0, best = 0;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id != id || frame_start_us(f) < from_us || frame_start_us(f) >= to_us) continue;
+        if (prev && frame_start_us(f) - prev > best) best = frame_start_us(f) - prev;
+        prev = frame_start_us(f);
+    }
+    return best;
+}
+
+/* is `period_us` a whole number of periods of the mains (50 Hz: 20 ms; 60 Hz: 16.667 ms)? within 0.3 ms: the bus's time base is 1 ms */
+static int mains_multiple(unsigned long period_us) {
+    double p = period_us / 1e3, m50 = p / 20.0, m60 = p / (100.0 / 6.0);
+    double d50 = (m50 - (long)(m50 + 0.5)) * 20.0, d60 = (m60 - (long)(m60 + 0.5)) * (100.0 / 6.0);
+    return (d50 > -0.3 && d50 < 0.3) || (d60 > -0.3 && d60 < 0.3);
+}
+
+/* REQ: J3068 8.5.1.2, J3068 8.5.1.3, J3068/2 6.3.1.1 */
+static void sc_schedule_repetition(void) {
+    unsigned long t_op, end, n, first_op, p_op, p_ver;
+    unsigned cyc_op = 0, cyc_ver = 0;
+    bench_start(200);
+    /* the EV stays silent for its first 500 ms, so that the SE's Ver schedule runs several cycles whatever the EV's speed (an EV that writes its choice and Complete
+       at once lets the selection end within one cycle, which leaves no repetition to measure) */
+    vb_set_mute(1, 1);
+    run_ms(700);
+    vb_set_mute(1, 0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    {   /* J3068 9.5.2.3 with 10.2.1.2: a start delayed this way is no reason for a restart. The EV may first read the SE's selection in SeStatus (no
+           SeVersionList carried it): the version it chose itself, not a change of version */
+        unsigned long t_charge = t_us, t_rv = when('P', 3, 0), t_rs = t_rv ? when('P', 2, t_rv + 1) : 0;
+        CHECK(t_rs == 0 || t_rs > t_charge, "the control sequence restarted %.1f ms after it began, in a start delayed by a silent EV", (t_rs - t_rv) / 1e3);
+    }
+    run_ms(12000);
+    end = t_us;
+    t_op = when('P', 7, 0) + 6000000UL;   /* well into Op, after the identification pages have been going for a while */
+    n = vb_frame_count(0);
+    /* Op: the cycle of the steady state */
+    for (first_op = 0; first_op < n && frame_start_us(vb_frame(0, first_op)) < t_op; first_op++) { }
+    p_op = wire_period_us(first_op, n - 1, &cyc_op);   /* not the last frame: the run may end in the middle of it */
+    INFO("Op schedule repeats every %.1f ms (%u frames)", p_op / 1e3, cyc_op);
+    CHECK(p_op != 0, "the Op schedule's frame sequence does not repeat");
+    if (p_op) CHECK(!mains_multiple(p_op), "the Op schedule's period %.1f ms is a whole number of mains periods (8.5.1.2)", p_op / 1e3);
+    /* Ver: the cycle at the start */
+    p_ver = wire_period_us(0, 8, &cyc_ver);
+    INFO("Ver schedule repeats every %.1f ms (%u frames)", p_ver / 1e3, cyc_ver);
+    CHECK(p_ver != 0, "the Ver schedule's frame sequence does not repeat");
+    if (p_ver) CHECK(!mains_multiple(p_ver), "the Ver schedule's period %.1f ms is a whole number of mains periods (8.5.1.2)", p_ver / 1e3);
+    {
+        unsigned s2 = fewest_per_second(2, t_op, end), s3 = fewest_per_second(3, t_op, end);
+        unsigned s21 = fewest_per_second(21, t_op, end), s22 = fewest_per_second(22, t_op, end), s25 = fewest_per_second(25, t_op, end);
+        INFO("fewest frames in any second: SeStatus %u, EvStatus %u, EvModeCtrl %u, SeModeCtrl %u, SeTargets1 %u; longest gaps (ms): %.0f %.0f %.0f %.0f %.0f", s2, s3, s21, s22, s25,
+             longest_gap_us(2, t_op, end) / 1e3, longest_gap_us(3, t_op, end) / 1e3, longest_gap_us(21, t_op, end) / 1e3, longest_gap_us(22, t_op, end) / 1e3, longest_gap_us(25, t_op, end) / 1e3);
+        CHECK(s2 >= 9U, "SeStatus came %u times in a second, at least nine are required (8.5.1.3)", s2);
+        CHECK(s3 >= 9U, "EvStatus came %u times in a second, at least nine are required (8.5.1.3)", s3);
+        CHECK(s21 >= 4U, "EvModeCtrl came %u times in a second, at least four are required (J3068/2 6.3.1.1)", s21);
+        CHECK(s22 >= 4U, "SeModeCtrl came %u times in a second, at least four are required (J3068/2 6.3.1.1)", s22);
+        CHECK(s25 >= 4U, "SeTargets1 came %u times in a second, at least four are required (J3068/2 6.3.1.1)", s25);
+    }
+}
+
+/* ---- the paged identification frames (J3068/1 clause 7): EvID (15) and SeID (16) ---------------------------------------------------------- */
+
+/* CRC-32/ISO-HDLC (reflected, polynomial 0xEDB88320, initial value and final xor 0xFFFFFFFF), the one the standard names for EvCrc32 and SeCrc32 (J3068/1 6.1.9) */
+static uint32_t crc32_hdlc(const uint8_t *p, unsigned n) {
+    uint32_t crc = 0xFFFFFFFFUL;
+    unsigned i, b;
+    for (i = 0; i < n; i++) {
+        crc ^= p[i];
+        for (b = 0; b < 8; b++) crc = (crc & 1UL) ? (crc >> 1) ^ 0xEDB88320UL : (crc >> 1);
+    }
+    return crc ^ 0xFFFFFFFFUL;
+}
+
+typedef struct {
+    unsigned cycles, id_cycles, control_pages;
+    unsigned bad_order, bad_page_number, bad_first, bad_last, bad_count_pages, bad_count_with_control, bad_status_order, skipped_complete, bad_change, bad_persist, bad_crc_absent;
+    unsigned bad_data_before_peer_complete;
+    int final_status;
+    unsigned long data_from_us;
+} id_audit_t;
+
+/* walk the frames of one id and judge them against 7.2.2.x, 7.2.3.x and 7.2.4.2; `peer_status_at` gives the peer's status at a time (for 7.2.3.2) */
+static void audit_id_stream(unsigned frame_id, unsigned last_id_page, unsigned data_lo, unsigned data_hi, id_audit_t *a, int (*peer_status_at)(unsigned long t_us)) {
+    unsigned long n = vb_frame_count(0), i;
+    int status = -1, last_page = -1, in_cycle = 0, prev_status = -1;
+    unsigned cycle_pages[256], ncycle = 0, first = 0, last = 0, num = 0, crc_status = 0;
+    unsigned seen_data_pages[256];
+    uint8_t id_content[256][8];
+    unsigned id_have[256];
+    memset(a, 0, sizeof *a);
+    memset(seen_data_pages, 0, sizeof seen_data_pages);
+    memset(id_have, 0, sizeof id_have);
+    a->final_status = -1;
+    for (i = 0; i <= n; i++) {
+        const vb_frame_t *f = i < n ? vb_frame(0, i) : NULL;
+        int is_control, end_of_cycle;
+        if (f && (f->id != frame_id || !f->nbytes)) continue;
+        if (!f) break;                          /* the last cycle of the log may be cut short by the end of the run: it is not judged */
+        is_control = f->bytes[0] == 0;
+        end_of_cycle = is_control;
+        /* a complete cycle (closed by the next control page) is judged against its control page, unless the next control page changes the stage: 7.2.3.2 lets a device
+           start the data stage with its control page at once, which cuts the cycle in progress short */
+        if (end_of_cycle && in_cycle && ncycle > 0) {
+            unsigned k, count = 0, lastp = 0;
+            int data_stage = (status == 3);
+            for (k = 0; k < ncycle; k++) if (cycle_pages[k] != 251U) { count++; lastp = cycle_pages[k]; }
+            if (f->bytes[1] != (unsigned)status && lastp != last) goto next_cycle;   /* cut short by the start of the next stage */
+            a->cycles++;
+            if (!data_stage) a->id_cycles++;
+            if (!data_stage) {
+                if (cycle_pages[0] != first) a->bad_first++;
+                if (lastp != last) a->bad_last++;
+                if (count != num) a->bad_count_pages++;
+                if (count + 1U != num) a->bad_count_with_control++;
+            }
+            for (k = 0; k < ncycle; k++) {
+                unsigned pg = cycle_pages[k];
+                int ok = data_stage ? ((pg >= data_lo && pg <= data_hi) || pg == 251U) : ((pg >= 1U && pg <= last_id_page) || pg == 251U);
+                if (!ok) a->bad_page_number++;
+                if (pg == 251U && ((crc_status >> 4) & 1U) == 0U) a->bad_crc_absent++;
+            }
+            if (data_stage) {   /* 7.2.4.2: a page once sent in the data stage is sent in every later cycle */
+                unsigned seen_now[256];
+                memset(seen_now, 0, sizeof seen_now);
+                for (k = 0; k < ncycle; k++) seen_now[cycle_pages[k]] = 1;
+                for (k = data_lo; k <= data_hi; k++) if (seen_data_pages[k] && !seen_now[k]) a->bad_persist++;
+                for (k = 0; k < ncycle; k++) seen_data_pages[cycle_pages[k]] = 1;
+            }
+        }
+    next_cycle:
+        if (is_control) {
+            status = f->bytes[1]; num = f->bytes[2]; first = f->bytes[3]; last = f->bytes[4]; crc_status = f->bytes[5];
+            a->control_pages++;
+            if (prev_status >= 0 && status < prev_status) a->bad_status_order++;
+            if (status == 3 && prev_status != 2 && prev_status != 3) a->skipped_complete++;
+            if (status == 3 && prev_status != 3) {
+                a->data_from_us = frame_start_us(f);
+                if (peer_status_at && peer_status_at(frame_start_us(f)) < 2) a->bad_data_before_peer_complete++;
+            }
+            prev_status = status; a->final_status = status;
+            in_cycle = 1; ncycle = 0; last_page = 0;
+            continue;
+        }
+        if (!in_cycle) continue;
+        if ((int)f->bytes[0] <= last_page) a->bad_order++;
+        last_page = f->bytes[0];
+        if (ncycle < 256) cycle_pages[ncycle++] = f->bytes[0];
+        if (status != 3 && f->bytes[0] >= 1U && f->bytes[0] <= 250U) {   /* 7.2.2.5: ID page data does not change once ID_INCOMPLETE */
+            unsigned pg = f->bytes[0];
+            if (id_have[pg] && memcmp(id_content[pg], f->bytes + 1, 7) != 0 && status >= 1) a->bad_change++;
+            memcpy(id_content[pg], f->bytes + 1, 7); id_have[pg] = 1;
+        }
+    }
+}
+
+static unsigned long g_ev_status_t[512], g_se_status_t[512];
+static int g_ev_status_v[512], g_se_status_v[512];
+static unsigned g_ev_status_n, g_se_status_n;
+static int status_at(const unsigned long *t, const int *v, unsigned n, unsigned long when_us) {
+    unsigned i; int s = -1;
+    for (i = 0; i < n && t[i] <= when_us; i++) s = v[i];
+    return s;
+}
+static int ev_status_at(unsigned long t) { return status_at(g_ev_status_t, g_ev_status_v, g_ev_status_n, t); }
+static int se_status_at(unsigned long t) { return status_at(g_se_status_t, g_se_status_v, g_se_status_n, t); }
+static void collect_statuses(unsigned frame_id, unsigned long *t, int *v, unsigned *n) {
+    unsigned long cnt = vb_frame_count(0), i;
+    *n = 0;
+    for (i = 0; i < cnt && *n < 512; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id == frame_id && f->nbytes && f->bytes[0] == 0) { t[*n] = frame_start_us(f); v[*n] = f->bytes[1]; (*n)++; }
+    }
+}
+
+/* REQ: J3068/1 7.2.2.4, J3068/1 7.2.2.5, J3068/1 7.2.2.6, J3068/1 7.2.3.1, J3068/1 7.2.3.2, J3068/1 7.2.4.2, J3068/1 7.3.1.2, J3068/1 7.4.1.2 */
+static void sc_id_protocol(void) {
+    static const uint8_t example[16] = { 0x68, 0x58, 0x1B, 0xD0, 0x84, 0xFA, 0xAF, 0xFF, 0x69, 0x48, 0x71, 0x12, 0x7A, 0xAF, 0xFF, 0xFF };
+    id_audit_t ev, se;
+    CHECK(crc32_hdlc(example, 16) == 0x74BC80FDUL, "the CRC-32/ISO-HDLC routine of this bench gives %08lX on the standard's example, the standard says 74BC80FD", (unsigned long)crc32_hdlc(example, 16));
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(14000);
+    collect_statuses(15, g_ev_status_t, g_ev_status_v, &g_ev_status_n);
+    collect_statuses(16, g_se_status_t, g_se_status_v, &g_se_status_n);
+    audit_id_stream(15, 38, 97, 110, &ev, se_status_at);
+    audit_id_stream(16, 47, 97, 110, &se, ev_status_at);
+    INFO("EvID: %u cycles, final status %d, data stage from %.3f s; SeID: %u cycles, final status %d, data stage from %.3f s", ev.cycles, ev.final_status, ev.data_from_us / 1e6,
+         se.cycles, se.final_status, se.data_from_us / 1e6);
+    CHECK(ev.cycles > 3 && se.cycles > 3, "too few complete cycles (EV %u, SE %u)", ev.cycles, se.cycles);
+    CHECK(ev.final_status == 3 && se.final_status == 3, "the exchange did not reach the data stage (EV %d, SE %d)", ev.final_status, se.final_status);
+    CHECK(ev.bad_order + se.bad_order == 0, "pages out of order within a cycle (EV %u, SE %u)", ev.bad_order, se.bad_order);
+    CHECK(ev.bad_page_number + se.bad_page_number == 0, "pages outside the stage's range (EV %u, SE %u)", ev.bad_page_number, se.bad_page_number);
+    CHECK(ev.bad_first + se.bad_first == 0, "FirstIDPage is not the first page sent (EV %u, SE %u cycles)", ev.bad_first, se.bad_first);
+    CHECK(ev.bad_last + se.bad_last == 0, "LastIDPage is not the last page sent (EV %u, SE %u cycles)", ev.bad_last, se.bad_last);
+    INFO("of the complete ID cycles (EV %u, SE %u) NumIDPages equals the pages after the control page in %u and %u, and that number plus one in %u and %u", ev.id_cycles, se.id_cycles,
+         ev.id_cycles - ev.bad_count_pages, se.id_cycles - se.bad_count_pages, ev.id_cycles - ev.bad_count_with_control, se.id_cycles - se.bad_count_with_control);
+    CHECK(ev.bad_count_pages + se.bad_count_pages == 0, "NumIDPages is not the number of ID pages that follow the control page (EV %u, SE %u cycles)", ev.bad_count_pages, se.bad_count_pages);
+    CHECK(ev.bad_status_order + se.bad_status_order == 0, "the status went back (EV %u, SE %u)", ev.bad_status_order, se.bad_status_order);
+    CHECK(ev.bad_change + se.bad_change == 0, "ID page data changed after ID_INCOMPLETE (EV %u, SE %u)", ev.bad_change, se.bad_change);
+    CHECK(ev.bad_persist + se.bad_persist == 0, "a data page stopped being sent (EV %u, SE %u)", ev.bad_persist, se.bad_persist);
+    CHECK(ev.bad_crc_absent + se.bad_crc_absent == 0, "a CRC page was sent although the control page says no CRC is transmitted (EV %u, SE %u)", ev.bad_crc_absent, se.bad_crc_absent);
+    /* 7.2.3.2 (project decision, 2026-12-02): a device may go on to DATA in the pass in which it sets ID_COMPLETE when the other already shows ID_COMPLETE or DATA,
+       so ID_COMPLETE need not be on the wire; reported, not judged. What is judged is the next check: nobody moves on before the other shows ID_COMPLETE or DATA. */
+    INFO("ID_COMPLETE on the wire before DATA: EV %s, SE %s (both allowed)", ev.skipped_complete ? "skipped" : "sent", se.skipped_complete ? "skipped" : "sent");
+    CHECK(ev.bad_data_before_peer_complete + se.bad_data_before_peer_complete == 0, "a device signalled DATA while the other had not yet signalled ID_COMPLETE (EV %u, SE %u)", ev.bad_data_before_peer_complete, se.bad_data_before_peer_complete);
+}
+
+/* where each identification string lies in the pages (J3068/1 Table 4 for the EV, Table 7 for the SE) and how wide the field is */
+typedef struct { hal_identity_t id; unsigned frame, first_page, last_page, width; const char *what; const char *text; } id_field_t;
+static const id_field_t ID_FIELDS[] = {
+    { HAL_ID_EV_VIN, 15, 1, 3, 17, "EvVIN", "1EVVIN0123456789X" },
+    { HAL_ID_EV_SERIAL, 15, 17, 22, 42, "EvSerialNum", "EV-SERIAL-FORTY-TWO-CHARACTERS-LONG-0123456789-AND-MORE" },
+    { HAL_ID_EV_VEHICLE_NAME, 15, 26, 28, 21, "EvVehicleName", "EV-NAME" },
+    { HAL_ID_EV_FIRMWARE, 15, 29, 32, 28, "EvFirmwareRevision", "EV-FW-9.8.7" },
+    { HAL_ID_EV_MANUFACTURER, 15, 33, 38, 42, "EvManufacturer", "EV-MAKER" },
+    { HAL_ID_SE_EVSE_ID, 16, 1, 6, 39, "SeEVSEID", "SE-EVSEID-0001" },
+    { HAL_ID_SE_SECC_ID, 16, 7, 16, 70, "SeSECCID", "SE-SECCID-WITH-A-LONG-NAME-OF-SIXTY-NINE-CHARACTERS-0123456789-0123456789" },
+    { HAL_ID_SE_SERIAL, 16, 17, 22, 42, "SeSerialNum", "SE-SERIAL-0001" },
+    { HAL_ID_SE_FIRMWARE, 16, 23, 26, 28, "SeFirmwareRevision", "SE-FW-1.2.3" },
+    { HAL_ID_SE_MANUFACTURER, 16, 27, 32, 42, "SeManufacturer", "SE-MAKER" },
+    { HAL_ID_SE_PUBLIC_NAME, 16, 33, 38, 42, "SePublicName", "SE-PUBLIC-NAME" },
+};
+
+static void set_all_identity(void) {
+    unsigned i;
+    for (i = 0; i < sizeof ID_FIELDS / sizeof ID_FIELDS[0]; i++) {
+        hal_host_t *h = ID_FIELDS[i].frame == 15 ? nodes[EV_N]->hal : nodes[SE_N]->hal;
+        h->identity[ID_FIELDS[i].id] = ID_FIELDS[i].text;
+    }
+}
+
+/* REQ: J3068/1 6.2.2, J3068/1 6.2.5 */
+static void sc_id_content(void) {
+    unsigned i, k, p;
+    uint8_t page[2][256][7];
+    unsigned have[2][256];
+    unsigned long n, j;
+    memset(page, 0, sizeof page); memset(have, 0, sizeof have);
+    bench_start_with(200, set_all_identity);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(10000);
+    n = vb_frame_count(0);
+    for (j = 0; j < n; j++) {   /* the data the pages carried in the ID stage (it does not change in it, 7.2.2.5) */
+        const vb_frame_t *f = vb_frame(0, j);
+        unsigned who = f->id == 15 ? 0U : 1U;
+        if ((f->id == 15 || f->id == 16) && f->nbytes && f->bytes[0] >= 1U && f->bytes[0] <= 47U) { memcpy(page[who][f->bytes[0]], f->bytes + 1, 7); have[who][f->bytes[0]] = 1; }
+    }
+    for (i = 0; i < sizeof ID_FIELDS / sizeof ID_FIELDS[0]; i++) {
+        const id_field_t *fd = &ID_FIELDS[i];
+        unsigned who = fd->frame == 15 ? 0U : 1U, got_len = 0, want_len = (unsigned)strlen(fd->text);
+        char got[80];
+        int all = 1;
+        memset(got, 0, sizeof got);
+        for (p = fd->first_page; p <= fd->last_page; p++) {
+            if (!have[who][p]) { all = 0; continue; }
+            for (k = 0; k < 7U; k++) {
+                unsigned pos = (p - fd->first_page) * 7U + k;
+                if (pos < fd->width) got[pos] = (char)page[who][p][k];
+            }
+        }
+        if (want_len > fd->width) want_len = fd->width;
+        for (got_len = 0; got_len < fd->width && got[got_len] != 0; got_len++) { }
+        CHECK(all, "%s: a page of the field (%u to %u) was never sent", fd->what, fd->first_page, fd->last_page);
+        CHECK(got_len == want_len && memcmp(got, fd->text, want_len) == 0, "%s: the pages carry \"%.*s\" (%u chars), the string was \"%.*s\" cut to the field's %u bytes", fd->what, (int)got_len, got, got_len,
+              (int)want_len, fd->text, fd->width);
+    }
+}
+
+/* The values of the data stage (the SunSpec-style data of J3068/1 and the status data of J3068/2 are not typed in oracle/ yet, so this scenario compares what a node's application wrote with what the peer's layer
+   holds, field by field; whether the pages carry the values in the positions of the standard is not judged here). The layer receives a cycle's values into a buffer that is handed to the application only when
+   it has seen the whole cycle. Each application writes a new pattern every 7 s; each peer must hold the pattern of the one before at the end of its 7 s. */
+static void data_phase(unsigned seed, unsigned ms, unsigned *se_good_first_ms, unsigned *ev_good_first_ms, unsigned *se_good, unsigned *ev_good, char *se_bad, char *ev_bad, unsigned bad_size, unsigned *se_total, unsigned *ev_total) {
+    unsigned t;
+    *se_good_first_ms = *ev_good_first_ms = 0;
+    for (t = 0; t < ms; t += 10U) {
+        char b1[8], b2[8];
+        unsigned t1 = 0, t2 = 0, g1, g2;
+        nodes[SE_N]->data_tx(seed); nodes[EV_N]->data_tx(seed);
+        run_ms(10);
+        g1 = nodes[SE_N]->data_rx(seed, b1, sizeof b1, &t1);
+        g2 = nodes[EV_N]->data_rx(seed, b2, sizeof b2, &t2);
+        if (!*se_good_first_ms && g1 == t1) *se_good_first_ms = t + 10U;   /* the SE holds the EV's whole pattern */
+        if (!*ev_good_first_ms && g2 == t2) *ev_good_first_ms = t + 10U;
+    }
+    *se_good = nodes[SE_N]->data_rx(seed, se_bad, bad_size, se_total);
+    *ev_good = nodes[EV_N]->data_rx(seed, ev_bad, bad_size, ev_total);
+}
+
+static void sc_data_values(void) {
+    unsigned seed;
+    unsigned se_first, ev_first, se_good, ev_good, se_total = 0, ev_total = 0;
+    char se_bad[600], ev_bad[600];
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(8000);                      /* the identification stage first */
+    for (seed = 1; seed <= 3; seed++) {
+        data_phase(seed, 12000, &se_first, &ev_first, &se_good, &ev_good, se_bad, ev_bad, sizeof se_bad, &se_total, &ev_total);
+        INFO("pattern %u: the SE holds %u of the EV's %u values (first all of them after %u ms); the EV holds %u of the SE's %u values (first all of them after %u ms)", seed, se_good, se_total, se_first, ev_good, ev_total, ev_first);
+        if (se_good != se_total) INFO("   SE got/wanted: %s", se_bad);
+        if (ev_good != ev_total) INFO("   EV got/wanted: %s", ev_bad);
+        CHECK(ev_good == ev_total, "pattern %u: the EV's layer holds only %u of the SE's %u data values after 12 s of the data stage", seed, ev_good, ev_total);
+        CHECK(se_good == se_total, "pattern %u: the SE's layer holds only %u of the EV's %u data values after 12 s of the data stage", seed, se_good, se_total);
+    }
+}
+
+/* The values the signals of the Protocol Version 252 frames 21 (EvModeCtrl), 22 (SeModeCtrl) and 25 (SeTargets1) take on the wire, against the value tables of J3068/2 6.1 as typed in oracle/j3068_layouts.py: every
+   response of the frames in a charging session holds a value the table lists (or, for the two capability words, an "or" of the single-bit values), the reserved bits are ones, and the first response of each frame shows
+   the start values the standard names for the publisher's own signals. */
+static int value_listed(const char *name, unsigned long v, int *has_table) {
+    unsigned i;
+    int listed = 0;
+    *has_table = 0;
+    for (i = 0; i < ORACLE_VALUE_RANGE_COUNT; i++)
+        if (strcmp(ORACLE_VALUE_RANGES[i].name, name) == 0) { *has_table = 1; if (v >= ORACLE_VALUE_RANGES[i].lo && v <= ORACLE_VALUE_RANGES[i].hi) listed = 1; }
+    for (i = 0; i < ORACLE_VALUE_MASK_COUNT; i++)
+        if (strcmp(ORACLE_VALUE_MASKS[i].name, name) == 0) { *has_table = 1; if ((v & ~ORACLE_VALUE_MASKS[i].v) == 0UL) listed = 1; }
+    return listed;
+}
+
+/* REQ: J3068/2 6.1.1, J3068/2 6.1.2, J3068/2 6.1.3, J3068/2 6.1.6, J3068/2 6.1.7, J3068/2 6.1.8, J3068/2 6.1.9, J3068/2 6.1.10, J3068/2 6.1.13, J3068/2 6.1.14, J3068/2 6.1.15, J3068/2 6.1.16, J3068/2 6.1.17, J3068/2 6.2 */
+static void sc_j3068_2_values(void) {
+    static const unsigned FRAMES[3] = { 21, 22, 25 };
+    unsigned fi, i, k, checked = 0, bad_value = 0, bad_reserved = 0, bad_start = 0;
+    unsigned long n, j;
+    char first_bad[500], first_reserved[200], first_start[300];
+    int first_seen[3] = { 0, 0, 0 };
+    first_bad[0] = first_reserved[0] = first_start[0] = 0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(12000);
+    n = vb_frame_count(0);
+    for (j = 0; j < n; j++) {
+        const vb_frame_t *f = vb_frame(0, j);
+        for (fi = 0; fi < 3; fi++) {
+            if (f->id != FRAMES[fi] || !f->nbytes) continue;
+            for (i = 0; i < ORACLE_SIGNAL_COUNT; i++) {
+                const oracle_signal_t *o = &ORACLE_SIGNALS[i];
+                unsigned v;
+                int has_table;
+                if (o->frame != f->id || !sig_get(f, o->name, &v)) continue;
+                if (strncmp(o->name, "reserved", 8) == 0) {
+                    if (v != (1U << o->width) - 1U) { bad_reserved++; if (strlen(first_reserved) < 150U) { char one[60]; snprintf(one, sizeof one, "%sframe %u %s = %X", first_reserved[0] ? "; " : "", f->id, o->name, v); strcat(first_reserved, one); } }
+                    continue;
+                }
+                checked++;
+                if (!value_listed(o->name, v, &has_table) && has_table) {
+                    bad_value++;
+                    if (strlen(first_bad) < 400U && strstr(first_bad, o->name) == NULL) { char one[80]; snprintf(one, sizeof one, "%s%s = %X", first_bad[0] ? "; " : "", o->name, v); strcat(first_bad, one); }
+                }
+                if (!first_seen[fi]) {
+                    unsigned m;
+                    for (m = 0; m < ORACLE_START_VALUE_COUNT; m++)
+                        if (strcmp(ORACLE_START_VALUES[m].name, o->name) == 0 && v != ORACLE_START_VALUES[m].v) {
+                            bad_start++;
+                            if (strlen(first_start) < 250U) { char one[80]; snprintf(one, sizeof one, "%s%s = %X (start value %lX)", first_start[0] ? "; " : "", o->name, v, ORACLE_START_VALUES[m].v); strcat(first_start, one); }
+                        }
+                }
+            }
+            first_seen[fi] = 1;
+        }
+    }
+    for (fi = 0; fi < 3; fi++) { CHECK(first_seen[fi], "frame %u never had a response in a charging session of Protocol Version 252", FRAMES[fi]); (void)k; }
+    INFO("%u signal values of frames 21, 22 and 25 compared with the value tables", checked);
+    CHECK(bad_value == 0, "%u values are not in the value tables of J3068/2 6.1: %s", bad_value, first_bad);
+    CHECK(bad_reserved == 0, "%u reserved fields were not all ones: %s", bad_reserved, first_reserved);
+    CHECK(bad_start == 0, "the first response of a frame does not show the standard's start value: %s", first_start);
+}
+
+/* Where the certification pages of each role (EvJ3072, frame 23; SeJ3072, frame 24) put each field, against J3068/2 Tables 7 and 10 as typed in oracle/j3068_layouts.py (J3072_PAGES): each application writes a pattern, and every
+   field the layer has a member for must hold the pattern at the table's bytes; the characters of a string field follow the pattern; the bytes of a page that no field of the table covers are Not Available (8.4.1.3, 8.4.2.3). */
+static unsigned long cert_field_value(const uint8_t *bytes, const oracle_certfield_t *f) {
+    unsigned i, nb = (f->bit + f->width + 7U) / 8U;
+    unsigned long raw = 0;
+    for (i = 0; i < nb; i++) raw |= (unsigned long)bytes[1U + f->byte + i] << (8U * i);
+    raw >>= f->bit;
+    return f->width >= 32U ? raw : (raw & ((1UL << f->width) - 1UL));
+}
+
+/* REQ: J3068/2 7.4.2, J3068/2 7.4.5, J3068/2 8.4.1.3, J3068/2 8.4.2.3 */
+static void sc_j3072_pages_on_wire(void) {
+    unsigned role, i, k, t, pg;
+    unsigned long j, n, from_us;
+    unsigned seen_pages[2][256], compared[2] = { 0, 0 }, bad_value[2] = { 0, 0 }, bad_text[2] = { 0, 0 }, bad_unused[2] = { 0, 0 }, unknown_page[2] = { 0, 0 };
+    char first_bad[2][400], missing[2][400];
+    memset(seen_pages, 0, sizeof seen_pages);
+    first_bad[0][0] = first_bad[1][0] = 0;
+    bench_start(0);                                      /* both nodes initialised at once, so that the pattern is in their buffers before the first frame: the certification stage is the first thing after the version and init steps */
+    for (t = 0; t < 14000U; t += 10U) { nodes[SE_N]->cert_tx(7); nodes[EV_N]->cert_tx(7); run_ms(10); }
+    from_us = 0UL;
+    n = vb_frame_count(0);
+    CHECK(n < 4000UL, "the bus model's frame log (4096 frames) is nearly full: the last frames may be missing from the check");
+    for (j = 0; j < n; j++) {
+        const vb_frame_t *f = vb_frame(0, j);
+        const pair_node_t *sender;
+        unsigned used[8];
+        if ((f->id != 23 && f->id != 24) || !f->nbytes || frame_start_us(f) < from_us) continue;
+        role = f->id == 23 ? 0U : 1U;
+        sender = role == 0 ? nodes[EV_N] : nodes[SE_N];
+        pg = f->bytes[0];
+        if (pg < 1U || pg > 15U) continue;               /* control page, certification CRC page, SunSpec pages */
+        seen_pages[role][pg] = 1;
+        memset(used, 0, sizeof used);
+        {
+            unsigned any = 0;
+            for (i = 0; i < ORACLE_CERT_FIELD_COUNT; i++) {
+                const oracle_certfield_t *d = &ORACLE_CERT_FIELDS[i];
+                unsigned long want = 0, got;
+                int kind;
+                if (d->role != (role == 0 ? 'E' : 'S') || d->page != pg) continue;
+                any = 1;
+                for (k = d->byte; k < d->byte + (d->bit + d->width + 7U) / 8U && k < 7U; k++) used[k] = 1;
+                kind = sender->cert_expect(d->name, 7, &want);
+                if (kind == 0) continue;
+                compared[role]++;
+                if (kind == 1) {
+                    got = cert_field_value(f->bytes, d);
+                    if (got != want) {
+                        bad_value[role]++;
+                        if (strlen(first_bad[role]) < 300U) { char one[100]; snprintf(one, sizeof one, "%spage %u %s: wire %lX, written %lX", first_bad[role][0] ? "; " : "", pg, d->name, got, want); strcat(first_bad[role], one); }
+                    }
+                } else {                                  /* a string: the characters of this page, up to the terminator */
+                    unsigned nchar = d->width / 8U, bad = 0;
+                    for (k = 0; k < nchar; k++) {
+                        unsigned ci = (unsigned)d->str_first + k;
+                        unsigned char c = f->bytes[1U + d->byte + k];
+                        /* the SMN has 32 characters, the date and the time 7 (the 8th byte of their buffers is the terminator); past the end of the string a byte is 00 (8.4.1.2) or Not Available */
+                        unsigned maxc = strcmp(d->name, "EvInverterSMN") == 0 ? 32U : 7U;
+                        if (ci < maxc ? c != pair_cert_char(ci, 7) : (c != 0x00 && c != 0xFF)) bad = 1;
+                    }
+                    if (bad) { bad_text[role]++; if (strlen(first_bad[role]) < 300U) { char one[100]; snprintf(one, sizeof one, "%spage %u %s: characters differ", first_bad[role][0] ? "; " : "", pg, d->name); strcat(first_bad[role], one); } }
+                }
+            }
+            if (!any) unknown_page[role]++;
+        }
+        for (k = 0; k < 7U; k++) if (!used[k] && f->bytes[1U + k] != 0xFFU) bad_unused[role]++;
+    }
+    for (role = 0; role < 2; role++) {
+        const char *who = role == 0 ? "EV" : "SE";
+        char listed[200];
+        listed[0] = missing[role][0] = 0;
+        for (i = 0; i < 256; i++) if (seen_pages[role][i]) { char one[16]; snprintf(one, sizeof one, "%s%u", listed[0] ? " " : "", i); strcat(listed, one); }
+        for (i = 0; i < ORACLE_CERT_FIELD_COUNT; i++) {
+            const oracle_certfield_t *d = &ORACLE_CERT_FIELDS[i];
+            unsigned long dummy;
+            if (d->role != (role == 0 ? 'E' : 'S')) continue;
+            if (seen_pages[role][d->page]) { if ((role == 0 ? nodes[EV_N] : nodes[SE_N])->cert_expect(d->name, 7, &dummy) == 0 && strstr(missing[role], d->name) == NULL && strlen(missing[role]) < 330U) { strcat(missing[role], missing[role][0] ? " " : ""); strcat(missing[role], d->name); } }
+        }
+        INFO("%s certification pages sent: %s; %u fields compared with the tables; fields of pages it sends that it has no member for: %s", who, listed, compared[role], missing[role]);
+        CHECK(compared[role] > 0, "%s: no certification field was compared (no certification page seen)", who);
+        CHECK(unknown_page[role] == 0, "%s sent %u certification pages the standard's table does not define for it", who, unknown_page[role]);
+        CHECK(bad_value[role] + bad_text[role] == 0, "%s: %u certification field values differ from what the application wrote, at the table's position: %s", who, bad_value[role] + bad_text[role], first_bad[role]);
+        CHECK(bad_unused[role] == 0, "%s: %u bytes of certification pages that no field of the table covers are not Not Available (FF)", who, bad_unused[role]);
+    }
+}
+
+/* the distinct values a signal takes in the responses of its frame from `first` on (up to 8 are kept), and whether the frame was ever answered */
+typedef struct { unsigned v[8]; unsigned n, count; } seen_t;
+static void seen_signal(unsigned id, const char *name, unsigned long first, unsigned long last, seen_t *out) {
+    unsigned long n = vb_frame_count(0), i;
+    unsigned k;
+    memset(out, 0, sizeof *out);
+    for (i = first; i < n && i < last; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned v;
+        if (f->id != id || !f->nbytes || !sig_get(f, name, &v)) continue;
+        out->count++;
+        for (k = 0; k < out->n && out->v[k] != v; k++) { }
+        if (k == out->n && out->n < 8U) out->v[out->n++] = v;
+    }
+}
+static const char *seen_text(const seen_t *s, char *buf, unsigned size) {
+    unsigned k;
+    buf[0] = 0;
+    for (k = 0; k < s->n; k++) { char one[16]; snprintf(one, sizeof one, "%s%u", k ? "," : "", s->v[k]); if (strlen(buf) + strlen(one) + 1 < size) strcat(buf, one); }
+    return buf;
+}
+
+/* the current signals of the Init and Op frames: what the layer's single-phase product (L1 and N wired) puts on the wire, against the rules of 8.3.6, 8.3.9, 8.3.12, 8.3.13, 8.3.21 and 8.3.26 */
+/* REQ: J3068 8.3.6.2, J3068 8.3.9.1, J3068 8.3.12.3, J3068 8.3.13.2, J3068 8.3.21.2, J3068 8.3.21.3, J3068 8.3.26.1, J3068 8.3.12.2, J3068 8.3.13.1, J3068 8.3.21.1, J3068 9.7.3.1 */
+static void sc_current_signals(void) {
+    static const char *const X[4] = { "L1", "L2", "L3", "N" };
+    unsigned c, k;
+    unsigned long first_op, end;
+    seen_t sa[4], sm[4], em[4], en[4], ep[4], er[4];
+    char name[64];
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(6000);
+    end = vb_frame_count(0);
+    first_op = 0;
+    for (c = 0; c < 4; c++) {
+        snprintf(name, sizeof name, "SeAvailableCurrent%s", X[c]);  seen_signal(2, name, first_op, end, &sa[c]);
+        snprintf(name, sizeof name, "SeMaxCurrent%s", X[c]);        seen_signal(6, name, first_op, end, &sm[c]);
+        snprintf(name, sizeof name, "EvMaxCurrent%s", X[c]);        seen_signal(9, name, first_op, end, &em[c]);
+        snprintf(name, sizeof name, "EvRequestedCurrent%s", X[c]);  seen_signal(3, name, first_op, end, &er[c]);
+        snprintf(name, sizeof name, "EvPresentCurrent%s", X[c]);    seen_signal(4, name, first_op, end, &ep[c]);
+        if (c < 3) { snprintf(name, sizeof name, "EvMinCurrent%s", X[c]); seen_signal(9, name, first_op, end, &en[c]); }
+        else memset(&en[c], 0, sizeof en[c]);
+    }
+    for (c = 0; c < 4; c++) {
+        char t1[40], t2[40], t3[40], t4[40], t5[40], t6[40];
+        INFO("%-2s SeMaxCurrent {%s}  SeAvailableCurrent {%s}  EvMaxCurrent {%s}  EvRequestedCurrent {%s}  EvPresentCurrent {%s}  EvMinCurrent {%s}", X[c], seen_text(&sm[c], t1, sizeof t1), seen_text(&sa[c], t2, sizeof t2),
+             seen_text(&em[c], t3, sizeof t3), seen_text(&er[c], t4, sizeof t4), seen_text(&ep[c], t5, sizeof t5), seen_text(&en[c], t6, sizeof t6));
+    }
+    for (c = 0; c < 4; c++) {
+        CHECK(sm[c].count > 0 && sa[c].count > 0, "%s: the Init/Op frames were never answered", X[c]);
+        for (k = 0; k < sm[c].n; k++) CHECK(sm[c].v[k] != 0xFFU && sm[c].v[k] <= 250U, "8.3.26.1: SeMaxCurrent%s = %u is not a valid value (Not Available is not allowed)", X[c], sm[c].v[k]);
+    }
+    for (c = 0; c < 4; c++) {
+        /* a contact the EV does not wire is one whose EvMaxCurrent is Not Available (8.3.6.3) */
+        unsigned wired = !(em[c].n == 1 && em[c].v[0] == 0xFFU);
+        for (k = 0; k < em[c].n; k++) CHECK(em[c].v[k] <= 250U || em[c].v[k] == 0xFFU, "8.3.6: EvMaxCurrent%s = %u is a reserved value", X[c], em[c].v[k]);
+        for (k = 0; k < ep[c].n; k++) CHECK(ep[c].v[k] <= 250U || ep[c].v[k] == 0xFFU, "8.3.12: EvPresentCurrent%s = %u is a reserved value", X[c], ep[c].v[k]);
+        for (k = 0; k < er[c].n; k++) CHECK(er[c].v[k] <= 250U || er[c].v[k] == 0xFFU, "8.3.13: EvRequestedCurrent%s = %u is a reserved value", X[c], er[c].v[k]);
+        if (!wired) {
+            if (c < 3) for (k = 0; k < en[c].n; k++) CHECK(en[c].v[k] == 0xFFU, "8.3.9.1: EvMaxCurrent%s is Not Available (contact not wired) but EvMinCurrent%s = %u", X[c], X[c], en[c].v[k]);
+            for (k = 0; k < ep[c].n; k++) CHECK(ep[c].v[k] == 0U, "8.3.12.3: EvMaxCurrent%s is Not Available (contact not wired) but EvPresentCurrent%s = %u, not zero", X[c], X[c], ep[c].v[k]);
+            for (k = 0; k < er[c].n; k++) CHECK(er[c].v[k] == 0U, "8.3.13.2: EvMaxCurrent%s is Not Available (contact not wired) but EvRequestedCurrent%s = %u, not zero", X[c], X[c], er[c].v[k]);
+        } else {
+            /* the layer neither measures the load current nor supports a requested current (it has no input for either): Not Available on every wired contact */
+            for (k = 0; k < ep[c].n; k++) CHECK(ep[c].v[k] == 0xFFU, "8.3.12.2: the EV does not measure its load current, but EvPresentCurrent%s = %u, not Not Available", X[c], ep[c].v[k]);
+            for (k = 0; k < er[c].n; k++) CHECK(er[c].v[k] == 0xFFU, "8.3.13.1: the EV does not support a requested current, but EvRequestedCurrent%s = %u, not Not Available", X[c], er[c].v[k]);
+        }
+    }
+    /* 8.3.6.2: an EV that draws single-phase current between L1 and N gives L1 and N the same maximum and the other contacts Not Available */
+    if (em[1].n == 1 && em[1].v[0] == 0xFFU && em[2].n == 1 && em[2].v[0] == 0xFFU && em[0].n == 1 && em[3].n == 1) CHECK(em[0].v[0] == em[3].v[0], "8.3.6.2: single-phase EV: EvMaxCurrentL1 = %u and EvMaxCurrentN = %u differ", em[0].v[0], em[3].v[0]);
+    for (c = 0; c < 4; c++) {
+        unsigned provided = !(sm[c].n == 1 && sm[c].v[0] == 0U);
+        for (k = 0; k < sa[c].n; k++) {
+            unsigned v = sa[c].v[k];
+            CHECK(v <= 250U || v == 0xFFU, "8.3.21: SeAvailableCurrent%s = %u is a reserved value", X[c], v);
+            CHECK(v == 0xFFU || v <= 63U, "8.3.21.3: SeAvailableCurrent%s = %u A is above 63 A", X[c], v);
+            if (!provided) CHECK(v == 0xFFU, "8.3.21.2: SeMaxCurrent%s is 0 (contact not provided) but SeAvailableCurrent%s = %u, not Not Available", X[c], X[c], v);
+            else CHECK(v != 0xFFU, "8.3.21.1, 9.7.3.1: contact %s is provided (SeMaxCurrent%s = %u) but SeAvailableCurrent%s is Not Available while charging", X[c], X[c], sm[c].v[0], X[c]);
+        }
+    }
+}
+
+/* Where the data pages of each role put each field, against J3068/1 Tables 5 and 8 as typed in oracle/j3068_layouts.py (DATA_PAGES). Each application writes a pattern; the pages sent in the data stage of the
+   last cycles are read from the wire, and every field the layer has a member for must hold the pattern's value at the table's byte, bit and width. A page the table does not define for the sender is a failure; a page
+   of the table that the layer does not send, or a field of a page it sends that the layer has no member for, is reported (the standard does not require every page: 7.2.4.1). */
+static unsigned long data_field_value(const uint8_t *bytes, const oracle_datafield_t *f) {
+    unsigned i, nb = (f->bit + f->width + 7U) / 8U;
+    unsigned long raw = 0;
+    for (i = 0; i < nb; i++) raw |= (unsigned long)bytes[1U + f->byte + i] << (8U * i);
+    raw >>= f->bit;
+    return f->width >= 32U ? raw : (raw & ((1UL << f->width) - 1UL));
+}
+
+/* REQ: J3068/1 6.2.3, J3068/1 6.2.6 */
+static void sc_data_pages_on_wire(void) {
+    unsigned role, i, t;
+    unsigned long j, n, from_us;
+    unsigned seen_pages[2][256];
+    unsigned bad_unknown_page[2] = {0, 0}, compared[2] = {0, 0}, bad_value[2] = {0, 0};
+    char first_bad[2][400];
+    memset(seen_pages, 0, sizeof seen_pages);
+    first_bad[0][0] = first_bad[1][0] = 0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(8000);
+    for (t = 0; t < 12000U; t += 10U) { nodes[SE_N]->data_tx(5); nodes[EV_N]->data_tx(5); run_ms(10); }
+    from_us = t_us;
+    for (t = 0; t < 8000U; t += 10U) { nodes[SE_N]->data_tx(5); nodes[EV_N]->data_tx(5); run_ms(10); }
+    n = vb_frame_count(0);
+    CHECK(n < 4000UL, "the bus model's frame log (4096 frames) is nearly full: the last frames may be missing from the check");
+    for (j = 0; j < n; j++) {
+        const vb_frame_t *f = vb_frame(0, j);
+        const pair_node_t *sender;
+        if ((f->id != 15 && f->id != 16) || !f->nbytes || frame_start_us(f) < from_us) continue;
+        role = f->id == 15 ? 0U : 1U;                    /* 0: EV (EvID), 1: SE (SeID) */
+        sender = role == 0 ? nodes[EV_N] : nodes[SE_N];
+        if (f->bytes[0] < 97U || f->bytes[0] > 250U) continue;   /* control page, ID stage pages, CRC page: not in the data pages' tables */
+        {
+            unsigned page = f->bytes[0], any = 0;
+            seen_pages[role][page] = 1;
+            for (i = 0; i < ORACLE_DATA_FIELD_COUNT; i++) {
+                const oracle_datafield_t *d = &ORACLE_DATA_FIELDS[i];
+                unsigned long want, got;
+                if (d->role != (role == 0 ? 'E' : 'S') || d->page != page) continue;
+                any = 1;
+                if (!sender->data_expect(d->name, 5, &want)) continue;
+                got = data_field_value(f->bytes, d);
+                compared[role]++;
+                if (got != want) {
+                    bad_value[role]++;
+                    if (strlen(first_bad[role]) < 300U) { char one[100]; snprintf(one, sizeof one, "%spage %u %s: wire %lX, written %lX", first_bad[role][0] ? "; " : "", page, d->name, got, want); strcat(first_bad[role], one); }
+                }
+            }
+            if (!any) bad_unknown_page[role]++;
+        }
+    }
+    for (role = 0; role < 2; role++) {
+        char listed[300], missing[300], unexpressed[500];
+        listed[0] = missing[0] = unexpressed[0] = 0;
+        for (i = 0; i < 256; i++) if (seen_pages[role][i]) { char one[16]; snprintf(one, sizeof one, "%s%u", listed[0] ? " " : "", i); strcat(listed, one); }
+        for (i = 0; i < ORACLE_DATA_FIELD_COUNT; i++) {
+            const oracle_datafield_t *d = &ORACLE_DATA_FIELDS[i];
+            unsigned long dummy;
+            if (d->role != (role == 0 ? 'E' : 'S')) continue;
+            if (!seen_pages[role][d->page]) { if (strstr(missing, d->name) == NULL && strlen(missing) < 250U) { strcat(missing, missing[0] ? " " : ""); strcat(missing, d->name); } continue; }
+            if (!(role == 0 ? nodes[EV_N] : nodes[SE_N])->data_expect(d->name, 5, &dummy) && strlen(unexpressed) < 400U) { strcat(unexpressed, unexpressed[0] ? " " : ""); strcat(unexpressed, d->name); }
+        }
+        INFO("%s data pages sent: %s; %u field values compared with the table; fields of pages it does not send: %s; fields of pages it sends that it has no member for: %s",
+             role == 0 ? "EV" : "SE", listed, compared[role], missing, unexpressed);
+        CHECK(bad_unknown_page[role] == 0, "%s sent %u data pages the standard's table does not define for it", role == 0 ? "EV" : "SE", bad_unknown_page[role]);
+        CHECK(compared[role] > 0, "%s: no data field was compared (no data page seen)", role == 0 ? "EV" : "SE");
+        CHECK(bad_value[role] == 0, "%s: %u data field values differ from what the application wrote, at the table's position: %s", role == 0 ? "EV" : "SE", bad_value[role], first_bad[role]);
+    }
+}
+
+/* REQ: J3068/2 8.1.1.1, J3068/2 8.4.1.1, J3068/2 8.4.2.1, J3068/2 8.2.2.2, J3068/2 8.3.2.2 */
+static void sc_j3072_protocol(void) {
+    /* EvJ3072 (23) and SeJ3072 (24) follow the multiplexed exchange of J3068/1 with "certification" for "identification" and "SunSpec" for "data" (8.1.1.1): the same audit,
+       with the page ranges of Tables 7, 8, 10 and 11 */
+    id_audit_t ev, se;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(10000);
+    collect_statuses(23, g_ev_status_t, g_ev_status_v, &g_ev_status_n);
+    collect_statuses(24, g_se_status_t, g_se_status_v, &g_se_status_n);
+    audit_id_stream(23, 14, 97, 133, &ev, se_status_at);
+    audit_id_stream(24, 15, 97, 133, &se, ev_status_at);
+    INFO("EvJ3072: %u cycles, final status %d; SeJ3072: %u cycles, final status %d; NumJ3072Pages = pages after the control page in %u+%u of the complete certification cycles (EV %u, SE %u)",
+         ev.cycles, ev.final_status, se.cycles, se.final_status, ev.id_cycles - ev.bad_count_pages, se.id_cycles - se.bad_count_pages, ev.id_cycles, se.id_cycles);
+    CHECK(ev.cycles >= 1 && se.cycles >= 1 && ev.final_status == 3 && se.final_status == 3, "the exchange did not complete (EV %u cycles, status %d; SE %u cycles, status %d)", ev.cycles, ev.final_status, se.cycles, se.final_status);
+    CHECK(ev.bad_order + se.bad_order == 0, "pages out of order within a cycle (EV %u, SE %u)", ev.bad_order, se.bad_order);
+    CHECK(ev.bad_page_number + se.bad_page_number == 0, "pages outside the stage's range (EV %u, SE %u)", ev.bad_page_number, se.bad_page_number);
+    CHECK(ev.bad_first + se.bad_first == 0, "the first J3072 page is not the first page sent (EV %u, SE %u cycles)", ev.bad_first, se.bad_first);
+    CHECK(ev.bad_last + se.bad_last == 0, "the last J3072 page is not the last page sent (EV %u, SE %u cycles)", ev.bad_last, se.bad_last);
+    CHECK(ev.bad_count_pages + se.bad_count_pages == 0, "NumJ3072Pages is not the number of J3072 pages that follow the control page (EV %u, SE %u cycles)", ev.bad_count_pages, se.bad_count_pages);
+    CHECK(ev.bad_status_order + se.bad_status_order == 0, "the status went back (EV %u, SE %u)", ev.bad_status_order, se.bad_status_order);
+    CHECK(ev.bad_change + se.bad_change == 0, "certification page data changed after the stage began (EV %u, SE %u)", ev.bad_change, se.bad_change);
+    CHECK(ev.bad_crc_absent + se.bad_crc_absent == 0, "a CRC page was sent although the control page says no CRC is transmitted (EV %u, SE %u)", ev.bad_crc_absent, se.bad_crc_absent);
+    INFO("certification complete on the wire before the SunSpec stage: EV %s, SE %s (both allowed, as for ID_COMPLETE)", ev.skipped_complete ? "skipped" : "sent", se.skipped_complete ? "skipped" : "sent");
+    CHECK(ev.bad_data_before_peer_complete + se.bad_data_before_peer_complete == 0, "a device signalled the SunSpec stage while the other had not signalled complete (EV %u, SE %u)", ev.bad_data_before_peer_complete, se.bad_data_before_peer_complete);
+}
+
+/* REQ: J3068 10.5.1.1 */
+static void sc_se_power_outage(void) {
+    unsigned long t0, t_open, t_back;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    pl.cp_short = 1;               /* the SE's control power is gone: the pilot reads 0 V and nothing sends LIN headers */
+    vb_set_mute(0, 1);
+    run_ms(4000);
+    t_open = when('S', 'B', t0);
+    INFO("the EV opened S2 %.1f ms after the SE's control power went", DT_MS(t_open, t0));
+    CHECK(t_open != 0, "the EV did not open S2 while the pilot read 0 V and no header came");
+    pl.cp_short = 0;               /* the control power returns: the pilot is back, the SE sends headers again (its own state was kept: the bench cannot reset it) */
+    vb_set_mute(0, 0);
+    t_back = t_us;
+    run_ms(15000);
+    INFO("EV state after the power returned: %c; contactor %d", nodes[EV_N]->hal->ev_state[0], nodes[SE_N]->hal->contactor[0]);
+    CHECK(when('K', 1, t_back) != 0 && nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C', "charging did not resume within 15 s after the SE's control power returned (EV %c, contactor %d)",
+          nodes[EV_N]->hal->ev_state[0], nodes[SE_N]->hal->contactor[0]);
+}
+
+/* the LIN driver's own counters after a clean session (the real driver build only: the bus model's driver keeps none) */
+#ifdef PAIR_REAL_DRIVER
+static unsigned hex_field(const char *line, const char *key, int *found) {
+    const char *p = strstr(line, key);
+    if (!p) { *found = 0; return 0; }
+    *found = 1;
+    return (unsigned)strtoul(p + strlen(key), NULL, 16);
+}
+#endif
+
+static void sc_driver_counters(void) {
+#ifdef PAIR_REAL_DRIVER
+    static const char *const clean[] = { "fe=", "ovr=", "nf=", "cs=", "rb=", "be=", "hd=", "sh=", "mg=", "ls=" };
+    unsigned n, k;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(10000);
+    for (n = 0; n < 2; n++) {
+        const char *c;
+        hal_host_t *h = nodes[n]->hal;
+        int f;
+        char *line;
+        h->console_len = 0; h->console[0] = '\0';
+        console_send(n, ">D:A#");
+        run_ms(200);
+        c = h->console;
+        line = strstr(h->console, ">D:A ");
+        CHECK(line != NULL, "%s: no counters on the console: \"%s\"", nodes[n]->name, c);
+        if (!line) continue;
+        INFO("%s driver: %.*s", nodes[n]->name, (int)strcspn(line, "\r\n"), line);
+        for (k = 0; k < sizeof clean / sizeof clean[0]; k++) {
+            unsigned v = hex_field(line, clean[k], &f);
+            CHECK(f, "%s: counter %s not printed", nodes[n]->name, clean[k]);
+            CHECK(!f || v == 0, "%s: %s%u after a clean session", nodes[n]->name, clean[k], v);
+        }
+        CHECK(hex_field(line, "brk=", &f) > 100U, "%s: too few breaks counted", nodes[n]->name);
+        CHECK(hex_field(line, "tick=", &f) > 10000U, "%s: the driver's tick counter did not run (%u)", nodes[n]->name, hex_field(line, "tick=", &f));
+    }
+#else
+    bench_start(200);
+    INFO("the bus model's driver keeps no counters: nothing to check");
+#endif
+}
+
+/* Every command in the command table of docs/CONSOLE.md (the section before "Commands of a port") is sent to the node(s) of its role, with example values for
+   its fields, and no reply may say ">E:01#" (unknown command) or ">E:02#" (malformed): the document and the console's parser cannot drift apart. Channel-B
+   forms are left out (a one-channel build), and so are a port's own commands (the XET256 loader command would restart the part). */
+static void sc_console_commands(void) {
+    FILE *fh = fopen("docs/CONSOLE.md", "r");
+    char line[512];
+    unsigned sent = 0, in_table = 0;
+    CHECK(fh != NULL, "docs/CONSOLE.md not found (the bench runs from the workspace root)");
+    if (!fh) return;
+    bench_start(200);
+    run_ms(500);
+    while (fgets(line, sizeof line, fh)) {
+        char *col2, *p;
+        unsigned to_se, to_ev;
+        if (strncmp(line, "## Command format", 17) == 0) { in_table = 1; continue; }
+        if (strncmp(line, "## ", 3) == 0 && in_table) break;
+        if (!in_table || strncmp(line, "| `>", 4) != 0) continue;
+        col2 = strchr(line + 1, '|');
+        if (!col2) continue;
+        *col2++ = '\0';
+        to_se = strstr(col2, "both") != NULL || strstr(col2, " SE ") != NULL;
+        to_ev = strstr(col2, "both") != NULL || strstr(col2, " EV ") != NULL;
+        CHECK(to_se || to_ev, "no role in the table row of %s", line);
+        for (p = strchr(line, '`'); p; p = strchr(p, '`')) {
+            char cmd[64], out[64];
+            const char *q, *val, *start = p + 1;
+            size_t len, o = 0;
+            unsigned n;
+            q = strchr(start, '`');
+            if (!q) break;
+            len = (size_t)(q - start);
+            p = (char *)q + 1;
+            if (len == 0 || len >= sizeof cmd || *start != '>') continue;
+            memcpy(cmd, start, len); cmd[len] = '\0';
+            if (strstr(cmd, ":B#")) continue;   /* channel B: a two-channel build only */
+            val = strncmp(cmd, ">EU:", 4) == 0 ? "82" : strncmp(cmd, ">SI:", 4) == 0 ? "20" : strncmp(cmd, ">IC:", 4) == 0 ? "15" : "01";
+            for (q = cmd; *q && o + 12 < sizeof out; ) {
+                if (strncmp(q, "h1:h2:h3:h4", 11) == 0) { memcpy(out + o, "20:20:20:20", 11); o += 11; q += 11; }
+                else if (q[0] == 'h' && q[1] == 'h') { memcpy(out + o, val, 2); o += 2; q += 2; }
+                else out[o++] = *q++;
+            }
+            out[o] = '\0';
+            for (n = 0; n < 2; n++) {
+                hal_host_t *h = nodes[n]->hal;
+                if (!(n == SE_N ? to_se : to_ev)) continue;
+                h->console_len = 0; h->console[0] = '\0';
+                console_send(n, out);
+                run_ms(30);
+                sent++;
+                CHECK(strstr(h->console, ">E:01#") == NULL && strstr(h->console, ">E:02#") == NULL, "%s: the documented command %s (sent as %s) was refused: \"%.*s\"",
+                      nodes[n]->name, cmd, out, (int)strcspn(h->console, "\r\n"), h->console);
+                if (strncmp(out, ">E:", 3) == 0) CHECK(strstr(h->console, "Error:01") != NULL, "%s: %s did not answer Error:01", nodes[n]->name, out);
+                if (strcmp(out, ">D:A#") == 0) CHECK(strstr(h->console, ">D:A ") != NULL || strstr(h->console, ">D:N#") != NULL, "%s: %s printed no counters", nodes[n]->name, out);
+            }
+        }
+    }
+    fclose(fh);
+    CHECK(sent >= 15, "only %u documented commands found and sent: the table in docs/CONSOLE.md was not read", sent);
+    INFO("%u documented commands sent", sent);
+}
+
+/* How long may the application's periodic pass (lincp_tick() in the RTI interrupt) hold the interrupts off before the LIN driver loses bytes? The pass is given a length (argument, us:
+   each node's tick keeps the CPU busy that long, on its register model) and the whole session runs; what the engine counted is reported. Real-driver build only. This is the
+   BUDGET the real pass must stay within, not its length: the bench has no HC12 cycles. Arguments after the length: which nodes (1 SE, 2 EV, 3 both), the EV's tick phase in us, and 1 to run
+   the tick's work at the END of the hold-off instead of at its start. */
+static void sc_rti_pass_budget(void) {
+#ifdef PAIR_REAL_DRIVER
+    unsigned n;
+    int f;
+    unsigned ovr[2] = {0, 0}, mg[2] = {0, 0}, ls[2] = {0, 0}, bad[2] = {0, 0}, failed;
+    g_pass_us = (unsigned)g_param;
+    bench_start(200);
+    run_ms(9000);
+    /* Since the SE holds a Ver Error for 2 s and then restarts (project decision, 2026-12-21), a pass that breaks the first control sequence can still charge
+       in a later one; the budget is what lets the FIRST sequence through, so a sequence that failed (an SE Error status on the wire) is counted */
+    failed = (wire_signal_time("SeStatusVer", 2, 0) != 0) + (wire_signal_time("SeStatusInit", 2, 0) != 0);
+    for (n = 0; n < 2; n++) {
+        hal_host_t *h = nodes[n]->hal;
+        const char *line;
+        h->console_len = 0; h->console[0] = '\0';
+        console_send(n, ">D:A#");
+        g_pass_us = 0;   /* the reading itself is not part of the test */
+        run_ms(200);
+        line = strstr(h->console, ">D:A ");
+        CHECK(line != NULL, "%s: no counters", nodes[n]->name);
+        if (!line) continue;
+        ovr[n] = hex_field(line, "ovr=", &f);
+        mg[n] = hex_field(line, "mg=", &f);
+        ls[n] = hex_field(line, "ls=", &f);
+        bad[n] = hex_field(line, "fe=", &f) + hex_field(line, "cs=", &f) + hex_field(line, "rb=", &f) + hex_field(line, "hd=", &f) + hex_field(line, "sh=", &f);
+        g_pass_us = (unsigned)g_param;
+    }
+    INFO("pass %lu us: SE overruns %u merged ticks %u lost %u other errors %u | EV overruns %u merged %u lost %u other errors %u | contactor %d EV state %c failed sequences %u", g_param,
+         ovr[0], mg[0], ls[0], bad[0], ovr[1], mg[1], ls[1], bad[1], nodes[SE_N]->hal->contactor[0], nodes[EV_N]->hal->ev_state[0], failed);
+    if (g_param <= 400UL) {
+        CHECK(ovr[0] + ovr[1] + mg[0] + mg[1] + ls[0] + ls[1] + bad[0] + bad[1] == 0, "a pass of %lu us (less than a byte time, 521 us) disturbed the driver", g_param);
+        CHECK(nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C' && failed == 0, "a pass of %lu us stopped the session (failed sequences %u)", g_param, failed);
+    }
+#else
+    bench_start(200);
+    INFO("needs the real driver build");
+#endif
+}
+
+/* REQ: J3068 9.4.1.3 */
+static void sc_replug(void) {
+    unsigned long t0, t1, n, i, first_header = 0, unanswered = 0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    pl.cp_open = 1;                 /* the connector comes out: the pilot reads +12 V at the SE */
+    run_ms(3000);
+    t1 = t_us;
+    pl.cp_open = 0;                 /* and goes in again: CP changes from 12 to 9 */
+    run_ms(12000);
+    n = vb_frame_count(0);
+    for (i = 0; i < n && !first_header; i++) { const vb_frame_t *f = vb_frame(0, i); if (frame_start_us(f) >= t1) first_header = frame_start_us(f); }
+    CHECK(first_header != 0, "the SE sent no header after the connector went in again");
+    {   /* J3068 9.4.1.2: the SE begins schedule Ver on a change from CP level 12 to 9 (or in a situation of Section 10, all of which belong to a running
+           control sequence). With CP at 12 V the sequence is over, so no TnoLIN restart is due (until 2026-12-20 the Op timeout, left running, restarted Ver
+           about 2 s after CP level 12 appeared). Headers in state A are reported, not judged: no clause forbids them. */
+        unsigned long t_hdr = 0, t_rs = when('P', 2, t0 + 100000UL);
+        for (i = 0; i < n && !t_hdr; i++) { const vb_frame_t *f = vb_frame(0, i); if (frame_start_us(f) > t0 + 100000UL && frame_start_us(f) < t1) t_hdr = frame_start_us(f); }
+        if (t_hdr) INFO("headers on the bus again %.1f ms after CP level 12 appeared, with CP still at 12 V", (t_hdr - t0) / 1e3);
+        CHECK(t_rs == 0 || t_rs >= t1, "the SE restarted schedule Ver %.1f ms after CP level 12 appeared, with CP still at 12 V (9.4.1.2: Ver begins on CP 12 to 9)", (t_rs - t0) / 1e3);
+    }
+    for (i = 0; i < n; i++) {   /* the EV answers its frames within TEVstart of the restart */
+        const vb_frame_t *f = vb_frame(0, i);
+        if (first_header && publisher_of(f->id) == 'E' && frame_start_us(f) >= first_header + 1000000UL && !f->nbytes) unanswered++;
+    }
+    CHECK(unanswered == 0, "%lu EV frames were not answered more than 1 s after the restart began (TEVstart)", unanswered);
+    CHECK(when('K', 1, t1) != 0 && nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C', "charging did not resume within 12 s after the connector went in again");
+    (void)t0;
+}
+
+/* ---- bus faults at random --------------------------------------------------------------------------------------------------------------- */
+
+static unsigned long rng_state;
+static unsigned rng(void) { rng_state = rng_state * 6364136223846793005ULL + 1442695040888963407ULL; return (unsigned)(rng_state >> 33); }
+
+/* What the layer and the engine do under every kind of damage the bus model can put on a frame (a flipped bit in any byte, a byte that never arrives, a framing error, a
+   receive overrun, a missing break), at random, to one node or both, for 20 s from the start of a session, and 15 s without: the sanitizers stay quiet, the nodes do not hang, and
+   once the damage stops the session establishes again. The argument is the seed. */
+static void sc_bus_fuzz(void) {
+    unsigned long t_stop, hits = 0;
+    unsigned long last_hits[32];
+    int slot, j;
+    memset(last_hits, 0, sizeof last_hits);
+    rng_state = g_param * 2654435761UL + 12345UL;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t_stop = t_us + MS(20000);
+    while (t_us < t_stop) {
+        vb_fault_t f;
+        static const unsigned kinds[] = { VB_FAULT_NONE, VB_FAULT_NONE, VB_FAULT_DROP, VB_FAULT_FRAMING, VB_FAULT_OVERRUN };
+        memset(&f, 0, sizeof f);
+        f.bus = 0; f.frame_no = -1; f.id = (rng() % 2U == 0U) ? -1 : (int)(rng() % 26U);
+        f.byte_index = (int)(rng() % 12U) - 1;     /* -1: the break, 0: sync, 1: PID, 2..9: data, 10: checksum, 11: beyond */
+        f.xor_mask = (l_u8)(1U << (rng() % 8U)); f.and_mask = 0xFF;
+        f.drop = (int)kinds[rng() % 5U];
+        f.listeners = (rng() % 3U == 0U) ? 0xFFFFFFFFU : (1U << (rng() % 2U));
+        f.remaining = 1;
+        slot = vb_add_fault(&f);
+        if (slot < 0) { for (j = 0; j < 32; j++) { unsigned long h = vb_fault_hits(j); if (h > last_hits[j]) hits += h - last_hits[j]; } memset(last_hits, 0, sizeof last_hits); vb_clear_faults(); }
+        run_ms(20 + rng() % 60U);
+        for (j = 0; j < 32; j++) { unsigned long h = vb_fault_hits(j); if (h > last_hits[j]) { hits += h - last_hits[j]; last_hits[j] = h; } else last_hits[j] = h; }
+    }
+    vb_clear_faults();
+    run_ms(15000);
+    INFO("seed %lu: faults hit %lu times in 20 s; after 15 s without: contactor %d, EV state %c, SE picker %u", g_param, hits, nodes[SE_N]->hal->contactor[0], nodes[EV_N]->hal->ev_state[0],
+         nodes[SE_N]->schedule_picker(0));
+    CHECK(nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C' && nodes[SE_N]->schedule_picker(0) == PICKER_RUN_OP,
+          "seed %lu: 15 s after the damage stopped the session is not charging again (contactor %d, EV %c, picker %u)", g_param, nodes[SE_N]->hal->contactor[0],
+          nodes[EV_N]->hal->ev_state[0], nodes[SE_N]->schedule_picker(0));
+    CHECK(nodes[SE_N]->hal->irq_depth == 0 && nodes[EV_N]->hal->irq_depth == 0, "interrupt mask not balanced after the run (SE %u, EV %u)", nodes[SE_N]->hal->irq_depth, nodes[EV_N]->hal->irq_depth);
+}
+
+/* REQ: J3068 8.3.19.1, J3068 8.3.33.1, J3068 9.5.1.4, J3068 8.3.1.1, J3068 9.5.2.3, J3068 9.5.3.2 */
+static void sc_signal_values(void) {
+    unsigned long n, i;
+    unsigned se_has[256], ev_has[256], k, bad_awake = 0, awake_frames = 0, bad_sel = 0, sel_frames = 0;
+    unsigned long t_ev_complete = 0, t_se_complete = 0, t_ev_selected = 0;
+    unsigned ev_sel = 0xFFU;
+    static const char *const se_names[] = { "SeSupportedVersion1", "SeSupportedVersion2", "SeSupportedVersion3", "SeSupportedVersion4", "SeSupportedVersion5" };
+    static const char *const ev_names[] = { "EvSupportedVersion1", "EvSupportedVersion2", "EvSupportedVersion3", "EvSupportedVersion4", "EvSupportedVersion5" };
+    unsigned se_valid = 0, ev_valid = 0;
+    memset(se_has, 0, sizeof se_has); memset(ev_has, 0, sizeof ev_has);
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(3000);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned v;
+        if (!f->nbytes) continue;
+        if (f->id == 0) for (k = 0; k < 5; k++) { v = sig(f, se_names[k]); se_has[v & 0xFFU] = 1; }
+        if (f->id == 1) for (k = 0; k < 5; k++) { v = sig(f, ev_names[k]); ev_has[v & 0xFFU] = 1; }
+        if (f->id == 1 || f->id == 3) { awake_frames++; if (sig(f, "EvAwake") != 1U) bad_awake++; }
+        if (f->id == 1 || f->id == 3) {
+            if (sig(f, "EvSelectedVersion") != 0xFFU && !t_ev_selected) { t_ev_selected = frame_start_us(f); ev_sel = sig(f, "EvSelectedVersion"); }
+            if (sig(f, "EvStatusVer") == 1U && !t_ev_complete) t_ev_complete = frame_start_us(f);
+        }
+        if (f->id == 0 || f->id == 2) {
+            if (sig(f, "SeStatusVer") == 1U && !t_se_complete) t_se_complete = frame_start_us(f);
+            if (t_se_complete) { sel_frames++; if (sig(f, "SeSelectedVersion") != ev_sel) bad_sel++; }
+        }
+    }
+    for (k = 0; k < 256; k++) { if (se_has[k] && k != 0xFFU && k != 0U) se_valid++; if (ev_has[k] && k != 0xFFU && k != 0U) ev_valid++; }
+    CHECK(se_valid >= 1U, "the SE's version list has no valid non-zero entry (8.3.33.1)");
+    CHECK(ev_valid >= 1U, "the EV's version list has no valid non-zero entry (8.3.19.1)");
+    CHECK(se_has[2] && ev_has[2], "Protocol Version 2 is not in both lists (SE %u, EV %u): the SE and the EV shall support it (9.5.1.4)", se_has[2], ev_has[2]);
+    CHECK(awake_frames > 20U && bad_awake == 0U, "%u of %u EV status frames did not carry EvAwake = 1 although the EV never asked to sleep (8.3.1.1)", bad_awake, awake_frames);
+    CHECK(t_ev_complete != 0 && t_se_complete != 0 && t_se_complete >= t_ev_complete, "the SE's SeStatusVer = Complete (%.3f s) does not follow the EV's (%.3f s): 9.5.2.3 has the SE act when it reads EvStatusVer = Complete", t_se_complete / 1e6, t_ev_complete / 1e6);
+    CHECK(t_ev_selected != 0 && t_ev_selected >= t_ev_complete, "the EV wrote EvSelectedVersion (%.3f s) before EvStatusVer = Complete (%.3f s): 9.5.3.2 has the EV write the selection and Complete together", t_ev_selected / 1e6, t_ev_complete / 1e6);
+    CHECK(sel_frames > 20U && bad_sel == 0U, "after SeStatusVer = Complete, %u of %u SE frames did not carry the version the EV selected (%02X) in SeSelectedVersion (9.5.2.3)", bad_sel, sel_frames, ev_sel);
+    INFO("version lists: SE has %u valid entries, EV %u; EV selected %02X at %.3f s and wrote Complete at %.3f s, SE wrote Complete at %.3f s", se_valid, ev_valid, ev_sel, t_ev_selected / 1e6, t_ev_complete / 1e6, t_se_complete / 1e6);
+}
+
+/* REQ: J3068 9.6.2.3, J3068 9.6.3.1 */
+static void sc_init_handshake(void) {
+    unsigned long t_se_ok, t_ev_ok, t_volt = 0, i, n;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(1000);
+    t_se_ok = wire_signal_time("SeStatusInit", 1, 0);
+    t_ev_ok = wire_signal_time("EvStatusInit", 1, 0);
+    n = vb_frame_count(0);
+    for (i = 0; i < n && !t_volt; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id == 5 && f->nbytes && (sig(f, "SeNomVoltageL1N") != 0xFFFFU || sig(f, "SeNomVoltageLL") != 0xFFFFU)) t_volt = frame_start_us(f);
+    }
+    INFO("SeNomVoltages with a valid voltage at %.3f s; EvStatusInit Complete at %.3f s; SeStatusInit Complete at %.3f s", t_volt / 1e6, t_ev_ok / 1e6, t_se_ok / 1e6);
+    CHECK(t_se_ok && t_ev_ok && t_volt, "a step of the initialisation handshake never happened");
+    CHECK(!t_ev_ok || !t_volt || t_ev_ok >= t_volt, "the EV wrote EvStatusInit = Complete (%.3f s) before the SE's nominal voltage was on the wire (%.3f s) (9.6.3.1)", t_ev_ok / 1e6, t_volt / 1e6);
+    CHECK(!t_se_ok || !t_ev_ok || t_se_ok >= t_ev_ok, "the SE wrote SeStatusInit = Complete (%.3f s) before the EV's EvStatusInit = Complete (%.3f s) (9.6.2.3)", t_se_ok / 1e6, t_ev_ok / 1e6);
+}
+
+/* REQ: J3068 9.7.1.3, J3068/1 5.3, J3068/2 6.3 */
+static void sc_op_frames_by_version(void) {
+    /* the frames of the Op schedule follow the version the EV chose: J3068 Table 13 for 2; with 3 the ID frames (15, 16) are added (J3068/1 5.3); with 252 the ID frames, the
+       certification frames and the control frames (J3068/2 6.3) */
+    unsigned long n, i, t_op;
+    unsigned seen[64], version = 0, k, extra = 0;
+    static const unsigned base[] = { 2, 3, 4, 11, 12 };
+    memset(seen, 0, sizeof seen);
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(4000);
+    t_op = when('P', 7, 0) + 500000UL;
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->nbytes && f->id == 3 && sig(f, "EvStatusVer") == 1U) version = sig(f, "EvSelectedVersion");
+        if (frame_start_us(f) >= t_op && f->id < 64) seen[f->id]++;
+    }
+    INFO("the EV selected version %u", version);
+    for (k = 0; k < 64; k++) if (seen[k]) {
+        unsigned allowed = 0, j;
+        for (j = 0; j < sizeof base / sizeof base[0]; j++) if (base[j] == k) allowed = 1;
+        if (version == 3U && (k == 15U || k == 16U)) allowed = 1;
+        if (version == 252U && (k == 15U || k == 16U || (k >= 21U && k <= 25U))) allowed = 1;
+        if (!allowed) { extra++; INFO("frame %u is on the wire in Op with Protocol Version %u", k, version); }
+    }
+    for (k = 0; k < sizeof base / sizeof base[0]; k++) CHECK(seen[base[k]] > 0, "frame %u of Table 13's Op schedule never came", base[k]);
+    CHECK(version == 2U || version == 3U || version == 252U, "the EV selected version %u", version);
+    CHECK(extra == 0, "%u frames outside the Op schedule of Protocol Version %u were on the wire", extra, version);
+    if (version == 3U) CHECK(seen[15] > 0 && seen[16] > 0, "version 3 selected and the ID frames did not come");
+    if (version == 252U) CHECK(seen[15] > 0 && seen[16] > 0 && seen[21] > 0 && seen[22] > 0 && seen[23] > 0 && seen[24] > 0 && seen[25] > 0, "version 252 selected and one of the frames 15, 16, 21 to 25 did not come");
+}
+
+/* REQ: J3068 8.3.3.1, J3068 8.3.23.2, J3068 8.3.2, J3068 8.3.22, J3068 8.3.7.2, J3068 8.3.8.2, J3068 8.3.10.2, J3068 8.3.11.2, J3068 8.3.28.1 */
+static void sc_init_values_are_valid(void) {
+    /* the values the two nodes put in the Init frames are values the signal tables define (frequency bits, connection type numbers, voltages in range) */
+    const vb_frame_t *f5, *f6, *f7, *f8;
+    unsigned v;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    f5 = first_frame(5, 0, 1); f6 = first_frame(6, 0, 1); f7 = first_frame(7, 0, 1); f8 = first_frame(8, 0, 1);
+    CHECK(f5 && f6 && f7 && f8, "an Init frame never came");
+    if (!(f5 && f6 && f7 && f8)) return;
+    v = sig(f5, "SeFrequency");
+    CHECK(v == 1U || v == 2U || v == 4U || v == 0xFFU, "SeFrequency %02X is not a value of 8.3.23 (01 50 Hz, 02 60 Hz, 04 400 Hz, FF)", v);
+    v = sig(f7, "EvFrequencies");
+    CHECK(v != 0U && (v == 0xFFU || (v & ~7U) == 0U), "EvFrequencies %02X has a bit that 8.3.3 does not define (01, 02, 04 or their sum, FF)", v);
+    v = sig(f6, "SeConnectionType");
+    CHECK(v <= 6U || v == 0xFEU || v == 0xFFU, "SeConnectionType %u is not a value of 8.3.22", v);
+    v = sig(f8, "EvConnectionType");
+    CHECK(v <= 6U || v == 0xFEU || v == 0xFFU, "EvConnectionType %u is not a value of 8.3.2", v);
+    {
+        unsigned ln = sig(f5, "SeNomVoltageL1N"), ll = sig(f5, "SeNomVoltageLL"), emax = sig(f7, "EvMaxVoltageL1N"), emaxll = sig(f7, "EvMaxVoltageLL"), emin = sig(f8, "EvMinVoltageL1N"), eminll = sig(f8, "EvMinVoltageLL");
+        CHECK((ln == 0xFFFFU || ln <= 10000U) && (ll == 0xFFFFU || ll <= 10000U), "an SE nominal voltage (%u, %u) is above 1000.0 V and not Not Available", ln, ll);
+        CHECK((emax == 0xFFFFU || emax <= 10000U) && (emaxll == 0xFFFFU || emaxll <= 10000U), "an EV maximum voltage (%u, %u) is above 1000.0 V and not Not Available", emax, emaxll);
+        CHECK((emin == 0xFFFFU || emin <= 10000U) && (eminll == 0xFFFFU || eminll <= 10000U), "an EV minimum voltage (%u, %u) is above 1000.0 V and not Not Available", emin, eminll);
+        INFO("the SE states %.1f V line-neutral, %.1f V line-line, frequency code %u, connection type %u; the EV accepts %.1f..%.1f V and %.1f..%.1f V, frequencies %02X, connection type %u",
+             ln / 10.0, ll / 10.0, sig(f5, "SeFrequency"), sig(f6, "SeConnectionType"), emin / 10.0, emax / 10.0, eminll / 10.0, emaxll / 10.0, sig(f7, "EvFrequencies"), sig(f8, "EvConnectionType"));
+        {   /* where a voltage does not apply the signal says Not Available, in the pair of signals (maximum and minimum) of the EV and in the SE's line-line voltage when it supplies one contact only */
+            unsigned se_l2 = sig(f6, "SeMaxCurrentL2"), se_l3 = sig(f6, "SeMaxCurrentL3");
+            CHECK((emax == 0xFFFFU) == (emin == 0xFFFFU), "8.3.7.2 and 8.3.10.2: EvMaxVoltageL1N (%u) and EvMinVoltageL1N (%u) are not both Not Available or both a value (contact 4 wired or not)", emax, emin);
+            CHECK((emaxll == 0xFFFFU) == (eminll == 0xFFFFU), "8.3.8.2 and 8.3.11.2: EvMaxVoltageLL (%u) and EvMinVoltageLL (%u) are not both Not Available or both a value (contacts 2 and 3 wired or not)", emaxll, eminll);
+            CHECK(emax != 0U && emin != 0U && emaxll != 0U && eminll != 0U, "8.3.7 to 8.3.11: an EV voltage limit is zero (a valid value is non-zero, a limit that does not apply is Not Available)");
+            if (se_l2 == 0U && se_l3 == 0U) CHECK(ll == 0xFFFFU, "8.3.28.1: the SE supplies contact 1 only (SeMaxCurrentL2 and L3 are 0) but SeNomVoltageLL = %u, not Not Available", ll);
+        }
+    }
+}
+
+static void sc_bringup(void) {
+    unsigned s;
+    bench_start(0);
+    for (s = 0; s < 20; s++) {
+        run_ms(500);
+        printf("t=%5.1f s  SE pilot mode %d duty %u contactor %d picker %u | EV state %c | frames %lu\n", t_us / 1e6, (int)nodes[SE_N]->hal->pilot_mode[0],
+               nodes[SE_N]->hal->pilot_duty[0], nodes[SE_N]->hal->contactor[0], nodes[SE_N]->schedule_picker(0), nodes[EV_N]->hal->ev_state[0], vb_frame_count(0));
+    }
+    dump_changes();
+    print_console("SE", nodes[SE_N]->hal);
+    print_console("EV", nodes[EV_N]->hal);
+}
+
+typedef struct { const char *name; void (*fn)(void); } scenario_t;
+static const scenario_t SCENARIOS[] = {
+    { "session", sc_session }, { "se_starts_ver_in_time", sc_se_starts_ver_in_time }, { "ev_ready_in_time", sc_ev_ready_in_time },
+    { "wire_is_valid", sc_wire_is_valid }, { "publishers", sc_publishers }, { "ev_never_sends_headers", sc_ev_never_sends_headers },
+    { "status_signals", sc_status_signals }, { "schedule_frames", sc_schedule_frames },
+    { "ev_no_headers_s2_closed", sc_ev_no_headers_s2_closed }, { "se_no_responses_contactor_closed", sc_se_no_responses_contactor_closed },
+    { "se_no_responses_contactor_open", sc_se_no_responses_contactor_open }, { "se_silent_ev_from_plug_in", sc_se_silent_ev_from_plug_in }, { "ev_no_headers_s2_open", sc_ev_no_headers_s2_open },
+    { "cp_level_12_while_charging", sc_cp_level_12_while_charging }, { "cp_level_0_while_charging", sc_cp_level_0_while_charging },
+    { "identity_arrives", sc_identity_arrives }, { "checksum_faults", sc_checksum_faults }, { "ver_outcome", sc_ver_outcome }, { "init_outcome", sc_init_outcome },
+    { "se_restarts_on_ev_not_available", sc_se_restarts_on_ev_not_available }, { "se_init_restart_storm", sc_se_init_restart_storm }, { "ev_restarts_on_se_not_available", sc_ev_restarts_on_se_not_available },
+    { "schedule_repetition", sc_schedule_repetition }, { "id_protocol", sc_id_protocol }, { "id_content", sc_id_content }, { "data_values", sc_data_values }, { "current_signals", sc_current_signals }, { "j3068_2_values", sc_j3068_2_values }, { "j3072_pages_on_wire", sc_j3072_pages_on_wire }, { "data_pages_on_wire", sc_data_pages_on_wire }, { "j3072_protocol", sc_j3072_protocol }, { "se_power_outage", sc_se_power_outage }, { "driver_counters", sc_driver_counters }, { "console_commands", sc_console_commands }, { "replug", sc_replug }, { "signal_values", sc_signal_values }, { "op_frames_by_version", sc_op_frames_by_version }, { "init_values_are_valid", sc_init_values_are_valid }, { "init_handshake", sc_init_handshake }, { "bus_fuzz", sc_bus_fuzz }, { "rti_pass_budget", sc_rti_pass_budget }, { "ev_follows_deny_v", sc_ev_follows_deny_v }, { "closing_times", sc_closing_times }, { "ev_stops_and_resumes", sc_ev_stops_and_resumes }, { "se_stops", sc_se_stops }, { "current_adaptation", sc_current_adaptation }, { "se_ramp_down", sc_se_ramp_down }, { "se_resumes_during_ramp_down", sc_se_resumes_during_ramp_down }, { "se_fault_stop", sc_se_fault_stop }, { "se_keeps_ev_minimum", sc_se_keeps_ev_minimum }, { "current_coding", sc_current_coding }, { "coding_tracks", sc_coding_tracks }, { "plug_codings", sc_plug_codings }, { "se_limits_below_ev_minimum", sc_se_limits_below_ev_minimum }, { "pwm_duty_cap", sc_pwm_duty_cap }, { "j1772_proximity", sc_j1772_proximity }, { "ev_init_failure_retries", sc_ev_init_failure_retries }, { "ev_waits_for_tver", sc_ev_waits_for_tver }, { "ev_ramp_down", sc_ev_ramp_down }, { "session_end_by_user", sc_session_end_by_user }, { "watchdog_reset_se", sc_watchdog_reset_se }, { "watchdog_reset_se_nothing_connected", sc_watchdog_reset_se_nothing_connected }, { "watchdog_reset_ev", sc_watchdog_reset_ev },
+    { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "bringup", sc_bringup },
+};
+
+int main(int argc, char **argv) {
+#ifdef PAIR_RAM_SECTIONS
+    setvbuf(stdout, NULL, _IONBF, 0);   /* a node reset that goes wrong must not take the output with it */
+#endif
+    const char *which = argc > 1 ? argv[1] : "session";
+    unsigned i;
+#ifdef PAIR_REAL_DRIVER
+    vb_ext_set_reset_hook(combined_reset);
+    vb_ext_set_tick_hook(combined_tick);
+#endif
+    if (argc > 2 && strcmp(which, "tick_phases") != 0) g_param = strtoul(argv[2], NULL, 10);
+    if (argc > 3 && strcmp(which, "tick_phases") != 0) g_pass_mask = (unsigned)strtoul(argv[3], NULL, 10);
+    if (argc > 5 && strcmp(which, "tick_phases") != 0) g_pass_end = (unsigned)strtoul(argv[5], NULL, 10);
+    if (argc > 4 && strcmp(which, "tick_phases") != 0) ev_tick_phase_us = (unsigned)strtoul(argv[4], NULL, 10);   /* the EV's tick phase against the SE's, in us (multiples of 10) */
+    if (strcmp(which, "list") == 0) {
+        for (i = 0; i < sizeof SCENARIOS / sizeof SCENARIOS[0]; i++) printf("%s\n", SCENARIOS[i].name);
+        return 0;
+    }
+    if (strcmp(which, "tick_phases") == 0 && argc >= 4) {
+        sc_tick_phases((unsigned)atoi(argv[2]), (unsigned)atoi(argv[3]));
+    } else {
+        for (i = 0; i < sizeof SCENARIOS / sizeof SCENARIOS[0]; i++) {
+            if (strcmp(which, SCENARIOS[i].name) == 0) { SCENARIOS[i].fn(); break; }
+        }
+        if (i == sizeof SCENARIOS / sizeof SCENARIOS[0]) { fprintf(stderr, "unknown scenario %s\n", which); return 2; }
+    }
+    if (getenv("PAIR_FRAMES_FROM_MS")) {   /* the frames of the log from that time on, with the status bytes of 0..3 */
+        unsigned long from = MS(strtoul(getenv("PAIR_FRAMES_FROM_MS"), NULL, 10)), n = vb_frame_count(0), j;
+        for (j = 0; j < n; j++) {
+            const vb_frame_t *f = vb_frame(0, j);
+            unsigned k;
+            if (frame_start_us(f) < from) continue;
+            printf("  #%lu %9.3f ms id %2u:", j, frame_start_us(f) / 1e3, f->id);
+            for (k = 0; k < f->nbytes; k++) printf(" %02X", f->bytes[k]);
+            printf("%s\n", f->nbytes ? "" : " (no response)");
+        }
+    }
+    if (getenv("PAIR_VERBOSE")) {   /* what the nodes did, when, and what they said: for working out why a check failed */
+        dump_changes();
+        print_console("SE", nodes[SE_N]->hal);
+        print_console("EV", nodes[EV_N]->hal);
+    }
+    if (strcmp(which, "list") != 0 && strcmp(which, "rti_pass_budget") != 0) {   /* an invariant of every scenario: the contactor is not closed long while S2 is open (the pass-length scenario breaks the session on purpose) */
+        CHECK(max_exposed_us <= 3000000UL, "the SE's contactor stayed closed for %.3f s while the EV's S2 was open (TSEopen is 3 s)", max_exposed_us / 1e6);
+        if (max_exposed_us > 100000UL) INFO("the contactor was closed with S2 open for up to %.3f s", max_exposed_us / 1e6);
+    }
+    if (strcmp(which, "list") != 0 && strcmp(which, "bus_fuzz") != 0) {   /* invariants of every scenario but the fuzzed bus */
+        (void)audit_first_pages(which);
+        audit_sequence(which);
+    }
+    printf("pair %s: %d checks, %d failures\n", which, checks, failures);
+    return failures ? 1 : 0;
+}

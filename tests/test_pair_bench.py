@@ -1,0 +1,684 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware
+"""The pair bench: the SE and the EV role of lincp in one process on one virtual LIN bus (tests/pair/, tools/build_pair.py).
+
+Each scenario of tests/pair/pair_main.c runs in its own process (the layer keeps its state in globals). A scenario that carries a `REQ:` tag shows
+requirements of the standard; the others describe what the ported layer does. The checks compare with the standard's tables typed in oracle/.
+
+A scenario can show that the layer does something the standard does not allow. Those results are listed in KNOWN_DEVIATIONS with the text of the
+check that fails; the test passes while exactly those checks fail and fails when one of them stops failing (a fixed defect must leave the list)
+or another check fails. Each entry is an open finding, not a statement that the behaviour is right. The deviations that were fixed on 2026-11-26 left the list;
+PairBenchAppliedFixes (run where the workspace's record of those changes is present) takes each fix out again and requires its deviation to come back.
+
+    python3 -I -m unittest discover -s tests -p "test_pair_bench.py"     (from the root of this tree; builds the bench first, about half a minute)
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from reqtag import req  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(ROOT, "host", "build", "pair")
+OUT_REAL = os.path.join(ROOT, "host", "build", "pair_real")
+OUT_REAL_XET = os.path.join(ROOT, "host", "build", "pair_real_xet256")
+EXE = os.environ.get("PAIR_BENCH_EXE") or os.path.join(OUT, "pair_bench")
+EXE_REAL = os.path.join(OUT_REAL, "pair_bench")
+RESULTS = os.path.join(OUT, "results")
+CC = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+SCENARIO_TIMEOUT = 600
+
+# scenario -> the texts of the checks that fail today, and why it matters (one line each: the list of open findings)
+KNOWN_DEVIATIONS = {
+    "ev_ramp_down": {
+        "the supply was interrupted": "Asked to stop charging, the EV writes EvStatusOp = Deny_V at once (and hands its application a limit of 0); the SE, reading Deny_V, opens the contactor "
+                                      "74 ms later, while the bench's charger (20 A/s) still draws nearly 30 A. 9.7.4.1 has the EV bring the load to 1 A or less before it interrupts: "
+                                      "that needs a load-current reading the HAL does not have, or a fixed wait the standard does not give (still open).",
+    },
+}
+
+# the two scenarios whose result depends on where in the Op schedule's cycle the silence begins: swept over the cycle (offsets in ms)
+CYCLE_SWEEP = {"ev_no_headers_s2_closed": (0, 25, 50, 75, 100, 125, 150, 175), "se_no_responses_contactor_closed": (0, 25, 50, 75, 100, 125, 150, 175)}
+TICK_PHASES = ((0, 0), (250, 0), (500, 0), (750, 0), (0, 500), (330, 500), (990, 990))   # (EV phase, SE phase) in us; the bench steps 10 us
+
+
+def build(real=False, port="s12g96"):
+    r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "build_pair.py")] + (["--driver", "real", "--port", port] if real else []), cwd=ROOT,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("build_pair.py failed:\n" + (r.stdout + r.stderr)[-3000:])
+
+
+def setUpModule():
+    if not CC:
+        raise unittest.SkipTest("no C compiler")
+    if not os.path.exists(os.path.join(ROOT, "open-lincp-stack", "tests", "bench", "vbus.c")):
+        raise unittest.SkipTest("open-lincp-stack/ (export of the pinned open LIN stack, tools/open_stack.py fetch) is missing")
+    if os.environ.get("PAIR_BENCH_EXE") is None:
+        build()
+    os.makedirs(RESULTS, exist_ok=True)
+
+
+def run_scenario(name, *args, **kw):
+    exe, results = kw.get("exe", EXE), kw.get("results", RESULTS)
+    r = subprocess.run([exe, name] + [str(a) for a in args], cwd=ROOT, capture_output=True, text=True, timeout=SCENARIO_TIMEOUT)
+    text = r.stdout + r.stderr
+    os.makedirs(results, exist_ok=True)
+    with open(os.path.join(results, "%s%s.txt" % (name, "".join("_%s" % a for a in args))), "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return r.returncode, text
+
+
+def failures_of(text):
+    return [l.split(": ", 1)[1] if ": " in l else l for l in text.splitlines() if l.startswith("FAIL ")]
+
+
+class PairBench(unittest.TestCase):
+    """The scenarios on the build with the bus model's own driver functions."""
+    exe, results = None, None   # None: the module's EXE and RESULTS
+
+    def check_scenario(self, name, *args):
+        code, text = run_scenario(name, *args, exe=self.exe or EXE, results=self.results or RESULTS)
+        self.assertNotIn("ERROR: AddressSanitizer", text, text[-3000:])
+        self.assertNotIn("runtime error", text, text[-3000:])
+        self.assertIn("pair %s:" % name, text, text[-2000:])
+        fails = failures_of(text)
+        known = KNOWN_DEVIATIONS.get(name, {})
+        unexpected = [f for f in fails if not any(k in f for k in known)]
+        self.assertEqual(unexpected, [], "unexpected failures in %s:\n%s" % (name, text[-3000:]))
+        for k in known:
+            self.assertTrue(any(k in f for f in fails), "the known deviation %r of %s did not show: a fixed defect leaves KNOWN_DEVIATIONS" % (k, name))
+        return text
+
+
+def _make(name):
+    def test(self):
+        self.check_scenario(name)
+    test.__name__ = "test_" + name
+    return test
+
+
+# (test name, scenario, arguments)
+SCENARIOS = [(n, n, ()) for n in ("session", "se_starts_ver_in_time", "ev_ready_in_time", "wire_is_valid", "publishers", "ev_never_sends_headers", "status_signals",
+                                  "schedule_frames", "ev_no_headers_s2_closed", "se_no_responses_contactor_closed", "se_no_responses_contactor_open", "se_silent_ev_from_plug_in",
+                                  "ev_no_headers_s2_open", "cp_level_12_while_charging", "cp_level_0_while_charging", "identity_arrives", "checksum_faults",
+                                  "se_restarts_on_ev_not_available", "se_init_restart_storm", "ev_restarts_on_se_not_available", "closing_times", "ev_stops_and_resumes", "se_stops",
+                                  "cp_glitch_is_ignored", "cp_level_9_stays", "schedule_repetition", "id_protocol", "id_content", "data_values", "data_pages_on_wire", "current_signals", "current_adaptation", "se_ramp_down", "se_resumes_during_ramp_down", "se_fault_stop", "se_keeps_ev_minimum", "ev_ramp_down", "session_end_by_user", "j3068_2_values", "j3072_pages_on_wire", "j3072_protocol", "se_power_outage", "replug", "signal_values", "init_handshake", "op_frames_by_version", "init_values_are_valid",
+                                  "driver_counters", "console_commands")]
+SCENARIOS += [("current_coding_types_match", "current_coding", (48,)), ("coding_tracks_types_match", "coding_tracks", (48,)), ("plug_codings_reference", "plug_codings", (48,)), ("pwm_duty_cap_reference", "pwm_duty_cap", (32,)), ("ver_outcome_nominal", "ver_outcome", (0,)), ("init_outcome_nominal", "init_outcome", (0,)),
+              ("rti_pass_0", "rti_pass_budget", (0,)), ("rti_pass_200", "rti_pass_budget", (200,)), ("rti_pass_400", "rti_pass_budget", (400,)),
+              ("bus_fuzz_1", "bus_fuzz", (1,)), ("bus_fuzz_2", "bus_fuzz", (2,)), ("bus_fuzz_3", "bus_fuzz", (3,))]
+
+
+def _make(label, name, args):
+    def test(self):
+        self.check_scenario(name, *args)
+    test.__name__ = "test_" + label
+    return test
+
+
+@unittest.skipUnless(os.environ.get("PAIR_BENCH_EXE") is None, "the real-driver build is made here")
+class PairBenchRealDriver(PairBench):
+    """The same scenarios, the same expectations, on the build in which each node has the open core's S12 SCI port (through this board's glue, ports/s12g96/src/lin_driver)
+    on its own register-level model (the open LIN stack's tests/ports/s12-sci/sim): the layer over the real byte engine, the engine's interrupts and 500 us tick, the models' own checks
+    (ownership of the engine's fields, no register access outside the engine, the engine only entered with the interrupt mask set) running throughout."""
+    exe = EXE_REAL
+    results = os.path.join(OUT_REAL, "results")
+
+    @classmethod
+    def setUpClass(cls):
+        build(real=True)
+
+    def test_rti_pass_threshold(self):
+        """Where the cliff is: the session still establishes in its first control sequence with a pass of 440 us and does not with 600 us (the engine's byte time is 521 us). The measured threshold goes to
+        results/rti_pass_threshold.txt. This is the BUDGET for the application's RTI pass, with the models' latencies; the pass's real length on the HC12 is a bench measurement."""
+        def charges(us):
+            code, text = run_scenario("rti_pass_budget", us, exe=self.exe, results=self.results)
+            m = re.search(r"contactor (\d) EV state (\w) failed sequences (\d+)", text)
+            self.assertIsNotNone(m, text[-1500:])
+            return m.group(1) == "1" and m.group(2) == "C" and m.group(3) == "0"   # in the first control sequence (the SE restarts after a Ver Error since 2026-12-21)
+        self.assertTrue(charges(440), "a pass of 440 us stops the session")
+        self.assertFalse(charges(600), "a pass of 600 us (longer than a byte) did not stop the session: the bench no longer shows the cliff")
+        threshold = next((us for us in range(440, 601, 20) if not charges(us)), None)
+        print("\nRTI pass: the session first fails at %s us (the models' latencies; byte time 521 us)" % threshold)
+        with open(os.path.join(self.results, "rti_pass_threshold.txt"), "w", encoding="utf-8") as fh:
+            fh.write("first failing pass (us): %s\n" % threshold)
+
+
+class PairBenchXet256Driver(PairBenchRealDriver):
+    """The same scenarios and the RTI-pass cliff on the build whose nodes use the XET256 port's glue (ports/s12xet256/src/lin_driver, s12xet256_lin_config.h) on the
+    model of the MC9S12XET256: its PIT tick, its interrupt module's levels (every LIN vector at level 1), its register map. The board's LIN is SCI2; here the SE takes
+    SCI0 and the EV SCI1, because the bench numbers its two nodes as hardware instances 0 and 1 (the port code is the same for each SCI)."""
+    exe = os.path.join(OUT_REAL_XET, "pair_bench")
+    results = os.path.join(OUT_REAL_XET, "results")
+
+    @classmethod
+    def setUpClass(cls):
+        build(real=True, port="s12xet256")
+
+
+for _label, _name, _args in SCENARIOS:
+    setattr(PairBench, "test_" + _label, _make(_label, _name, _args))
+    setattr(PairBenchRealDriver, "test_" + _label, _make(_label, _name, _args))
+
+
+class PairBenchSweeps(unittest.TestCase):
+    def test_scenario_list_is_complete(self):
+        r = subprocess.run([EXE, "list"], capture_output=True, text=True)
+        listed = set(r.stdout.split()) - {"bringup"}
+        tested = {name for _l, name, _a in SCENARIOS} | {v[2] for v in VARIANTS} | set(WATCHDOG_SCENARIOS)
+        self.assertEqual(listed, tested, "a scenario of pair_main.c has no test, or a test names none")
+
+    def test_session_completes_at_every_tick_phase(self):
+        for ev, se in TICK_PHASES:
+            code, text = run_scenario("tick_phases", ev, se)
+            self.assertEqual(failures_of(text), [], "EV phase %d us, SE phase %d us:\n%s" % (ev, se, text[-1500:]))
+
+    def test_the_wait_before_opening_over_the_whole_cycle(self):
+        """The two TnoLIN measurements again at several points of the Op schedule's cycle: the shortest wait seen and the longest, so a reader sees how
+        far from 2 s the early opening gets and that the 3 s limit holds throughout."""
+        seen = {}
+        for name, offsets in CYCLE_SWEEP.items():
+            waits = []
+            for off in offsets:
+                code, text = run_scenario(name, off)
+                m = re.search(r"info: (?:EV opened S2|SE opened the contactor) ([0-9.]+) s after", text)
+                self.assertIsNotNone(m, "%s at +%d ms: no opening seen\n%s" % (name, off, text[-1500:]))
+                waits.append(float(m.group(1)))
+                self.assertFalse([f for f in failures_of(text) if "TEVopen" in f or "TSEopen" in f], "%s at +%d ms: the 3 s limit failed" % (name, off))
+            seen[name] = (min(waits), max(waits))
+        print("\nTnoLIN waits over the cycle (s): " + ", ".join("%s min %.3f max %.3f" % (k, v[0], v[1]) for k, v in sorted(seen.items())))
+        with open(os.path.join(RESULTS, "tnolin_sweep.txt"), "w", encoding="utf-8") as fh:
+            for k, v in sorted(seen.items()):
+                fh.write("%s min %.3f max %.3f\n" % (k, v[0], v[1]))
+
+
+# The layer with lines changed, built into its own directory, and the scenario run on it. "fail": the scenario is meant to see the change (a mutation test
+# of the bench); "pass": the changed layer plays a peer that behaves in a way the standard has a rule for, and the scenario shows the other node's reaction;
+# "known": the same, and the checks listed fail today (known deviations of the layer: each is a finding, and the test fails when one stops failing).
+# a socket-outlet SE and an EV, both rated 80 A, with the 63 A coding (the plug's) on both sides: the coding counts (a socket-outlet never rules out an EV cable assembly)
+OUTLET_63 = [("include/config.h", "#define SE_MAX_CURRENT_L 48", "#define SE_MAX_CURRENT_L 80"), ("include/config.h", "#define SE_MAX_CURRENT_N 48", "#define SE_MAX_CURRENT_N 80"),
+             ("include/config.h", "#define EV_MAX_CURRENT_L 48", "#define EV_MAX_CURRENT_L 80"), ("include/config.h", "#define EV_MAX_CURRENT_N 48", "#define EV_MAX_CURRENT_N 80"),
+             ("include/config.h", "#define SE_CONNECTOR_CODING_A 32", "#define SE_CONNECTOR_CODING_A 63"), ("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_SE_OUTLET ")]
+# a three-phase SE build that provides contact 1 only (SeMaxCurrentL2 = L3 = 0; the configuration has no macro for it)
+CASE_C_63 = [e for e in OUTLET_63 if "SE_CONNTP" not in e[1]]   # the same ratings and coding, with the SE's J3068 AC6 connector (case C) and matching types
+SE_CONTACT_1_ONLY = ("src/lin-cp.c", "SeMaxAmpsL2[ch] = SP(SE_MAX_CURRENT_L,0); SeMaxAmpsL3[ch] = SP(SE_MAX_CURRENT_L,0);", "SeMaxAmpsL2[ch] = 0; SeMaxAmpsL3[ch] = 0;")
+# a fault of the EV for the Q3 variants: EvStatusInit = Complete written with the version choice, in schedule Ver
+EV_INIT_COMPLETE_IN_VER = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);",
+                           "        EvStatusVer[ch] = Complete;\n        LW(ch, l_u8, EvStatusInit, Complete);\n        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);")
+# a fault of the EV for a Q3 variant: EvStatusVer = Error written with a valid choice
+EV_VER_ERROR_WITH_CHOICE = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);",
+                            "        EvStatusVer[ch] = Error2bit;\n        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);")
+VARIANTS = [
+    # (name, [(file under lincp/, old text, new text)], scenario, args, ("fail", text of the failing check) or ("pass", None) or ("known", [texts]))
+    ("tnolin_4_s", [("include/lin-cp.h", "#define  T_NOLIN       2*RTI_TICKS_PER_SECOND", "#define  T_NOLIN       4*RTI_TICKS_PER_SECOND")],
+     "ev_no_headers_s2_closed", (), ("fail", "TEVopen is 3 s")),
+    ("se_ignores_cp_12", [("src/pilot.c", "if ((Evse_State[ch] != EVSE_A0) && (Pilot_Voltage[ch] == STATE_A)) {", "if ((Evse_State[ch] != EVSE_A0) && (Pilot_Voltage[ch] == STATE_I)) {")],
+     "cp_level_12_while_charging", (), ("fail", "did not open the contactor when the pilot read +12 V")),
+    ("se_starts_not_available", [("src/lin-cp.c", "SeStatusVer[ch] = Incomplete; SeStatusInit[ch] = Incomplete; SeStatusOp[ch] =Incomplete; // 3 = Not Available",
+                                  "SeStatusVer[ch] = NotAvail_2bit; SeStatusInit[ch] = Incomplete; SeStatusOp[ch] =Incomplete; // 3 = Not Available")],
+     "se_starts_ver_in_time", (), ("fail", "start values are 0 0 0")),
+    # the fixes of 2026-12-20 (the semantics model's first check of v2, Q2-Q4), each taken out again; the scenario named shows the deviation
+    # Q2, J3068 9.5.2.3 with 10.2.1.2: the EV reads the SE's selection in SeStatus for the first time (a delayed start) and takes it for a change of version
+    ("q2_first_se_selection_read_as_a_change", [("src/lin-cp.c", "      } else if (SeCommVer[ch] == NotAvail_8bit && received_ver == EvCommVer[ch]) {", "      } else if (0) {")],
+     "schedule_repetition", (), ("fail", "in a start delayed by a silent EV")),
+    # Q3, J3068 9.5.2.1: an EV that shows EvStatusInit = Complete in Ver (a fault of the EV, made here); the SE does not complete with it ...
+    ("ev_shows_init_complete_in_ver", [EV_INIT_COMPLETE_IN_VER], "ver_outcome", (7,), ("known", ["EvVersionList responses show EvStatusInit"])),
+    # J3068 9.5.2.1 with 10.3.2.1 (project decision, 2026-12-20): with that EV the SE waits for Tver; an SE that writes Error at once shows
+    ("se_errors_at_once_on_unexpected_ev_statuses", [EV_INIT_COMPLETE_IN_VER, ("src/lin-cp.c", "             10.3.2.1) writes SeStatusVer = Error. The EV may still reach its start values within Tver. */\n",
+                                                     "             10.3.2.1) writes SeStatusVer = Error. The EV may still reach its start values within Tver. */\n          SeStatusVer[ch] = Error2bit;\n")],
+     "ver_outcome", (7,), ("fail", "before Tver (5 s) ran out: on unexpected EV statuses it waits")),
+    # ... unless its precondition tests its own statuses, as before the fix
+    ("q3_se_tests_its_own_statuses", [EV_INIT_COMPLETE_IN_VER, ("src/lin-cp.c", "&& EvStatusInit[ch] == Incomplete && EvStatusOp[ch] == Deny_V)) {", "&& SeStatusInit[ch] == Incomplete && SeStatusOp[ch] == Deny_V)) {")],
+     "ver_outcome", (3,), ("fail", "the SE wrote SeStatusVer = Complete although the selection failed")),
+    # Q3, J3068 9.5.2.3: the SE completes only on EvStatusVer = Complete. An EV that writes EvStatusVer = Error together with a valid choice (a fault, made here):
+    # the SE does not complete and writes Error at Tver ...
+    ("ev_writes_error_with_its_choice", [EV_VER_ERROR_WITH_CHOICE], "ver_outcome", (7,), ("pass", None)),
+    # ... unless it completes on any EvStatusVer, as before the fix
+    ("q3_se_completes_on_any_ev_status", [EV_VER_ERROR_WITH_CHOICE, ("src/lin-cp.c", "              } else if (EvStatusVer[ch] == Complete) {\n                SeCommVer[ch] = EvCommVer[ch];", "              } else if (1) {\n                SeCommVer[ch] = EvCommVer[ch];")],
+     "ver_outcome", (7,), ("fail", "the SE wrote SeStatusVer = Complete although the selection failed")),
+    # Q4, J3068 10.7.2.2 in every phase once the EV has answered: TnoLIN armed in Op only, as before the fix (no restart when the EV goes silent in Init)
+    ("q4_tnolin_only_in_op", [("src/lin-cp.c", "        schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);   /* J3068 10.7.2.2: a response */\n        ReadEvVersionListSignals(ch);", "        ReadEvVersionListSignals(ch);"),
+                              ("src/lin-cp.c", "      if (LFT(ch, EvStatus) || LFT(ch, EvMaxVoltages) || LFT(ch, EvMaxMinCurrents) || LFT(ch, EvMinVoltages)) {\n        schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);", "      if (0) {\n        schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);"),
+                              ("src/lin-cp.c", "  if (SchedulePicker[ch] == RunVer || SchedulePicker[ch] == RunInit || SchedulePicker[ch] == RunOp) {", "  if (SchedulePicker[ch] == RunOp) {")],
+     "se_no_responses_contactor_open", (), ("fail", "the SE did not restart with no response for more than TnoLIN")),
+    # J3068 10.7.2.2 only once the EV has answered (project decision, 2026-12-20): TnoLIN armed from the first header, as on 2026-12-20 before the ruling
+    ("q4_tnolin_armed_before_any_response", [("src/lin-cp.c", "      unschedule(init_timeout(ch));\n      unschedule(op_timeout(ch));\n", "      unschedule(init_timeout(ch));\n      schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);\n")],
+     "se_silent_ev_from_plug_in", (), ("fail", "before Tver: no control sequence has started")),
+    # Q4, J3068 10.3.2.1 with 9.5.2.4: an SeStatusVer = Error turned into Complete without a restart
+    # (Q4's "no Error turned into Complete" has no variant since 2026-12-20: with the SE waiting on the EV's statuses no scenario has an SE Error followed by a ready EV;
+    # audit_sequence still judges it in every scenario. A scenario with an EV whose choice comes after Tver is owed.)
+    # Q4: TnoLIN left running when the sequence ends (CP level 12): the SE restarted Ver 2 s after the plug came out
+    ("q4_tnolin_left_running_at_cp_12", [("src/lin-cp.c", "      unschedule(op_timeout(ch));   /* no control sequence", "      /* no control sequence")],
+     "replug", (), ("fail", "with CP still at 12 V (9.4.1.2")),
+    # J3068 10.3.2.1 with 9.4.1.2 (project decision, 2026-12-21): the SE holds its Ver Error for 2 s, then restarts; without that, an EV that answers only
+    # after the SE's Error waits on it for ever and the pair never charges
+    ("se_holds_ver_error_for_ever", [("src/lin-cp.c", "        schedule_if_unscheduled(T_VER_HOLD, ver_hold(ch), NULL);", "        ;")],
+     "se_silent_ev_from_plug_in", (), ("fail", "should hold SeStatusVer = Error for 2 s, then restart")),
+    # J3068 9.4.1.2 with 10.4.2.1: a restart from Init back to Ver ends that control sequence's Tinit; left running, it runs out in a later sequence and the SE
+    # writes SeStatusInit = Error (seen on 2026-12-21 in another SE, which then latched V:02 I:02 O:00 behind an EV restarting about every 100 ms)
+    ("tinit_left_running_across_restarts", [("src/lin-cp.c", "      schedule_and_reset(T_VER, version_timeout(ch), NULL);\n      unschedule(init_timeout(ch));\n",
+                                             "      schedule_and_reset(T_VER, version_timeout(ch), NULL);\n")],
+     "se_init_restart_storm", (), ("fail", "a Tinit of an earlier control sequence ran out in a later one")),
+    # J3068/1 7.2.2.4, 7.2.2.6: a restart sets the page pointer back to the control page (fixed 2026-12-20); without that, the first cycle after it starts part-way
+    ("page_pointer_survives_restart", [("src/ids_handler.c", "  xmit_pgs_indx[ch] = 0;   /* the control page preloaded below is page index 0 */\n", ""),
+                                       ("src/j3072_handler.c", "  xmit_pgs_indx[ch] = 0;   /* the control page preloaded below is page index 0 */\n", "")],
+     "ev_restarts_on_se_not_available", (), ("fail", "paged cycles did not begin with the first page")),
+    ("ev_id_pages_out_of_order", [("src/ids_handler.c", "{ 0, 1, 2, 3, 17, 18, 19, 20, 21, 22, 26,", "{ 0, 2, 1, 3, 17, 18, 19, 20, 21, 22, 26,")],
+     "id_protocol", (), ("fail", "pages out of order within a cycle")),
+    ("ev_vin_one_character_late", [("src/ids_handler.c", "    case 1:\n      source_ptr = (uint8_t * _FAR_ ) (act_ids_xmit[ch]->s).EvVIN;", "    case 1:\n      source_ptr = (uint8_t * _FAR_ ) (act_ids_xmit[ch]->s).EvVIN + 1;")],
+     "id_content", (), ("fail", "EvVIN: the pages carry")),
+    ("ev_voltage_bytes_swapped", [("src/ids_handler.c", "      buffer[0] = ((act_data_xmit[ch]->v).EvHVESSVoltage) & 0xFF;", "      buffer[0] = ((act_data_xmit[ch]->v).EvHVESSVoltage >> 8) & 0xFF;"),
+                                  ("src/ids_handler.c", "      buffer[1] = ((act_data_xmit[ch]->v).EvHVESSVoltage >> 8) & 0xFF;", "      buffer[1] = ((act_data_xmit[ch]->v).EvHVESSVoltage) & 0xFF;")],
+     "data_pages_on_wire", (), ("fail", "page 104 EvHVESSVoltage")),
+    ("ev_vref_bytes_swapped", [("src/j3072_handler.c", "      buffer[0] = ((act_cert_xmit[ch]->v).EvVRefL1N) & 0xFF;", "      buffer[0] = ((act_cert_xmit[ch]->v).EvVRefL1N >> 8) & 0xFF;"),
+                               ("src/j3072_handler.c", "      buffer[1] = ((act_cert_xmit[ch]->v).EvVRefL1N >> 8) & 0xFF;", "      buffer[1] = ((act_cert_xmit[ch]->v).EvVRefL1N) & 0xFF;")],
+     "j3072_pages_on_wire", (), ("fail", "page 5 EvVRefL1N")),
+    # the value tables of J3068/2 6.1: a reserved mode code, and a start value that is not the standard's
+    ("ev_mode_ack_reserved_code", [("src/lin-cp.c", "  LW(ch, l_u8, EvPwrCtrlModeAck, 0xFF);", "  LW(ch, l_u8, EvPwrCtrlModeAck, 0xE8);")],
+     "j3068_2_values", (), ("fail", "EvPwrCtrlModeAck = E8")),
+    ("ev_grid_code_modified_at_start", [("src/lin-cp.c", "  LW(ch, l_bool, EvGridCodeStatusMod, TRUE);", "  LW(ch, l_bool, EvGridCodeStatusMod, FALSE);")],
+     "j3068_2_values", (), ("fail", "does not show the standard's start value")),
+    # the single-phase configuration (SINGLE_PHASE in config.h, a configuration option: project decision, 2026-12-02): 8.3.12.3, the contacts the EV does not wire read zero
+    # (changed 2026-12-02); before, they showed Not Available
+    ("single_phase_configuration", [("include/config.h", "//#define SINGLE_PHASE\n", "#define SINGLE_PHASE\n")], "current_signals", (), ("pass", None)),
+    # a peer whose answer the standard has a rule for
+    ("ev_selects_a_version_the_se_lacks", [("src/protocol_version_handler.c", "      chosen_pver = pversions_list[i];", "      chosen_pver = 7;")],
+     "ver_outcome", (3,), ("pass", None)),
+    ("ev_shares_no_version_with_the_se", [("src/protocol_version_handler.c", "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };",
+                                           "#ifdef EV_CONFIG\nconst uint8_t pversions_list[] = { 5, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#else\n"
+                                           "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#endif"),
+                                          ("src/protocol_version_handler.c", "check_rcvd_pvers(ch, PVER_BASE))  {", "check_rcvd_pvers(ch, 99))  {")],
+     "ver_outcome", (3,), ("pass", None)),
+    ("se_signals_deny_v", [("src/lin-cp.c", "      SeStatusOp[ch] = (se_supply_permitted_p(ch) && ", "      SeStatusOp[ch] = ((GetCurrentRTITime() <= 4000) && se_supply_permitted_p(ch) && ")],
+     "ev_follows_deny_v", (), ("pass", None)),
+    # the version handshake (9.5.2.3, 9.5.3.2: the EV writes the choice and Complete together, the SE acts on that): an SE that waits for EvStatusVer = Complete
+    # before it writes its own now gets it, and the selection completes
+    ("se_waits_for_the_evs_complete", [("src/lin-cp.c", "            if (check_pver_supported(EvCommVer[ch])) // EV picked a supported version",
+                                        "            if (check_pver_supported(EvCommVer[ch]) && EvStatusVer[ch] != Complete) {\n            } else if (check_pver_supported(EvCommVer[ch])) // EV picked a supported version")],
+     "ver_outcome", (0,), ("pass", None)),
+    # 9.5.3.1 read with 9.5.1.1 (project decision, 2026-12-01): an SE whose SeStatusInit reads Error at the start of Ver; the EV waits for Tver instead of writing Error at once
+    ("se_shows_init_error_for_2_s", [("src/lin-cp.c", "  LW(ch, l_u8, SeStatusInit, SeStatusInit[ch]);", "  LW(ch, l_u8, SeStatusInit, (GetCurrentRTITime() < 2500) ? Error2bit : SeStatusInit[ch]);")],
+     "ev_waits_for_tver", (1,), ("pass", None)),
+    ("se_shows_init_error_throughout", [("src/lin-cp.c", "  LW(ch, l_u8, SeStatusInit, SeStatusInit[ch]);", "  LW(ch, l_u8, SeStatusInit, Error2bit);")],
+     "ev_waits_for_tver", (2,), ("pass", None)),
+    # the page counts (the count leaves the control page out, receivers strict: project decision, 2026-11-29): a peer that still counts the control page never completes
+    # the paged stage with this layer, in either direction (its own receiver expects the old count too)
+    ("ev_counts_the_control_page", [("src/ids_handler.c", "#define CONTROL_PAGE_COUNTED 0U", "#ifdef EV_CONFIG\n#define CONTROL_PAGE_COUNTED 1U\n#else\n#define CONTROL_PAGE_COUNTED 0U\n#endif")],
+     "id_protocol", (), ("fail", "the exchange did not reach the data stage")),
+    ("se_counts_the_control_page_in_j3072", [("src/j3072_handler.c", "#define CONTROL_PAGE_COUNTED 0U", "#ifdef EV_CONFIG\n#define CONTROL_PAGE_COUNTED 0U\n#else\n#define CONTROL_PAGE_COUNTED 1U\n#endif")],
+     "j3072_protocol", (), ("fail", "the exchange did not complete")),
+    # 9.6.2.5: an EV whose smallest current is 10 A; 6 A asked of the SE comes out as 10 A on the wire. And the same without the layer's clamp: the bench sees it
+    ("ev_needs_at_least_10_a", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10")],
+     "se_keeps_ev_minimum", (), ("pass", None)),
+    ("se_without_the_minimum_clamp", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10"),
+                                      ("src/lin-cp.c", "  if ((v > 0U) && (v < ev_min)) v = ev_min;   /* management: never between 0 and the EV's minimum */\n", "")],
+     "se_keeps_ev_minimum", (), ("fail", "9.6.2.5: the SE wrote SeAvailableCurrentL1 between 0 and EvMinCurrentL1")),
+    # 9.7.3.4, 9.7.3.5 (project decision, 2026-12-02): the coding (32 A on the bench's cord) limits the SE's offer and the EV's load unless the connection types rule out an adapter
+    ("current_coding_se_type_1_connector", [("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")], "current_coding", (32,), ("pass", None)),
+    ("current_coding_ev_sends_no_type", [("include/config.h", "#define EV_CONNTP CONNTP_TYPE_2\n", "#define EV_CONNTP CONNTP_NOTSPECIFIED\n")], "current_coding", (32,), ("pass", None)),
+    ("current_coding_se_socket_outlet", [("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_SE_OUTLET ")], "current_coding", (32,), ("pass", None)),
+    ("current_coding_100_a_types_match", [("include/config.h", "#define SE_MAX_CURRENT_L 48", "#define SE_MAX_CURRENT_L 100"), ("include/config.h", "#define SE_MAX_CURRENT_N 48", "#define SE_MAX_CURRENT_N 100"),
+                 ("include/config.h", "#define SE_CONNECTOR_CODING_A 32", "#define SE_CONNECTOR_CODING_A 63"), ("include/config.h", "#define EV_MAX_CURRENT_L 48", "#define EV_MAX_CURRENT_L 100"),
+                 ("include/config.h", "#define EV_MAX_CURRENT_N 48", "#define EV_MAX_CURRENT_N 100")], "current_coding", (100,), ("pass", None)),
+    ("current_coding_100_a_type_1_connector", [("include/config.h", "#define SE_MAX_CURRENT_L 48", "#define SE_MAX_CURRENT_L 100"), ("include/config.h", "#define SE_MAX_CURRENT_N 48", "#define SE_MAX_CURRENT_N 100"),
+                 ("include/config.h", "#define SE_CONNECTOR_CODING_A 32", "#define SE_CONNECTOR_CODING_A 63"), ("include/config.h", "#define EV_MAX_CURRENT_L 48", "#define EV_MAX_CURRENT_L 100"),
+                 ("include/config.h", "#define EV_MAX_CURRENT_N 48", "#define EV_MAX_CURRENT_N 100"), ("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")], "current_coding", (63,), ("pass", None)),
+    # the 63 A coding where it counts (a socket-outlet SE: the plug of an EV cable assembly carries it) is 70 A on two wires, and Init says whether the session is
+    # two-wire (project decision, 2026-12-02): the SE provides contact 1 only (SeMaxCurrentL2 = L3 = 0) or the EV draws single-phase only (EvMaxCurrentL2 = L3 = Not Available);
+    # three-phase on both sides stays at 63 A. Both nodes are rated 80 A, so only the coding limits. 8.3.21.3: L1 and N above 63 A only with L2 and L3 at 0.
+    ("current_coding_outlet_63_a_three_phase", OUTLET_63 , "current_coding", (63,), ("pass", None)),
+    ("plug_codings_outlet_80_a", OUTLET_63, "plug_codings", (63,), ("pass", None)),
+    ("plug_codings_case_c_80_a", CASE_C_63, "plug_codings", (80,), ("pass", None)),
+    ("plug_codings_48_a_exceeded", CASE_C_63 + [("src/pilot.c", "return (coded_amps == 32U) || (coded_amps == 63U);", "return (coded_amps == 32U) || (coded_amps == 48U) || (coded_amps == 63U);")],
+     "plug_codings", (80,), ("fail", "SeAvailableCurrentL1 did not become 48 A on the wire")),
+    ("plug_codings_0_a_refused", [("src/evse_smarts.c", " ||\n                     (coded_amps == LINCP_CODING_0_A))) return FALSE;", ")) return FALSE;")],
+     "plug_codings", (48,), ("fail", "lincp_se_set_connector_coding(0, 254) was refused")),
+    ("current_coding_outlet_63_a_ev_single_phase", OUTLET_63 + [("include/config.h", "//#define SINGLE_PHASE\n", "#ifdef EV_CONFIG\n#define SINGLE_PHASE\n#endif\n")],
+     "current_coding", (70,), ("pass", None)),
+    ("current_coding_outlet_63_a_se_contact_1_only", OUTLET_63 + [SE_CONTACT_1_ONLY], "current_coding", (70,), ("pass", None)),
+    ("current_coding_outlet_63_a_both_single_phase", OUTLET_63 + [("include/config.h", "//#define SINGLE_PHASE\n", "#define SINGLE_PHASE\n")], "current_coding", (70,), ("pass", None)),
+    ("current_coding_two_wire_from_the_build_only", OUTLET_63 + [("include/config.h", "//#define SINGLE_PHASE\n", "#ifdef EV_CONFIG\n#define SINGLE_PHASE\n#endif\n"),
+     ("src/lin-cp.c", "bool lin_cp_two_wire(uint8_t ch) { return two_wire_init[ch] || SP(FALSE, TRUE); }", "bool lin_cp_two_wire(uint8_t ch) { (void)ch; (void)two_wire_init; return SP(FALSE, TRUE); }")],
+     "current_coding", (70,), ("fail", "9.7.3.5: the SE offered up to 63 A, expected 70 A")),
+    ("current_coding_two_wire_l2_l3_not_zeroed", OUTLET_63 + [SE_CONTACT_1_ONLY,
+     ("src/lin-cp.c", "          bool l23_off = (lim23 < lim) && ((l1v > lim23) || (nv > lim23));", "          bool l23_off = FALSE;")],
+     "current_coding", (70,), ("fail", "8.3.21.3: the SE offered more than 63 A on L1 or N with L2 or L3 not 0 or Not Available")),
+    # the coding changes during the session and the limits follow (project decision, 2026-12-02); where the 32 A coding limits, both sides go back to 32 A, not 48 A
+    ("coding_tracks_ev_sends_no_type", [("include/config.h", "#define EV_CONNTP CONNTP_TYPE_2\n", "#define EV_CONNTP CONNTP_NOTSPECIFIED\n")], "coding_tracks", (32,), ("pass", None)),
+    # 9.6.2.5 with 9.7.3.5 (project decision, 2026-12-02): an EV whose smallest current is 16 A. Management below it is raised to 16 A; a safety limit (10 A, a cable running
+    # hot) or a coding (13 A) below it is offered all the same, unless the EV reports a fixed load (0x25): then the SE stops as in 9.7.5.1 and resumes later.
+    # And the same with the SE raising a safety limit to the minimum: the bench sees it
+    ("limits_below_ev_minimum_safety_limit", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16")], "se_limits_below_ev_minimum", (0,), ("pass", None)),
+    ("limits_below_ev_minimum_safety_limit_fixed_load", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16")], "se_limits_below_ev_minimum", (1,), ("pass", None)),
+    ("limits_below_ev_minimum_coding", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16")], "se_limits_below_ev_minimum", (2,), ("pass", None)),
+    ("limits_below_ev_minimum_coding_fixed_load", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16")], "se_limits_below_ev_minimum", (3,), ("pass", None)),
+    ("se_raises_a_safety_limit_to_the_minimum", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16"),
+                                                 ("src/lin-cp.c", "  if (v > hard) v = hard;                     /* safety: never above the limit */\n",
+                                                  "  if (v > hard) v = hard;                     /* safety: never above the limit */\n  if ((v > 0U) && (v < ev_min)) v = ev_min;\n")],
+     "se_limits_below_ev_minimum", (0,), ("fail", "a safety limit of 10 A (a cable running hot): SeAvailableCurrentL1 should settle at 10 A")),
+    ("se_ignores_the_fixed_load", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16"),
+                                   ("src/lin-cp.c", "  bool stop = check_remote_code(EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX) &&", "  bool stop = FALSE &&")],
+     "se_limits_below_ev_minimum", (1,), ("fail", "with a fixed load (0x25) the SE did not write SeAvailableCurrentL1 = 0")),
+    # the SE's PWM duty: at most the coding, at most 80 A (project decision, 2026-12-02); without the 80 A cap a 100 A request gave 100 % (no current)
+    ("pwm_duty_100_a_no_coding", [("include/config.h", "#define SE_MAX_CURRENT_L 48", "#define SE_MAX_CURRENT_L 100"), ("include/config.h", "#define SE_MAX_CURRENT_N 48", "#define SE_MAX_CURRENT_N 100"), ("include/config.h", "#define SE_CONNECTOR_CODING_A 32", "#define SE_CONNECTOR_CODING_A 0")], "pwm_duty_cap", (80,), ("pass", None)),
+    ("pwm_duty_100_a_63_a_coding", [("include/config.h", "#define SE_MAX_CURRENT_L 48", "#define SE_MAX_CURRENT_L 100"), ("include/config.h", "#define SE_MAX_CURRENT_N 48", "#define SE_MAX_CURRENT_N 100"), ("include/config.h", "#define SE_CONNECTOR_CODING_A 32", "#define SE_CONNECTOR_CODING_A 63")], "pwm_duty_cap", (63,), ("pass", None)),
+    ("pwm_duty_without_the_80_a_cap", [("include/config.h", "#define SE_MAX_CURRENT_L 48", "#define SE_MAX_CURRENT_L 100"), ("include/config.h", "#define SE_MAX_CURRENT_N 48", "#define SE_MAX_CURRENT_N 100"), ("include/config.h", "#define SE_CONNECTOR_CODING_A 32", "#define SE_CONNECTOR_CODING_A 0"),
+                                       ("src/pilot.c", "  if (amp > PWM_MAX_AMPS) amp = PWM_MAX_AMPS;", "  if (amp > PWM_MAX_AMPS) return 100;"),
+                                       ("src/evse_smarts.c", "  if (amps > PWM_MAX_AMPS) amps = PWM_MAX_AMPS;\n", "")], "pwm_duty_cap", (80,), ("fail", "the PWM duty for 100 A / 250 A is 100 / 100 %")),
+    # a J1772 connector (no coding resistor, the SE's own) on a J3068 AC6 inlet (project decision, 2026-12-02): the EV takes the SE's pilot as its limit, 0 A while S3 is pressed;
+    # without EV_ACCEPT_J1772_PROX it never charges
+    ("j1772_proximity_on_a_j3068_inlet", [("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 "),
+                                          ("include/config.h", "#define SE_CONNECTOR_CODING_A 32", "#define SE_CONNECTOR_CODING_A 0")], "j1772_proximity", (48,), ("pass", None)),
+    ("j1772_proximity_not_accepted", [("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 "),
+                                      ("include/config.h", "#define SE_CONNECTOR_CODING_A 32", "#define SE_CONNECTOR_CODING_A 0"),
+                                      ("include/config.h", "#define EV_ACCEPT_J1772_PROX ", "#undef  EV_ACCEPT_J1772_PROX ")], "j1772_proximity", (48,), ("fail", "no charging within 8 s with a J1772 connector")),
+    # 10.4.1.1, 10.4.1 (project decision, 2026-12-02): the EV's Initialization fails (40 A smallest current, 32 A coding, a type 1 connector): Error held, 3 restarts, then sleep
+    ("ev_needs_40_a_on_a_32_a_cord", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 40"), ("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")],
+     "ev_init_failure_retries", (), ("pass", None)),
+    ("se_offers_only_version_2", [("src/protocol_version_handler.c", "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };",
+                                   "#ifdef EV_CONFIG\nconst uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#else\n"
+                                   "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#endif")],
+     "op_frames_by_version", (), ("pass", None)),
+    ("se_offers_versions_2_and_3", [("src/protocol_version_handler.c", "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };",
+                                     "#ifdef EV_CONFIG\nconst uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#else\n"
+                                     "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, PVER_SLASH_1, 0xFF, 0xFF, 0xFF, 0xFF };\n#endif")],
+     "op_frames_by_version", (), ("pass", None)),
+    ("ev_cannot_accept_the_se_voltage", [("include/config.h", "#define EV_MAX_VOLTAGE_LL 4800", "#define EV_MAX_VOLTAGE_LL 1000"),
+                                          ("include/config.h", "#define EV_MAX_VOLTAGE_LN 2770", "#define EV_MAX_VOLTAGE_LN 500")],
+     "init_outcome", (3,), ("pass", None)),
+    ("ev_supports_only_50_hz_se_is_60", [("include/config.h", "#define EV_FREQUENCIES FiftyOrSixtyHz", "#define EV_FREQUENCIES FiftyHz")],
+     "init_outcome", (3,), ("pass", None)),
+    ("ev_needs_more_current_than_the_se_has", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 60")],
+     "init_outcome", (3,), ("pass", None)),
+    ("ev_needs_more_voltage_than_the_se_has", [("include/config.h", "#define EV_MIN_VOLTAGE_LL 2080", "#define EV_MIN_VOLTAGE_LL 2500"), ("include/config.h", "#define EV_MIN_VOLTAGE_LN 1200", "#define EV_MIN_VOLTAGE_LN 1500")],
+     "init_outcome", (3,), ("pass", None)),
+]
+
+
+@unittest.skipUnless(os.environ.get("PAIR_BENCH_EXE") is None, "variants build their own bench")
+class PairBenchVariants(unittest.TestCase):
+    def build_variant(self, tmp, name, edits):
+        lincp = os.path.join(tmp, "lincp")
+        shutil.copytree(os.path.join(ROOT, "lincp"), lincp)
+        for rel, old, new in edits:
+            path = os.path.join(lincp, rel)
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertEqual(text.count(old), 1, "variant %s: the text to change must occur once in %s: %r" % (name, rel, old[:60]))
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text.replace(old, new))
+        out = os.path.join(tmp, "build")
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "build_pair.py"), "--out", out, "--lincp", lincp, "--no-sanitize"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout[-1500:] + r.stderr[-3000:])
+        return os.path.join(out, "pair_bench")
+
+    def test_variants(self):
+        import tempfile
+        problems = []
+        for name, edits, scenario, args, (kind, text) in VARIANTS:
+            with tempfile.TemporaryDirectory() as tmp:
+                exe = self.build_variant(tmp, name, edits)
+                r = subprocess.run([exe, scenario] + [str(a) for a in args], cwd=ROOT, capture_output=True, text=True, timeout=SCENARIO_TIMEOUT)
+                fails = failures_of(r.stdout)
+                with open(os.path.join(RESULTS, "variant_%s.txt" % name), "w", encoding="utf-8") as fh:
+                    fh.write(r.stdout)
+                if kind == "fail":
+                    if not any(text in f for f in fails):
+                        problems.append("variant %s: scenario %s did not fail on %r:\n%s" % (name, scenario, text, r.stdout[-1200:]))
+                elif kind == "pass":
+                    if fails:
+                        problems.append("variant %s: scenario %s:\n%s" % (name, scenario, r.stdout[-1500:]))
+                else:
+                    unexpected = [f for f in fails if not any(k in f for k in text)]
+                    missing = [k for k in text if not any(k in f for f in fails)]
+                    if unexpected or missing:
+                        problems.append("variant %s: scenario %s: unexpected %s, known deviations that did not show %s:\n%s" % (name, scenario, unexpected, missing, r.stdout[-1500:]))
+        self.assertEqual(problems, [], "\n\n".join(problems))
+
+
+# Initialization compatibility matrix: the configuration of the EV (or of the SE) is changed one limit at a time, to the corner of a condition of J3068 9.6.2.3 / 9.6.3.1 and one step beyond;
+# whether the session must complete Init comes from oracle/init_compat.py (typed from the clauses), not from this table. The base values are those of include/config.h (asserted below).
+INIT_BASE = {"SE_FREQUENCY": "SixtyHz", "SE_NOMINAL_VOLTAGE_LL": 2080, "SE_NOMINAL_VOLTAGE_LN": 1200, "SE_MAX_CURRENT_L": 48, "EV_FREQUENCIES": "FiftyOrSixtyHz", "EV_MAX_VOLTAGE_LL": 4800,
+             "EV_MAX_VOLTAGE_LN": 2770, "EV_MIN_VOLTAGE_LL": 2080, "EV_MIN_VOLTAGE_LN": 1200, "EV_MIN_CURRENT_L": 0}
+INIT_CASES = [  # (name, the macros that differ from INIT_BASE)
+    ("ev_min_ln_equals_se", {}),
+    ("ev_min_ln_above_se", {"EV_MIN_VOLTAGE_LN": 1201}),
+    ("ev_max_ln_equals_se", {"EV_MAX_VOLTAGE_LN": 1200}),
+    ("ev_max_ln_below_se", {"EV_MAX_VOLTAGE_LN": 1199}),
+    ("ev_min_ll_above_se", {"EV_MIN_VOLTAGE_LL": 2081}),
+    ("ev_max_ll_equals_se", {"EV_MAX_VOLTAGE_LL": 2080}),
+    ("ev_max_ll_below_se", {"EV_MAX_VOLTAGE_LL": 2079}),
+    ("ev_frequency_60_only", {"EV_FREQUENCIES": "SixtyHz"}),
+    ("ev_frequency_50_only", {"EV_FREQUENCIES": "FiftyHz"}),
+    ("ev_min_current_32_the_cord", {"EV_MIN_CURRENT_L": 32}),
+    ("ev_min_current_40_above_the_cord", {"EV_MIN_CURRENT_L": 40}),
+    ("ev_min_current_48_the_se_maximum", {"EV_MIN_CURRENT_L": 48}),
+    ("ev_min_current_49_above_the_se", {"EV_MIN_CURRENT_L": 49}),
+    ("se_50_hz_ev_60_hz_only", {"SE_FREQUENCY": "FiftyHz", "EV_FREQUENCIES": "SixtyHz"}),
+    ("se_nominal_ln_above_ev_max", {"SE_NOMINAL_VOLTAGE_LN": 2780}),
+    # an SE that provides contact 1 only (SeMaxCurrentL2 = L3 = 0) and a three-phase EV with a smallest current: 9.6.2.3 / 9.6.3.1 skip the contacts the SE does not provide
+    ("se_contact_1_only_ev_min_6", {"EV_MIN_CURRENT_L": 6}),
+    # the 32 A coding with an SE that has a J1772 (type 1) connector: the types do not rule out an adapter, so the coding limits the EV (9.7.3.4)
+    ("ev_min_current_32_type_1_connector", {"EV_MIN_CURRENT_L": 32}),
+    ("ev_min_current_40_type_1_connector", {"EV_MIN_CURRENT_L": 40}),
+]
+# fixed 2026-11-26: both roles skip a contact the SE does not provide (SeMaxCurrentLx = 0) when they compare the currents, so the case below completes Init
+INIT_KNOWN = {}
+INIT_EXTRA = {   # cases that also change the layer's source (the SE's contact configuration has no macro of its own)
+    "se_contact_1_only_ev_min_6": {"edits": [("src/lin-cp.c", "SeMaxAmpsL2[ch] = SP(SE_MAX_CURRENT_L,0); SeMaxAmpsL3[ch] = SP(SE_MAX_CURRENT_L,0);", "SeMaxAmpsL2[ch] = 0; SeMaxAmpsL3[ch] = 0;")],
+                                   "se_max": (48, 0, 0)},
+    "ev_min_current_32_type_1_connector": {"edits": [("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")], "types_match": False},
+    "ev_min_current_40_type_1_connector": {"edits": [("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")], "types_match": False},
+}
+INIT_FREQ = {"FiftyHz": 1, "SixtyHz": 2, "FiftyOrSixtyHz": 3}
+CORD_AMPS = 32      # the rating the bench's proximity pin shows (pair_main.c: prox_sample 0x66, the layer's 32 A band)
+# the default configuration: an SE with a J3068 AC6 connector (case C) and an EV with a J3068 AC6 inlet, so the 32 A coding may be exceeded (9.7.3.4, Table 10)
+INIT_TYPES_MATCH = True
+# fixed 2026-11-26, with the EV's failure path of 2026-12-02: with EvMinCurrentX above what the coding allows the EV refuses, writes EvStatusInit = Error and holds it;
+# the SE's own Tinit then runs out too and it writes SeStatusInit = Error. Nothing is left.
+INIT_CORD_KNOWN = []
+
+
+class PairBenchInitMatrix(unittest.TestCase):
+    @req("J3068 9.6.2.3", "J3068 9.6.3.1")
+    def test_init_matrix(self):
+        sys.path.insert(0, os.path.join(ROOT, "oracle"))
+        import init_compat
+        import tempfile
+        with open(os.path.join(ROOT, "lincp", "include", "config.h"), encoding="utf-8") as fh:
+            config = fh.read()
+        os.makedirs(RESULTS, exist_ok=True)
+        for macro, value in INIT_BASE.items():
+            self.assertIn("#define %s %s\n" % (macro, value), config, "INIT_BASE is not the default of config.h for %s" % macro)
+        problems = []
+        for name, over in INIT_CASES:
+            v = dict(INIT_BASE)
+            v.update(over)
+            extra = INIT_EXTRA.get(name, {})
+            se = dict(ln=v["SE_NOMINAL_VOLTAGE_LN"], ll=v["SE_NOMINAL_VOLTAGE_LL"], freq=INIT_FREQ[v["SE_FREQUENCY"]], max=extra.get("se_max", (v["SE_MAX_CURRENT_L"],) * 3))
+            ev = dict(max_ln=v["EV_MAX_VOLTAGE_LN"], min_ln=v["EV_MIN_VOLTAGE_LN"], max_ll=v["EV_MAX_VOLTAGE_LL"], min_ll=v["EV_MIN_VOLTAGE_LL"], freqs=INIT_FREQ[v["EV_FREQUENCIES"]], min=(v["EV_MIN_CURRENT_L"],) * 3)
+            compatible = init_compat.se_accepts(se, ev) and init_compat.ev_accepts(se, ev, CORD_AMPS, types_allow_more=extra.get("types_match", INIT_TYPES_MATCH))
+            cord_only = init_compat.ev_accepts(se, ev, None) and not compatible     # incompatible only because the EV's smallest current is above the cord's rating
+            edits = [("include/config.h", "#define %s %s\n" % (m, INIT_BASE[m]), "#define %s %s\n" % (m, x)) for m, x in over.items()]
+            edits += extra.get("edits", [])
+            with tempfile.TemporaryDirectory() as tmp:
+                exe = PairBenchVariants.build_variant(self, tmp, name, edits) if edits else EXE
+                r = subprocess.run([exe, "init_outcome", "0" if compatible else "3"], cwd=ROOT, capture_output=True, text=True, timeout=SCENARIO_TIMEOUT)
+            fails = failures_of(r.stdout)
+            os.makedirs(RESULTS, exist_ok=True)
+            with open(os.path.join(RESULTS, "init_matrix_%s.txt" % name), "w", encoding="utf-8") as fh:
+                fh.write(r.stdout)
+            if compatible and name in INIT_KNOWN:   # compatible by the standard, refused by the layer (a known deviation; strict)
+                missing = [k for k in INIT_KNOWN[name] if not any(k in f for f in fails)]
+                unexpected = [f for f in fails if not any(k in f for k in INIT_KNOWN[name])]
+                if missing or unexpected:
+                    problems.append("%s: known deviations that did not show %s, unexpected %s (a fixed defect leaves INIT_KNOWN):\n%s" % (name, missing, unexpected, r.stdout[-1200:]))
+            elif compatible:
+                if fails:
+                    problems.append("%s: the limits are compatible but Init did not complete:\n%s" % (name, r.stdout[-1200:]))
+            elif cord_only:   # the EV refuses (9.6.3.1); the SE writes no Error of its own (see INIT_CORD_KNOWN)
+                missing = [k for k in INIT_CORD_KNOWN if not any(k in f for f in fails)]
+                unexpected = [f for f in fails if not any(k in f for k in INIT_CORD_KNOWN)]
+                if missing or unexpected:
+                    problems.append("%s: incompatible only by the cord's rating: known deviations that did not show %s, unexpected %s (a fixed defect leaves INIT_CORD_KNOWN):\n%s" % (name, missing, unexpected, r.stdout[-1200:]))
+            else:   # incompatible: both nodes write Error within Tinit (10.4.1.1, 10.4.2.1) and neither writes Complete
+                if fails:
+                    problems.append("%s: the limits are incompatible; unexpected %s:\n%s" % (name, fails, r.stdout[-1200:]))
+        self.assertEqual(problems, [], "\n\n".join(problems))
+
+
+# 10.6: a watchdog reset of one node while the other runs needs a build whose roles keep their RAM in sections of their own (tools/build_pair.py --ram-sections, no sanitizers)
+WATCHDOG_SCENARIOS = ["watchdog_reset_se", "watchdog_reset_ev", "watchdog_reset_se_nothing_connected"]
+
+
+@unittest.skipUnless(sys.platform == "darwin" and os.environ.get("PAIR_BENCH_EXE") is None, "the RAM-sections build is macOS only")
+class PairBenchWatchdog(unittest.TestCase):
+    def test_watchdog_resets(self):
+        import tempfile
+        problems = []
+        os.makedirs(RESULTS, exist_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "ram")
+            r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "build_pair.py"), "--ram-sections", "--out", out], cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout[-1500:] + r.stderr[-3000:])
+            for name in WATCHDOG_SCENARIOS:
+                r = subprocess.run([os.path.join(out, "pair_bench"), name], cwd=ROOT, capture_output=True, text=True, timeout=SCENARIO_TIMEOUT)
+                os.makedirs(RESULTS, exist_ok=True)
+                with open(os.path.join(RESULTS, "%s.txt" % name), "w", encoding="utf-8") as fh:
+                    fh.write(r.stdout)
+                fails = failures_of(r.stdout)
+                known = KNOWN_DEVIATIONS.get(name, {})
+                unexpected = [f for f in fails if not any(k in f for k in known)]
+                missing = [k for k in known if not any(k in f for f in fails)]
+                if unexpected or missing or r.returncode not in (0, 1):
+                    problems.append("%s (exit %d): unexpected %s, known deviations that did not show %s:\n%s" % (name, r.returncode, unexpected, missing, r.stdout[-1500:]))
+        self.assertEqual(problems, [], "\n\n".join(problems))
+
+
+# The workspace's record of the changes made to the ported layer on the bench's findings (proposals/proposals.py; not part of the published tree, so these two
+# classes are skipped where it is absent). Waiting ones (PROPOSALS) are built as variants of the layer and must turn the deviations they name into passes with no
+# other failure. Applied ones (APPLIED) are in the layer: each is taken out again, and the deviations it removed must come back (so the fix is what makes the
+# scenario pass).
+try:
+    sys.path.insert(0, os.path.join(ROOT, "proposals"))
+    import proposals as PROPOSAL_DATA  # noqa: E402
+except ImportError:
+    PROPOSAL_DATA = None
+finally:
+    sys.path.remove(os.path.join(ROOT, "proposals"))
+
+
+@unittest.skipUnless(os.environ.get("PAIR_BENCH_EXE") is None, "proposals build their own bench")
+@unittest.skipUnless(PROPOSAL_DATA is not None, "the workspace's record of the changes (proposals/) is not present")
+class PairBenchProposals(unittest.TestCase):
+    def test_patch_files_are_current(self):
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "make_proposals.py"), "--check"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, "run tools/make_proposals.py: " + r.stdout + r.stderr)
+
+    def build(self, tmp, name, edits, ram=False):
+        lincp = os.path.join(tmp, name, "lincp")
+        shutil.copytree(os.path.join(ROOT, "lincp"), lincp)
+        for rel, old, new in edits:
+            path = os.path.join(lincp, rel)
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertEqual(text.count(old), 1, "%s: the text to change must occur once in %s: %r" % (name, rel, old[:60]))
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text.replace(old, new))
+        out = os.path.join(tmp, name, "build")
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "build_pair.py"), "--out", out, "--lincp", lincp] + (["--ram-sections"] if ram else ["--no-sanitize"]),
+                           cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout[-1500:] + r.stderr[-3000:])
+        return os.path.join(out, "pair_bench")
+
+    def run_check(self, exe, label, scenario, args, expected, others_allowed=False):
+        r = subprocess.run([exe, scenario] + [str(a) for a in args], cwd=ROOT, capture_output=True, text=True, timeout=SCENARIO_TIMEOUT)
+        os.makedirs(RESULTS, exist_ok=True)
+        with open(os.path.join(RESULTS, "proposal_%s_%s.txt" % (label, scenario)), "w", encoding="utf-8") as fh:
+            fh.write(r.stdout)
+        fails = failures_of(r.stdout)
+        unexpected = [] if others_allowed else [f for f in fails if not any(k in f for k in expected)]
+        missing = [k for k in expected if not any(k in f for f in fails)]
+        if unexpected or missing or r.returncode not in (0, 1):
+            return ["%s, %s %s (exit %d): unexpected %s, expected failures that did not show %s:\n%s" % (label, scenario, list(args), r.returncode, unexpected, missing, r.stdout[-1200:])]
+        return []
+
+    def test_each_proposal_removes_its_deviations(self):
+        import tempfile
+        only = os.environ.get("PROPOSAL")
+        problems = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for p in PROPOSAL_DATA.PROPOSALS:
+                label = p["file"].split("-")[0]
+                if only and only != label:
+                    continue
+                ram = p.get("build") == "ram"
+                exe = self.build(tmp, label, p["edits"], ram)
+                for scenario, args, fixed in p["checks"]:
+                    known = list(KNOWN_DEVIATIONS.get(scenario, {}))
+                    for f in fixed:
+                        if f not in known:
+                            problems.append("%s: %s names %r, which is not a known deviation of %s" % (label, scenario, f, scenario))
+                    problems += self.run_check(exe, label, scenario, args, [k for k in known if k not in fixed])
+                for i, (peer, scenario, args, expected) in enumerate(p.get("peer_checks", [])):
+                    exe2 = self.build(tmp, "%s-peer%d" % (label, i), p["edits"] + peer["edits"], ram)
+                    problems += self.run_check(exe2, "%s-peer%d" % (label, i), scenario, args, expected)
+        self.assertEqual(problems, [], "\n\n".join(problems))
+
+
+@unittest.skipUnless(os.environ.get("PAIR_BENCH_EXE") is None, "the applied fixes build their own bench")
+@unittest.skipUnless(PROPOSAL_DATA is not None, "the workspace's record of the changes (proposals/) is not present")
+class PairBenchAppliedFixes(PairBenchProposals):
+    """Each applied change taken out of the layer again (the others stay): the deviations it removed must come back. And its peer checks on the layer as it is:
+    a peer that behaves as the standard says, or a configuration the change was made for."""
+    test_patch_files_are_current = None
+    test_each_proposal_removes_its_deviations = None
+
+    def test_a_fix_taken_out_shows_its_deviation_again(self):
+        import tempfile
+        only = os.environ.get("PROPOSAL")
+        problems = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for p in PROPOSAL_DATA.APPLIED:
+                label = p["file"].split("-")[0]
+                if only and only != label:
+                    continue
+                ram = p.get("build") == "ram"
+                checks = [(s, a, f) for s, a, f in p["checks"] if f]
+                without = p.get("without_checks", [])     # (edits made as well: a configuration in which the deviation shows; scenario; arguments; the deviations that come back)
+                self.assertTrue(checks or without or p.get("unobservable"), "%s names no deviation that it removes (nor why the bench cannot show one)" % label)
+                out = PROPOSAL_DATA.reverse_edits(p["edits"])
+                if checks:
+                    exe = self.build(tmp, "without-" + label, out, ram)
+                    for scenario, args, fixed in checks:
+                        problems += self.run_check(exe, "without-" + label, scenario, args, fixed, others_allowed=True)
+                for i, (extra, scenario, args, fixed) in enumerate(without):
+                    exe = self.build(tmp, "without-%s-%d" % (label, i), out + extra["edits"], ram)
+                    problems += self.run_check(exe, "without-%s-%d" % (label, i), scenario, args, fixed, others_allowed=True)
+
+        self.assertEqual(problems, [], "\n\n".join(problems))
+
+    def test_peer_checks_of_the_applied_fixes(self):
+        import tempfile
+        only = os.environ.get("PROPOSAL")
+        problems = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for p in PROPOSAL_DATA.APPLIED:
+                label = p["file"].split("-")[0]
+                if only and only != label:
+                    continue
+                ram = p.get("build") == "ram"
+                for i, (peer, scenario, args, expected) in enumerate(p.get("peer_checks", [])):
+                    exe = self.build(tmp, "%s-peer%d" % (label, i), peer["edits"], ram) if (peer["edits"] or ram) else EXE
+                    problems += self.run_check(exe, "%s-peer%d" % (label, i), scenario, args, expected)
+        self.assertEqual(problems, [], "\n\n".join(problems))
+
+
+if __name__ == "__main__":
+    unittest.main()

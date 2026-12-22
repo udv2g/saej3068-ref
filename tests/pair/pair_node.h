@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
+/*
+ * pair_node.h - what the pair bench (pair_main.c) can do to one node, and see of it. A node is one role of lincp (SE or EV) with its own copy of
+ * the open LIN core, the generated tables and the host HAL, every global name of which carries the role's prefix (tools/build_pair.py renames
+ * them at compile time), so that the two roles live in one process and share only the virtual bus.
+ */
+#ifndef PAIR_NODE_H
+#define PAIR_NODE_H
+
+#include "hal_host.h"
+
+typedef struct {
+    const char *name;                 /* "SE" or "EV" */
+    hal_host_t *hal;                  /* the node's HAL record: what it did to the machine, what the machine reports to it */
+    void (*reset)(void);              /* hal_host_reset() */
+    void (*init)(void);               /* lincp_init() */
+    void (*tick)(void);               /* lincp_tick(): the RTI */
+    void (*main_step)(void);          /* lincp_main_step() */
+    void (*pilot_edge)(uint8_t ch, bool rising, uint16_t counter);
+    void (*window_expired)(void);
+    void (*console_rx)(uint8_t c);
+    void (*timeout_service)(unsigned ifc);   /* the core's 500 us timeout tick for the node's interface */
+    uint8_t (*schedule_picker)(uint8_t ch);  /* the LIN-CP schedule state (SCHEDULE_PICKER of lin-cp.h) */
+    void (*print_status)(uint8_t ch);        /* PrintLinCPStatus(): the layer's own one-line status, to the node's console */
+    int (*own_status_op)(void);              /* SE: the SeStatusOp value its application has written (what the next SeStatus frame would carry); EV: -1 */
+    void (*poke_selected_version)(uint8_t v);/* write the node's own SeSelectedVersion (SE) or EvSelectedVersion (EV) signal, as a faulty application would */
+    void (*cpu_busy_us)(unsigned us);        /* real-driver build: the CPU runs code with interrupts held off for this long from now (the application's RTI pass); otherwise nothing */
+    int (*frame_flag)(unsigned id);          /* the core's received/sent flag of one frame of the node's own role view, -1 if not asked for */
+    void (*data_tx)(unsigned seed);          /* the application writes the data-stage values of the next cycle (a pattern per seed, every byte different) into the layer's inactive transmit buffer */
+    unsigned (*data_rx)(unsigned seed, char *bad, unsigned bad_size, unsigned *total);  /* how many fields of the peer's data the layer holds as the peer's data_tx(seed) wrote them; the others by name, got/wanted */
+    void (*cert_tx)(unsigned seed);          /* the application writes the J3072 certification values (a pattern per seed) into both of the layer's transmit buffers */
+    int (*cert_expect)(const char *std_name, unsigned seed, unsigned long *v);   /* 1: a number the layer holds and cert_tx(seed) gave this value; 2: a string it holds (pair_cert_char gives its characters); 0: the layer has no such field */
+    int (*data_expect)(const char *std_name, unsigned seed, unsigned long *v);
+    int (*avail_amps)(unsigned contact);
+    unsigned long (*ram_clear)(void);
+    void (*reset_cause)(uint8_t cause);      /* what the port tells the layer after lincp_init(): LINCP_RESET_POWER_ON or LINCP_RESET_SYSTEM */        /* clear the node's RAM as its MCU's reset does (build_pair.py --ram-sections); returns the bytes cleared, 0 in other builds */     /* EV: the current the layer allows its application to draw on contact 0..3 (L1, L2, L3, N: SeAvailAmps), in A; SE: -1 */   /* the value data_tx(seed) gave the field the standard calls std_name; 0 if the layer has no such field */
+    int (*set_coding)(unsigned amps);         /* SE: lincp_se_set_connector_coding(0, amps), 1 if taken; EV: -1 */
+    int (*set_safety_limit)(unsigned amps);   /* SE: lincp_se_set_safety_limit(0, amps), 1 if taken (255 removes it); EV, or a layer without it: 0 / -1 */
+    int (*set_fixed_load)(int needs);         /* EV: lincp_ev_set_fixed_load(0, needs), 1 if taken; SE, or a layer without it: 0 / -1 */
+    int (*pwm_duty_for)(unsigned amps);       /* SE: the PWM duty (%) evse_set_c() gives a request of `amps` on a copy of channel 0's state (nothing of the node changes); EV: -1 */
+} pair_node_t;
+
+/* the character i (0-based) of a certification string field that cert_tx(seed) writes: ASCII letters, never the terminator */
+static inline unsigned char pair_cert_char(unsigned i, unsigned seed) { return (unsigned char)('A' + (i + seed) % 26U); }
+
+const pair_node_t *se_pair_node(void);
+const pair_node_t *ev_pair_node(void);
+
+#endif
