@@ -1,0 +1,371 @@
+# In this copy of the build-service log, the build tree's folder for the open LIN stack's core is written core/.
+  WARNING     <nofile>:-1: C0: Was not able to find project file "Project.map" on disk
+  WARNING     <nofile>:-1: C1107: L1107: Object _startupData not found
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:152: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:153: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:154: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:155: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:156: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:157: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:158: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     core/include/lin.h:159: C1106: Non-standard bitfield type
+  WARNING     Project/Sources/ids_handler.c:281: C12056: SP debug info incorrect because of optimization or inline assembler
+  WARNING     Project/Sources/ids_handler.c:453: C12056: SP debug info incorrect because of optimization or inline assembler
+  WARNING     Project/Sources/ids_handler.c:780: C12056: SP debug info incorrect because of optimization or inline assembler
+  WARNING     Project/Sources/j3072_handler.c:374: C12056: SP debug info incorrect because of optimization or inline assembler
+  WARNING     Project/Sources/lock.c:303: C5909: Assignment in condition
+  WARNING     Project/Sources/lock.c:303: C5909: Assignment in condition
+  WARNING     Project/Sources/lock.c:308: C5909: Assignment in condition
+  WARNING     Project/Sources/lock.c:308: C5909: Assignment in condition
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:631: C3604: Static 'lin_calc_max_header_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin.h:647: C3604: Static 'lin_calc_max_res_timeout_cnt' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:438: C3604: Static 'LIN_DRV_SetTimeoutCounter' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:496: C3604: Static 'LIN_DRV_AutoBaudCapture' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:523: C3604: Static 'LIN_DRV_ProcessParity' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION core/include/lin_driver.h:547: C3604: Static 'LIN_DRV_MakeChecksumByte' was not referenced
+  INFORMATION Project/Sources/Start12.c:24: C12053: Stack-pointer change not in debugging-information
+  INFORMATION Project/Sources/evse_smarts.c:34: C5703: Parameter 'current' declared in function 'evse_set_d' but not referenced
+  INFORMATION Project/Sources/ids_handler.c:124: C5703: Parameter 'ids_xmit_buff' declared in function 'clear_ids_xmit_buff' but not referenced
+  INFORMATION Project/Sources/info_code_handler.c:265: C5703: Parameter 'ch' declared in function 'print_info_code_change' but not referenced
+  INFORMATION Project/Sources/lin-cp.c:101: C4001: Condition always FALSE
+  INFORMATION Project/Sources/lin-cp.c:114: C5703: Parameter 'a' declared in function 'version_timeoutB' but not referenced
+  INFORMATION Project/Sources/lin-cp.c:117: C4000: Condition always TRUE
+  INFORMATION Project/Sources/lin-cp.c:125: C5703: Parameter 'a' declared in function 'init_timeoutA' but not referenced
+  INFORMATION Project/Sources/lin-cp.c:128: C4001: Condition always FALSE
+  INFORMATION Project/Sources/lin-cp.c:134: C5703: Parameter 'a' declared in function 'init_timeoutB' but not referenced
+  INFORMATION Project/Sources/lin-cp.c:137: C4000: Condition always TRUE
+  INFORMATION Project/Sources/lin-cp.c:240: C5703: Parameter 'a' declared in function 'op_timeoutA' but not referenced
+  INFORMATION Project/Sources/lin-cp.c:245: C5703: Parameter 'a' declared in function 'op_timeoutB' but not referenced
+  INFORMATION Project/Sources/lin-cp.c:328: C5703: Parameter 'SchedulePickerMessage' declared in function 'DetermineLINCPState' but not referenced
+  INFORMATION Project/Sources/lin-cp.c:43: C3604: Static 'pvers_rcvd' was not referenced
+  INFORMATION Project/Sources/lin-cp.c:86: C5703: Parameter 'a' declared in function 'clear_last_connectionA' but not referenced
+  INFORMATION Project/Sources/lin-cp.c:91: C5703: Parameter 'a' declared in function 'clear_last_connectionB' but not referenced
+  INFORMATION Project/Sources/lin-cp.c:98: C5703: Parameter 'a' declared in function 'version_timeoutA' but not referenced
+  INFORMATION Project/Sources/lock.c:118: C5703: Parameter 'a' declared in function 'endDrivingA' but not referenced
+  INFORMATION Project/Sources/lock.c:125: C5703: Parameter 'a' declared in function 'endDrivingB' but not referenced
+  INFORMATION Project/Sources/lock.c:138: C5703: Parameter 'a' declared in function 'setPresumedLockedA' but not referenced
+  INFORMATION Project/Sources/lock.c:151: C5703: Parameter 'a' declared in function 'setPresumedLockedB' but not referenced
+  INFORMATION Project/Sources/lock.c:166: C5703: Parameter 'a' declared in function 'setPresumedUnlockedA' but not referenced
+  INFORMATION Project/Sources/lock.c:188: C5703: Parameter 'a' declared in function 'setPresumedUnlockedB' but not referenced
+  INFORMATION Project/Sources/lock.c:211: C5703: Parameter 'a' declared in function 'retryLockA' but not referenced
+  INFORMATION Project/Sources/lock.c:222: C5703: Parameter 'a' declared in function 'retryLockB' but not referenced
+  INFORMATION Project/Sources/lock.c:235: C5703: Parameter 'a' declared in function 'retryUnlockA' but not referenced
+  INFORMATION Project/Sources/lock.c:242: C5703: Parameter 'a' declared in function 'retryUnlockB' but not referenced
+  INFORMATION Project/Sources/lock.c:303: C4301: Inline expansion done for function call
+  INFORMATION Project/Sources/lock.c:303: C4301: Inline expansion done for function call
+  INFORMATION Project/Sources/lock.c:308: C4301: Inline expansion done for function call
+  INFORMATION Project/Sources/lock.c:308: C4301: Inline expansion done for function call
+  INFORMATION Project/Sources/lock.c:82: C5703: Parameter 'a' declared in function 'verifyLockAStatus' but not referenced
+  INFORMATION Project/Sources/lock.c:83: C4301: Inline expansion done for function call
+  INFORMATION Project/Sources/lock.c:87: C5703: Parameter 'a' declared in function 'verifyLockBStatus' but not referenced
+  INFORMATION Project/Sources/lock.c:88: C4301: Inline expansion done for function call
+  INFORMATION Project/Sources/pilot.c:1102: C5703: Parameter 'param' declared in function 'process_enable_pwmA' but not referenced
+  INFORMATION Project/Sources/pilot.c:1108: C5703: Parameter 'param' declared in function 'process_enable_pwmB' but not referenced
+  INFORMATION Project/Sources/pilot.c:162: C5703: Parameter 'foo' declared in function 'DigitalSolicitationA' but not referenced
+  INFORMATION Project/Sources/pilot.c:168: C5703: Parameter 'foo' declared in function 'DigitalSolicitationB' but not referenced
+  INFORMATION Project/Sources/pilot.c:177: C5703: Parameter 'foo' declared in function 'DigitalSolicitationFailedA' but not referenced
+  INFORMATION Project/Sources/pilot.c:184: C5703: Parameter 'foo' declared in function 'DigitalSolicitationFailedB' but not referenced
+  INFORMATION Project/Sources/pilot.c:267: C5703: Parameter 'debug_string' declared in function '_get_ev_ready_flags' but not referenced
+  INFORMATION Project/Sources/serialCmds.c:15: C5703: Parameter 'ch' declared in function 'command_contactor' but not referenced
+cwbuild: OK -- 0 errors, 199 warnings, 170 informational in 65s

@@ -1,0 +1,16 @@
+{
+  "comment": "Interrupt vectors of the S12G96 port: vector name (as in s12g96_device.h) -> routine. The routines of the open core's S12 SCI port keep its own names. tools/gen_s12g96_prm.py --vector NAME=routine.",
+  "common": {
+    "RTI": "s12g96_rti_isr",
+    "PORT_P": "s12g96_portp_isr",
+    "TIM_CH1": "s12g96_tim1_isr",
+    "SCI2": "s12g96_sci2_isr",
+    "SCI0": "LINP_isr_sci0",
+    "TIM_CH0": "LINP_isr_tick"
+  },
+  "default": "s12g96_trap_isr",
+  "default_comment": "every vector of the part not named above, and not a reset, leads here; the clock monitor and COP resets lead to the reset entry (tools/gen_s12g96_prm.py --default-vector)",
+  "dual_channel": {
+    "SCI1": "LINP_isr_sci1"
+  }
+}

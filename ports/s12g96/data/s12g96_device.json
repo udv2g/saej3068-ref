@@ -1,0 +1,473 @@
+{
+ "memory": {
+  "banked_only_pages": [
+   "0x0A",
+   "0x0B",
+   "0x0C",
+   "0x0E"
+  ],
+  "eeprom_bytes": 3072,
+  "eeprom_high_local": 4095,
+  "pflash_bytes": 98304,
+  "pflash_low_global": 163840,
+  "ppages": [
+   "0x0A",
+   "0x0B",
+   "0x0C",
+   "0x0D",
+   "0x0E",
+   "0x0F"
+  ],
+  "ram_bytes": 8192,
+  "ram_low_local": 8192,
+  "unpaged": {
+   "0x0D": [
+    "0x4000",
+    "0x7FFF"
+   ],
+   "0x0F": [
+    "0xC000",
+    "0xFFFF"
+   ]
+  }
+ },
+ "part": "S12G96",
+ "register_blocks": [
+  {
+   "bytes": 10,
+   "first": 0,
+   "last": 9,
+   "module": "PIM (Port Integration Module)"
+  },
+  {
+   "bytes": 2,
+   "first": 10,
+   "last": 11,
+   "module": "MMC (Memory Map Control)"
+  },
+  {
+   "bytes": 2,
+   "first": 12,
+   "last": 13,
+   "module": "PIM (Port Integration Module)"
+  },
+  {
+   "bytes": 2,
+   "first": 14,
+   "last": 15,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 8,
+   "first": 16,
+   "last": 23,
+   "module": "MMC (Memory Map Control)"
+  },
+  {
+   "bytes": 2,
+   "first": 24,
+   "last": 25,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 2,
+   "first": 26,
+   "last": 27,
+   "module": "Device ID register"
+  },
+  {
+   "bytes": 4,
+   "first": 28,
+   "last": 31,
+   "module": "PIM (Port Integration Module)"
+  },
+  {
+   "bytes": 16,
+   "first": 32,
+   "last": 47,
+   "module": "DBG (Debug Module)"
+  },
+  {
+   "bytes": 4,
+   "first": 48,
+   "last": 51,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 12,
+   "first": 52,
+   "last": 63,
+   "module": "CPMU (Clock and Power Management)"
+  },
+  {
+   "bytes": 48,
+   "first": 64,
+   "last": 111,
+   "module": "TIM (Timer Module <= 8 channels)"
+  },
+  {
+   "bytes": 48,
+   "first": 112,
+   "last": 159,
+   "module": "ADC (Analog to Digital Converter <= 16 channels)"
+  },
+  {
+   "bytes": 40,
+   "first": 160,
+   "last": 199,
+   "module": "PWM (Pulse-Width Modulator <= 8 channels)"
+  },
+  {
+   "bytes": 8,
+   "first": 200,
+   "last": 207,
+   "module": "SCI0 (Serial Communication Interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 208,
+   "last": 215,
+   "module": "SCI1 (Serial Communication Interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 216,
+   "last": 223,
+   "module": "SPI0 (Serial Peripheral Interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 224,
+   "last": 231,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 8,
+   "first": 232,
+   "last": 239,
+   "module": "SCI2 (Serial Communication Interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 240,
+   "last": 247,
+   "module": "SPI1 (Serial Peripheral Interface)"
+  },
+  {
+   "bytes": 8,
+   "first": 248,
+   "last": 255,
+   "module": "SPI2 (Serial Peripheral Interface)"
+  },
+  {
+   "bytes": 20,
+   "first": 256,
+   "last": 275,
+   "module": "FTMRG control registers"
+  },
+  {
+   "bytes": 12,
+   "first": 276,
+   "last": 287,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 1,
+   "first": 288,
+   "last": 288,
+   "module": "INT (Interrupt Module)"
+  },
+  {
+   "bytes": 31,
+   "first": 289,
+   "last": 319,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 64,
+   "first": 320,
+   "last": 383,
+   "module": "CAN"
+  },
+  {
+   "bytes": 192,
+   "first": 384,
+   "last": 575,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 32,
+   "first": 576,
+   "last": 607,
+   "module": "PIM (Port Integration Module)"
+  },
+  {
+   "bytes": 2,
+   "first": 608,
+   "last": 609,
+   "module": "ACMP (Analog Comparator)"
+  },
+  {
+   "bytes": 20,
+   "first": 610,
+   "last": 629,
+   "module": "PIM (Port Integration Module)"
+  },
+  {
+   "bytes": 9,
+   "first": 631,
+   "last": 639,
+   "module": "PIM (Port Integration Module)"
+  },
+  {
+   "bytes": 112,
+   "first": 640,
+   "last": 751,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 16,
+   "first": 752,
+   "last": 767,
+   "module": "CPMU (Clock and Power Management)"
+  },
+  {
+   "bytes": 192,
+   "first": 768,
+   "last": 959,
+   "module": "Reserved"
+  },
+  {
+   "bytes": 8,
+   "first": 960,
+   "last": 967,
+   "module": "DAC0 (Digital to Analog Converter)"
+  },
+  {
+   "bytes": 8,
+   "first": 968,
+   "last": 975,
+   "module": "DAC1 (Digital to Analog Converter)"
+  },
+  {
+   "bytes": 48,
+   "first": 976,
+   "last": 1023,
+   "module": "Reserved"
+  }
+ ],
+ "source": "MC9S12G Family Reference Manual (Table 1-3, 1-4, 1-34, 1-35, Figure 1-2)",
+ "vector_base": 65280,
+ "vectors": {
+  "ACMP": {
+   "address": 65484,
+   "manual_text": "ACMP",
+   "offset": 204
+  },
+  "ADC": {
+   "address": 65490,
+   "manual_text": "ADC",
+   "offset": 210
+  },
+  "ADC_COMPARE": {
+   "address": 65412,
+   "manual_text": "ADC compare interrupt",
+   "offset": 132
+  },
+  "API": {
+   "address": 65416,
+   "manual_text": "Autonomous periodical interrupt",
+   "offset": 136
+  },
+  "CAN_ERROR": {
+   "address": 65460,
+   "manual_text": "CAN errors",
+   "offset": 180
+  },
+  "CAN_RX": {
+   "address": 65458,
+   "manual_text": "CAN receive",
+   "offset": 178
+  },
+  "CAN_TX": {
+   "address": 65456,
+   "manual_text": "CAN transmit",
+   "offset": 176
+  },
+  "CAN_WAKEUP": {
+   "address": 65462,
+   "manual_text": "CAN wake-up",
+   "offset": 182
+  },
+  "CLOCK_MONITOR": {
+   "address": 65532,
+   "manual_text": "Clock monitor reset",
+   "offset": 252
+  },
+  "COP": {
+   "address": 65530,
+   "manual_text": "COP watchdog reset",
+   "offset": 250
+  },
+  "FLASH_COMMAND": {
+   "address": 65464,
+   "manual_text": "FLASH command",
+   "offset": 184
+  },
+  "FLASH_ERROR": {
+   "address": 65466,
+   "manual_text": "FLASH error",
+   "offset": 186
+  },
+  "IRQ": {
+   "address": 65522,
+   "manual_text": "IRQ",
+   "offset": 242
+  },
+  "LVI": {
+   "address": 65418,
+   "manual_text": "Low-voltage interrupt (LVI)",
+   "offset": 138
+  },
+  "OSC_STATUS": {
+   "address": 65480,
+   "manual_text": "Oscillator status interrupt",
+   "offset": 200
+  },
+  "PLL_LOCK": {
+   "address": 65478,
+   "manual_text": "PLL lock interrupt",
+   "offset": 198
+  },
+  "PORT_AD": {
+   "address": 65410,
+   "manual_text": "Port AD interrupt",
+   "offset": 130
+  },
+  "PORT_J": {
+   "address": 65486,
+   "manual_text": "Port J",
+   "offset": 206
+  },
+  "PORT_P": {
+   "address": 65422,
+   "manual_text": "Port P interrupt",
+   "offset": 142
+  },
+  "RESET": {
+   "address": 65534,
+   "manual_text": "Power-On Reset (POR)",
+   "offset": 254
+  },
+  "RTI": {
+   "address": 65520,
+   "manual_text": "RTI time-out interrupt",
+   "offset": 240
+  },
+  "SCI0": {
+   "address": 65494,
+   "manual_text": "SCI0",
+   "offset": 214
+  },
+  "SCI1": {
+   "address": 65492,
+   "manual_text": "SCI1",
+   "offset": 212
+  },
+  "SCI2": {
+   "address": 65474,
+   "manual_text": "SCI2",
+   "offset": 194
+  },
+  "SPI0": {
+   "address": 65496,
+   "manual_text": "SPI0",
+   "offset": 216
+  },
+  "SPI1": {
+   "address": 65470,
+   "manual_text": "SPI1",
+   "offset": 190
+  },
+  "SPI2": {
+   "address": 65468,
+   "manual_text": "SPI2",
+   "offset": 188
+  },
+  "SPURIOUS": {
+   "address": 65408,
+   "manual_text": "Spurious interrupt",
+   "offset": 128
+  },
+  "SWI": {
+   "address": 65526,
+   "manual_text": "SWI",
+   "offset": 246
+  },
+  "TIM_CH0": {
+   "address": 65518,
+   "manual_text": "TIM timer channel 0",
+   "offset": 238
+  },
+  "TIM_CH1": {
+   "address": 65516,
+   "manual_text": "TIM timer channel 1",
+   "offset": 236
+  },
+  "TIM_CH2": {
+   "address": 65514,
+   "manual_text": "TIM timer channel 2",
+   "offset": 234
+  },
+  "TIM_CH3": {
+   "address": 65512,
+   "manual_text": "TIM timer channel 3",
+   "offset": 232
+  },
+  "TIM_CH4": {
+   "address": 65510,
+   "manual_text": "TIM timer channel 4",
+   "offset": 230
+  },
+  "TIM_CH5": {
+   "address": 65508,
+   "manual_text": "TIM timer channel 5",
+   "offset": 228
+  },
+  "TIM_CH6": {
+   "address": 65506,
+   "manual_text": "TIM timer channel 6",
+   "offset": 226
+  },
+  "TIM_CH7": {
+   "address": 65504,
+   "manual_text": "TIM timer channel 7",
+   "offset": 224
+  },
+  "TIM_OVERFLOW": {
+   "address": 65502,
+   "manual_text": "TIM timer overflow",
+   "offset": 222
+  },
+  "TIM_PA_EDGE": {
+   "address": 65498,
+   "manual_text": "TIM Pulse accumulator input edge3",
+   "offset": 218
+  },
+  "TIM_PA_OVERFLOW": {
+   "address": 65500,
+   "manual_text": "TIM Pulse accumulator A overflow",
+   "offset": 220
+  },
+  "UNIMPLEMENTED": {
+   "address": 65528,
+   "manual_text": "Unimplemented instruction trap",
+   "offset": 248
+  },
+  "XIRQ": {
+   "address": 65524,
+   "manual_text": "XIRQ",
+   "offset": 244
+  }
+ }
+}
