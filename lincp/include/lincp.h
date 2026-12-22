@@ -1,0 +1,65 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
+/*
+ * lincp.h - what a port calls. Everything else of lincp/ is internal to it.
+ *
+ *   port start-up:   (hardware init) -> lincp_init() -> enable interrupts -> loop calling lincp_main_step()
+ *                    (no layer object is initialised by the compiler: RAM is cleared and lincp_init() sets the rest)
+ *   periodic ISR:    every LINCP_TICK_US microseconds -> lincp_tick()
+ *   pilot edge ISR:  lincp_pilot_edge(ch, rising, counter)         (after hal_pilot_edge_arm())
+ *   window timer:    lincp_pilot_window_expired()                  (after hal_pilot_window_restart())
+ *   console receive: lincp_console_rx(c)
+ *
+ * One interrupt level (hal.h): none of these preempts another.
+ */
+#ifndef LINCP_H
+#define LINCP_H
+
+#include "lincp_platform.h"
+
+#define LINCP_TICK_US 1000UL   /* the cadence of lincp_tick(); the LIN schedule time base of the generated configuration is the same 1 ms */
+
+void lincp_init(void);       /* calls lincp_data_init() first */
+void lincp_data_init(void);  /* sets every object the reference port initialised statically (the S12G96 start-up clears RAM and has no copy-down);
+                                lincp_init() calls it; public so that the host tests can run it on its own */
+void lincp_tick(void);
+void lincp_main_step(void);
+void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter);
+void lincp_pilot_window_expired(void);
+void lincp_console_rx(uint8_t rcv);
+
+/* What the MCU's last reset was, as the port reads it from the part: after lincp_init(), before interrupts are enabled. An SE that restarts after
+   a reset other than power-on reports it in schedule Ver of the connection session that spanned the reset (J3068 10.6.1, Table 16 value 0x15). */
+#define LINCP_RESET_POWER_ON 0U   /* power-on or low-voltage reset */
+#define LINCP_RESET_SYSTEM   1U   /* any other: the watchdog, the clock monitor, an illegal address, the reset pin */
+void lincp_reset_cause(uint8_t cause);
+
+/* EV: the largest load current (A) the application may draw on a contact (0 = L1, 1 = L2, 2 = L3, 3 = N) now: SeAvailableCurrentX, capped by
+   SeMaxCurrentX and by the coupler's current coding unless the connection types allow more (J3068 9.7.3.3, 9.7.3.4); 0 while the supply is
+   not permitted. The SE returns 0. */
+uint8_t lincp_ev_current_limit(uint8_t ch, uint8_t contact);
+
+/* SE: a new reading of the current coding, for an SE that measures it: its own connector's (13, 20, 32 or 63 A, J3068 Table 10), or for a
+   socket-outlet SE the coding of the plug of the cable assembly in it (Table B1, North America: also 150 ohm = 48 A, and 480 ohm = 0 A, which
+   B.1.2.2 uses to reduce the current when the cable assembly runs hot; give that one as LINCP_CODING_0_A, since 0 means no coding resistor).
+   It starts at SE_CONNECTOR_CODING_A (config.h). The PWM duty follows at once and SeAvailableCurrentX at its next write (J3068 9.7.3.5). 48 A and
+   0 A are never exceeded, whatever the connection types. Any other value, the EV, or a channel other than 0 or 1: FALSE, nothing changed. */
+#define LINCP_SE_CONNECTOR_CODING 1   /* this lincp has lincp_se_set_connector_coding() */
+#define LINCP_CODING_0_A 0xFEU        /* the 0 A plug coding (Table B1, 480 ohm) */
+bool lincp_se_set_connector_coding(uint8_t ch, uint8_t coded_amps);
+
+/* SE: a limit (A) of the cable assembly or the connector, on every contact, for a reason other than its coding, for example when it runs hot; 255
+   removes it. Like the coding it caps SeAvailableCurrentX and the PWM duty and is never exceeded. It is the cable or the connector that limits, not
+   the SE reducing its offer, so unlike an energy-management setting (which the SE raises to EvMinCurrentX, J3068 9.6.2.5) it is offered even when it
+   is below EvMinCurrentX, unless the EV reports a fixed load (info code 0x25): then the SE stops as in 9.7.5.1 and supplies again when the limit
+   allows EvMinCurrentX. A reduction for a reason of the SE's own is not for this call: 9.6.2.5 applies to it (at least EvMinCurrentX, or a stop).
+   The EV: FALSE. */
+#define LINCP_SE_SAFETY_LIMIT 1
+bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps);
+
+/* EV: whether it needs at least EvMinCurrentX now to supply a fixed load, such as a refrigerated trailer (J3068 8.3.9, Table 15 info code 0x25 in
+   EvInfoList). The SE then stops rather than offer less (see above). The SE: FALSE. */
+#define LINCP_EV_FIXED_LOAD 1
+bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min);
+
+#endif /* LINCP_H */

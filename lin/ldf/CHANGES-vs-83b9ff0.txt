@@ -1,0 +1,12 @@
+SPDX-License-Identifier: BSD-3-Clause
+Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware
+
+What differs from the description files of the reference implementation (udv2g/saej3068-ref, commit 83b9ff0)
+
+J3068-2.ldf and J3068-2B.ldf, the same change in each: frame 13 is named SeErrorList, as in the standard, where the reference
+named it StErrorList. Line 296 (the frame's definition) and line 429 (its slot in a schedule table) differ; nothing else does.
+
+  296   StErrorList: 13, EVSE_Master, 8 {   ->   SeErrorList: 13, EVSE_Master, 8 {
+  429       StErrorList ;                   ->       SeErrorList ;
+
+The two files keep the reference's CRLF line endings.

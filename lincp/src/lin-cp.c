@@ -1,0 +1,1248 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
+/* Ported from the reference implementation (udv2g/saej3068-ref, commit 83b9ff0): Project/Sources/lin-cp.c, mechanically (rewrites R1-R6 of tools/port_slice.py), then edited by hand. */
+#include "lin-cp.h"
+#include "globals.h"
+#include "info_codes.h"
+#include "info_code_handler.h"
+#include "scheduler.h"
+#include "protocol_version_handler.h"
+#include "ids_handler.h"
+#include "j3072_handler.h"
+
+
+// clang-format off
+enum FrameFlag {NotReceived = 0, Compatible, Incompatible, Received = 1, Restart = 2, NotArrived = 3};
+#ifdef SE_CONFIG
+static enum FrameFlag EvMinVoltsFrame[2], EvCurrentsFrame[2], EvMaxVoltsFrame[2], EvStatusFrame[2];
+static bool lin_Restart[2] = {FALSE, FALSE}, ver_Restart[2] = {FALSE, FALSE}, mcu_Restart[2] = {FALSE, FALSE}, pwr_Restart[2] = {FALSE, FALSE}, int_Restart[2] = {FALSE, FALSE};
+static bool mcu_reset_pending[2];   /* the MCU was reset (not power-on) and CP level 12 has not been measured since: J3068 10.6.1, Table 16 0x15 */
+static uint8_t EvConnType[2];          /* SE: EvConnectionType read in Init (J3068 8.3.2); Not Available until then */
+static bool rampdown_zero_written[2];   /* SE: every SeAvailableCurrentX = 0 has been written for the ramp-down of an ordinary stop (J3068 9.7.5.1) */
+#else
+bool SeNomVoltagesRcvd[2] = {FALSE, FALSE}, SeMaxCurrentsRcvd[2] = {FALSE, FALSE};
+#endif
+enum {PWM, AnnexD, J3068, Error8bit = 254, NotAvail_8bit = 255};
+enum {Incomplete = 0, Complete = 1, Error2bit = 2, NotAvail_2bit = 3};
+enum {Deny_V, Permit_V};
+#define NotAvail_16bit 0xFFFF
+#define MaxValidVoltage 10000  // 1000V
+#define MaxValidCurrent 250    // 250A
+// clang-format on
+
+// The start values below are set by lin_cp_data_init() (the S12G96 start-up has no copy-down).
+static l_u8 SeCommVer[2];   // starts at 254 = error, but should never be seen except for weird crash?
+static l_u8 EvCommVer[2];   // 254
+static l_u8 EvStatusVer[2], EvStatusInit[2], EvStatusOp[2]; // Error2bit
+static l_u16 EvMaxVoltsLL[2] = {0, 0}, EvMaxVoltsLN[2] = {0, 0}; // Don't use default NotAvailable (0xFFFF) here as it looks like a high voltage to an inequality evaulation :(
+static l_u16 EvMinVoltsLL[2], EvMinVoltsLN[2];                    // NotAvail_16bit
+static l_u8 EvMaxAmpsL1[2], EvMaxAmpsL2[2], EvMaxAmpsL3[2], EvMaxAmpsN[2], EvMinAmpsL1[2], EvMinAmpsL2[2], EvMinAmpsL3[2];
+
+#ifdef SE_CONFIG
+/* SE: the offer on one contact (SeAvailableCurrentX), J3068 9.6.2.5 and 9.7.3.5 as this project decided on 2026-12-02.
+   - `req` is what the SE's management asks: the energy management, the console or the default setting (evse_state[].set_c).
+   - `hard` is the safety limit (se_offer_limit()): the limit of the cable assembly or the connector, that is its coding when it counts and any
+     other limit of it, such as when it runs hot (lincp_se_set_safety_limit()).
+   - A management request between 0 and EvMinCurrentX becomes EvMinCurrentX (9.6.2.5): lowering the supply for energy management is the SE's
+     choice, and it keeps to the EV's minimum.
+   - The safety limit always wins. When it is below EvMinCurrentX the SE offers it all the same: EvMinCurrentX tells the SE that the EV may not
+     work below it, not that charging must be denied. The exception is an EV that reports it needs EvMinCurrentX for a fixed load (Table 15, info
+     code 0x25): then the SE stops as in 9.7.5.1 (se_fixed_load_check()). This keeps to 9.6.2.5, which forbids the SE to reduce its offer below
+     EvMinCurrentX: here the SE does not reduce it, the cable or the connector limits it (project decision, 2026-12-02).
+   - EvMinCurrentX = Not Available keeps the reference's result. */
+static uint8_t offer_amps(uint8_t req, uint8_t ev_min, uint8_t hard) {
+  uint8_t v = req;
+  if (ev_min == NotAvail_8bit) return ((v > 0U) && (v < ev_min)) ? ev_min : v;
+  if ((v > 0U) && (v < ev_min)) v = ev_min;   /* management: never between 0 and the EV's minimum */
+  if (v > hard) v = hard;                     /* safety: never above the limit */
+  return v;
+}
+
+static bool below_ev_min(uint8_t hard, uint8_t ev_min) {
+  return (ev_min != NotAvail_8bit) && (ev_min > hard);
+}
+
+/* 9.7.5.1 for a fixed load: while the EV reports info code 0x25 and the safety limit is below EvMinCurrentX on a contact it uses, the SE does not
+   want to supply (the ordinary stop: zeros, Trampdown, Deny_V, as for any stop request); when either ends it wants to supply again (9.7.5.4). */
+static void se_fixed_load_check(uint8_t ch) {
+  uint8_t hard = se_offer_limit(ch);
+  bool stop = check_remote_code(EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX) &&
+              (below_ev_min(hard, EvMinAmpsL1[ch]) || SP((below_ev_min(hard, EvMinAmpsL2[ch]) || below_ev_min(hard, EvMinAmpsL3[ch])), FALSE));
+  if (stop) {
+    disable_desire_to_charge(ch, CHARGING_DISABLED_FIXED_LOAD);
+  } else {
+    enable_desire_to_charge(ch, CHARGING_DISABLED_FIXED_LOAD);
+  }
+}
+#endif
+//do not use
+//l_u8 SeAvailableAmpsL1 = 254, SeAvailableAmpsL2 = 254, SeAvailableAmpsL3 = 254, l_u8 SeAvailableAmpsN = 254;
+static l_u8 SeMaxAmpsL1[2], SeMaxAmpsL2[2], SeMaxAmpsL3[2], SeMaxAmpsN[2]; // Error8bit
+
+/* Whether the session runs on two wires (contacts 1 and 4 only), which makes the 63 A coding 70 A (J3068 Table 10, 8.3.21.3, B.1.4.1.7). Init says so
+   (project decision, 2026-12-02): two wires when
+   - the SE provides contact 1 only: SeMaxCurrentL2 and SeMaxCurrentL3 are both 0 (8.3.26.2), or
+   - the EV draws single-phase only: EvMaxCurrentL2 and EvMaxCurrentL3 are both Not Available (8.3.6.2, 8.3.6.3).
+   0 and Not Available count alike on both sides, as in 8.3.21.3 ("zero or Not Available"). Each side works it out when it reads the other's values
+   in Init (the EV from SeMaxCurrents, the SE from EvMaxMinCurrents) and again on every new reading; a new session starts with it cleared. Before
+   that, and in PWM-CP (which has no Init), only a node built single-phase (SINGLE_PHASE or TYPE_I_COUPLER: its own values are those) counts as two-wire. */
+static bool two_wire_init[2];
+static bool no_current(uint8_t v) { return (v == 0U) || (v == NotAvail_8bit); }
+static bool init_says_two_wire(uint8_t se_l2, uint8_t se_l3, uint8_t ev_l2, uint8_t ev_l3) {
+  return (no_current(se_l2) && no_current(se_l3)) || (no_current(ev_l2) && no_current(ev_l3));
+}
+bool lin_cp_two_wire(uint8_t ch) { return two_wire_init[ch] || SP(FALSE, TRUE); }
+#ifdef SE_CONFIG
+static l_u8 EvSelectedVer[2];                                            // Error8bit (used by the supply equipment only)
+#endif
+
+static bool pvers_rcvd[2];
+
+void lin_cp_data_init(void) {
+  uint8_t ch;
+  for (ch = 0; ch < 2; ch++) {
+    SeCommVer[ch]     = Error8bit;
+    EvCommVer[ch]     = Error8bit;
+    EvStatusVer[ch]   = Error2bit;
+    EvStatusInit[ch]  = Error2bit;
+    EvStatusOp[ch]    = Error2bit;
+    EvMinVoltsLL[ch]  = NotAvail_16bit;
+    EvMinVoltsLN[ch]  = NotAvail_16bit;
+    SeMaxAmpsL1[ch]   = Error8bit;
+    SeMaxAmpsL2[ch]   = Error8bit;
+    SeMaxAmpsL3[ch]   = Error8bit;
+    SeMaxAmpsN[ch]    = Error8bit;
+#ifdef SE_CONFIG
+    EvSelectedVer[ch] = Error8bit;
+#endif
+  }
+}
+
+SCHEDULE_PICKER SchedulePicker[2];
+//SCHEDULE_PICKER_EVENTS SchedulePickerMessage;
+
+#ifdef SE_CONFIG
+/* lincp_reset_cause(): the MCU restarted after a reset other than power-on; the next schedule Ver reports it (unless the session ends first) */
+void lin_cp_note_mcu_reset(void) {
+  mcu_reset_pending[A] = TRUE;
+  mcu_reset_pending[B] = TRUE;
+}
+
+/* the pilot reads CP level 12: no connection session spans the reset, so there is nothing to report to the next EV */
+void lin_cp_no_connection(uint8_t ch) {
+  mcu_reset_pending[ch] = FALSE;
+}
+#endif
+
+void PrintLinCPStatus(uint8_t ch) {
+  PrintConsoleString("V:", 0);
+  PrintConsoleHex((SeStatusVer[ch] << 4) | EvStatusVer[ch]);
+  PrintConsoleString(" I:", 0);
+  PrintConsoleHex((SeStatusInit[ch] << 4) | EvStatusInit[ch]);
+  PrintConsoleString(" O:", 0);
+  PrintConsoleHex((SeStatusOp[ch] << 4) | EvStatusOp[ch]);
+  PrintConsoleString("\r\n", 0);
+}
+
+void InitializeLINvariables(uint8_t ch);
+
+#ifdef EV_CONFIG
+
+/**********************************************************
+************************<EV_CONFIG*************************
+***********************************************************/
+
+uint32_t clear_last_connectionA(void * a)  {
+  clear_all_info_codes(A);
+  return 0;
+}
+
+uint32_t clear_last_connectionB(void * a)  {
+  clear_all_info_codes(B);
+  return 0;
+}
+
+#define clear_last_connection(x) ((x) ? clear_last_connectionB : clear_last_connectionA)
+
+uint32_t init_timeoutA(void * a);
+uint32_t init_timeoutB(void * a);
+uint32_t version_timeoutA(void * a);
+uint32_t version_timeoutB(void * a);
+uint32_t fail_hold_endA(void * a);
+uint32_t fail_hold_endB(void * a);
+#define fail_hold_end(x) ((x) ? fail_hold_endB : fail_hold_endA)
+
+/* J3068 10.3.1.1, 10.4.1.1, 10.4.1, 10.2.1.2, 10.1.1: when the version selection (Tver) or the Initialization (Tinit) fails, the EV writes Error
+   and holds it for EV_FAIL_HOLD while the communication goes on ("may continue for a limited time"; the SE sees the Error and its own timer may
+   run out too). Then it requests a restart by resetting all its signals to their start values (EvSelectedVersion = Not Available), at most
+   EV_RESTART_RETRIES times per connection ("for a limited number of retries"). After the last it requests sleep (EvAwake = 0) and stops: it
+   selects no version again until the connection ends (CP level 0) or the SE restarts it. */
+static uint8_t fail_retries[2];
+static bool fail_holding[2], fail_stopped[2];
+
+static void ev_selection_failed(uint8_t ch, bool in_init) {
+  unschedule(ch ? init_timeoutB : init_timeoutA);
+  unschedule(ch ? version_timeoutB : version_timeoutA);
+  if (in_init) {
+    EvStatusInit[ch] = Error2bit;
+    LW(ch, l_u8, EvStatusInit, Error2bit);
+    (void)set_priority_info_code(ch, EVINFOENTRY_INITIALIZATION_FAILS);
+  } else {
+    EvStatusVer[ch] = Error2bit;
+    LW(ch, l_u8, EvStatusVer, Error2bit);
+    (void)set_priority_info_code(ch, EVINFOENTRY_VERSION_FAILS);
+  }
+  schedule_if_unscheduled(CONNECTION_CLEAR_TIME, clear_last_connection(ch), NULL);    //Don't tell the next station about this one's failures
+  fail_holding[ch] = TRUE;
+  schedule_and_reset(EV_FAIL_HOLD, fail_hold_end(ch), NULL);
+}
+
+static void ev_fail_hold_end(uint8_t ch) {
+  fail_holding[ch] = FALSE;
+  if (fail_retries[ch] < EV_RESTART_RETRIES) {
+    fail_retries[ch]++;
+    InitializeLINvariables(ch);               /* 10.2.1.2: every signal to its start value, EvSelectedVersion = Not Available: the restart request */
+  } else {
+    fail_stopped[ch] = TRUE;                  /* the Error statuses stay on the wire */
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C4002 //result not used -- ternary operator should not be used for assignements
+#endif
+    if (ch) { l_bool_wr_LI1_EvAwake(0); } else { l_bool_wr_LI0_EvAwake(0); }   /* 10.1.1: request LIN sleep */
+  }
+}
+
+uint32_t version_timeoutA(void * a)  { ev_selection_failed(A, FALSE); return 0; }
+uint32_t version_timeoutB(void * a)  { ev_selection_failed(B, FALSE); return 0; }
+uint32_t init_timeoutA(void * a)     { ev_selection_failed(A, TRUE);  return 0; }
+uint32_t init_timeoutB(void * a)     { ev_selection_failed(B, TRUE);  return 0; }
+uint32_t fail_hold_endA(void * a)    { ev_fail_hold_end(A); return 0; }
+uint32_t fail_hold_endB(void * a)    { ev_fail_hold_end(B); return 0; }
+
+#define version_timeout(x) ((x) ? version_timeoutB : version_timeoutA)
+
+/* CP level 0: the connection is over; the next one starts with a full count of retries */
+void lin_cp_ev_connection_ended(uint8_t ch) {
+  if (fail_retries[ch] || fail_holding[ch] || fail_stopped[ch]) {
+    unschedule(fail_hold_end(ch));
+    fail_retries[ch] = 0;
+    fail_holding[ch] = FALSE;
+    fail_stopped[ch] = FALSE;
+  }
+}
+
+#ifdef __HIWARE__
+#pragma MESSAGE WARNING C2705 
+#endif
+#ifdef __HIWARE__
+#pragma MESSAGE WARNING C4002
+#endif
+
+#define init_timeout(x) ((x) ? init_timeoutB : init_timeoutA)
+
+//static l_u8 SeSupportedVersion[2][5]; // SeVersionPageNumber;
+static l_u8 SeSelectedVersion[2];                         // There are SE selected Version signals in Frames: 0, 2, 5, 6, 7, 9, 11.
+static uint8_t SeConnType[2];                             /* SeConnectionType read in Init (J3068 8.3.22); Not Available until then */
+
+uint8_t lin_cp_se_connection_type(uint8_t ch) { return SeConnType[ch]; }
+uint8_t lin_cp_ev_connection_type(uint8_t ch) { (void)ch; return EV_CONNTP; }   /* the EV's own */
+
+void InitializeLINvariables(uint8_t ch) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  //PrintConsoleString("\r\n  Inititialized Variables at EV slave  \t",0);  // Debug
+  // clang-format off
+  SeCommVer[ch] = NotAvail_8bit;                                 // 255 = Not Available
+  SeStatusVer[ch] = NotAvail_2bit; SeStatusInit[ch] = NotAvail_2bit; SeStatusOp[ch] = NotAvail_2bit; // 3 = Not Available
+  EvStatusVer[ch] = Incomplete; EvStatusInit[ch] = Incomplete; EvStatusOp[ch] = Incomplete;
+  EvMaxVoltsLL[ch] = EV_MAX_VOLTAGE_LL; EvMaxVoltsLN[ch] = EV_MAX_VOLTAGE_LN;
+  EvMinVoltsLL[ch] = EV_MIN_VOLTAGE_LL; EvMinVoltsLN[ch] = EV_MIN_VOLTAGE_LN;
+  EvMaxAmpsL1[ch] = EV_MAX_CURRENT_L; EvMaxAmpsL2[ch] = EV_MAX_CURRENT_L; EvMaxAmpsL3[ch] = EV_MAX_CURRENT_L; EvMaxAmpsN[ch] = EV_MAX_CURRENT_N;
+  EvMinAmpsL1[ch] = EV_MIN_CURRENT_L; EvMinAmpsL2[ch] = EV_MIN_CURRENT_L; EvMinAmpsL3[ch] = EV_MIN_CURRENT_L;  // Would an array be more efficient?
+  //do we need this anymore?
+  // SeAvailableAmpsL1 = 0; SeAvailableAmpsL2 = 0; SeAvailableAmpsL3 = 0;
+  //SeAvailableAmpsN =0;
+  SeFrequency[ch] = NotAvail_2bit; EvFrequencies[ch] = EV_FREQUENCIES;
+  SeMaxAmpsL1[ch] = 0; SeMaxAmpsL2[ch] = 0; SeMaxAmpsL3[ch] = 0; SeMaxAmpsN[ch] = 0;
+  EvCommVer[ch] = NotAvail_8bit;
+  // 0x0AD2 is  SeNomVoltsLL = 4800; // 277 VAC Line to Neutral, 480 VAC line to line
+  //SeNomVoltsLN = 0x08FC; SeNomVoltsLL = 0x0FA0; // 230/400 VAC for testing
+  SeNomVoltsLN[ch] = NotAvail_16bit; SeNomVoltsLL[ch] = NotAvail_16bit;
+  LINPermitVoltage[ch] = Deny_V; // 0 = Deny_V
+  SeNomVoltagesRcvd[ch] = FALSE, SeMaxCurrentsRcvd[ch] = FALSE;
+  SeConnType[ch] = NotAvail_8bit;
+  two_wire_init[ch] = FALSE;
+  // clang-format on
+
+  xmit_protocol_version_page(ch);
+  LW(ch, l_u8, EvSelectedVersion, NotAvail_8bit);
+  LW(ch, l_u16, EvMaxVoltageL1N, EvMaxVoltsLN[ch]);
+  LW(ch, l_u16, EvMinVoltageL1N, EvMinVoltsLN[ch]);
+  LW(ch, l_u16, EvMaxVoltageLL, SP(EvMaxVoltsLL[ch],NotAvail_16bit));
+  LW(ch, l_u16, EvMinVoltageLL, SP(EvMinVoltsLL[ch],NotAvail_16bit));
+  LW(ch, l_u8, EvMaxCurrentL1, EvMaxAmpsL1[ch]);
+  LW(ch, l_u8, EvMinCurrentL1, EvMinAmpsL1[ch]);
+  LW(ch, l_u8, EvMaxCurrentL2, SP(EvMaxAmpsL2[ch],NotAvail_8bit));
+  LW(ch, l_u8, EvMinCurrentL2, SP(EvMinAmpsL2[ch],NotAvail_8bit));
+  LW(ch, l_u8, EvMaxCurrentL3, SP(EvMaxAmpsL3[ch],NotAvail_8bit));
+  LW(ch, l_u8, EvMinCurrentL3, SP(EvMinAmpsL3[ch],NotAvail_8bit));
+  LW(ch, l_u8, EvMaxCurrentN, EvMaxAmpsN[ch]);
+  LW(ch, l_u8, EvFrequencies, EvFrequencies[ch]);
+  LW(ch, l_u8, EvStatusVer, EvStatusVer[ch]);
+  LW(ch, l_u8, EvStatusInit, EvStatusInit[ch]);
+  LW(ch, l_u8, EvStatusOp, EvStatusOp[ch]);
+  LW(ch, l_u8, EvRequestedCurrentL1, NotAvail_8bit);
+  LW(ch, l_u8, EvRequestedCurrentL2, SP(NotAvail_8bit,0));
+  LW(ch, l_u8, EvRequestedCurrentL3, SP(NotAvail_8bit,0));
+  LW(ch, l_u8, EvRequestedCurrentN, NotAvail_8bit);
+  LW(ch, l_u8, EvPresentCurrentL2, SP(NotAvail_8bit,0));   /* 8.3.12.3: a contact that is not wired reads zero */
+  LW(ch, l_u8, EvPresentCurrentL3, SP(NotAvail_8bit,0));
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C4002 //result not used -- ternary operator should not be used for assignements
+#endif
+  l_bool_wr_LI0_EvAwake(1);
+  LW(ch, l_bool, EvGridCodeStatusMod, TRUE);
+  LW(ch, l_u16, EvGridCodeStatus, 0x7FFF);
+  LW(ch, l_u8, EvInverterState, SLEEPSTATE_ON);
+  LW(ch, l_u8, EvPwrCtrlModeAck, 0xFF);
+  LW(ch, l_u16, EvPwrCtrlModesAvail, 0x0000);
+  LW(ch, l_u16, EvPwrCtrlUnitsAvail, PCUNIT_BITMASK(PCUNITS_TOT_WATT) | PCUNIT_BITMASK(PCUNITS_TOT_WATT_VAR));
+
+  
+  /* for (i = 0; i < 5; i++) // Compiler says this is never used
+  { SeSupportedVersion[i] == 255;
+  } */
+
+  ids_init(ch);
+  j3072_init(ch);
+}
+#ifdef __HIWARE__
+#pragma MESSAGE WARNING C4002
+#endif
+
+void __op_timeout(uint8_t ch)  {
+  SeAvailAmps[ch].pwm   = 0;
+  SeAvailAmps[ch].C1_L1 = 0;
+  SeAvailAmps[ch].C2_L2 = 0;
+  SeAvailAmps[ch].C3_L3 = 0;
+  SeAvailAmps[ch].C4_N  = 0;
+  EvStatusOp[ch] = Error2bit;
+  LW(ch, l_u8, EvStatusOp, EvStatusOp[ch]);
+  DetermineEvState(ch, BSC_TIMEOUT); // Also need to clear variables to request to get back to Ver
+  schedule_if_unscheduled(CONNECTION_CLEAR_TIME, clear_last_connection(ch), NULL);    //Don't tell the next station about this one's failures
+  InitializeLINvariables(ch);
+  (void)set_priority_info_code(ch, EVINFOENTRY_NO_LIN);
+  //PrintConsoleString("\r\n  LIN Timeout in Op schedule \t",0);
+}
+
+uint32_t op_timeoutA(void * a)  {
+  __op_timeout(A);
+  return 0;
+}
+
+uint32_t op_timeoutB(void * a)  {
+  __op_timeout(B);   /* channel B's TnoLIN acts on channel B */
+  return 0;
+}
+
+#define op_timeout(x) ((x) ? op_timeoutB : op_timeoutA)
+
+void verify_comm_ver(uint8_t ch, uint8_t received_ver, bool op)  {
+  if (SeCommVer[ch] != received_ver)  {
+      if(received_ver == NotAvail_8bit)  {   //restart requested (10.2.2.3: the SE wrote SeSelectedVersion = Not Available)
+        DetermineEvState(ch, BSC_TIMEOUT);    //not exactly a timeout, but does what we want
+        InitializeLINvariables(ch);
+      } else if (SeCommVer[ch] == NotAvail_8bit && received_ver == EvCommVer[ch]) {
+        /* J3068 9.5.2.3: the SE's selection, read here for the first time (no SeVersionList carried it before the SE moved to Init, as after a
+           delayed start). It is the version this EV chose: no change, so no restart. */
+        SeCommVer[ch] = received_ver;
+      } else if (!op)  {   /* version changed while S2 is open: J3068 10.2.1.2, the restart request resets every published and subscribed signal */
+        DetermineEvState(ch, BSC_TIMEOUT);
+        InitializeLINvariables(ch);           /* EvSelectedVersion = Not Available, EvStatusVer/Init/Op = their start values */
+        (void)set_priority_info_code(ch, EVINFOENTRY_VERSION_RESTART);
+      } else{ //version changed
+        (void)set_priority_info_code(ch, EVINFOENTRY_VERSION_RESTART);    //there isn't a perfect code to represent this
+        if(op)  {
+          EvStatusOp[ch] = Error2bit;
+          LW(ch, l_u8, EvStatusOp, EvStatusOp[ch]);
+          LW(ch, l_u8, EvSelectedVersion, NotAvail_8bit);
+        } else{
+          EvStatusInit[ch] = Error2bit;
+          LW(ch, l_u8, EvStatusInit, EvStatusInit[ch]);
+          LW(ch, l_u8, EvSelectedVersion, NotAvail_8bit);
+        }
+      }
+    }
+}
+
+void InitChecks(uint8_t ch) {
+  bool initComplete = TRUE;    //Assume all checks pass and set to false if one fails
+
+  if (!((SeNomVoltsLN[ch] == NotAvail_16bit) || (EvMaxVoltsLN[ch] == NotAvail_16bit))) {        // Only do the check if neither value is not available
+    if(!((EvMaxVoltsLN[ch] <= MaxValidVoltage) && (SeNomVoltsLN[ch] <= EvMaxVoltsLN[ch]))) {    // Only need to check if the larger value is valid
+      (void)set_priority_info_code(ch, EVINFOENTRY_AVAILABLE_VOLTAGE_TOO_HIGH);
+      initComplete = FALSE;
+    }
+  }
+  if (!((SeNomVoltsLN[ch] == NotAvail_16bit) || (EvMinVoltsLN[ch] == NotAvail_16bit))) {        // Only do the check if neither value is not available
+    if(!((SeNomVoltsLN[ch] <= MaxValidVoltage) && (SeNomVoltsLN[ch] >= EvMinVoltsLN[ch]))) {    // Only need to check if the larger value is valid
+      (void)set_priority_info_code(ch, EVINFOENTRY_AVAILABLE_VOLTAGE_TOO_LOW);
+      initComplete = FALSE;
+    }
+  }
+  if (!((SeNomVoltsLL[ch] == NotAvail_16bit) || (EvMaxVoltsLL[ch] == NotAvail_16bit))) {        // Only do the check if neither value is not available
+    if(!((EvMaxVoltsLL[ch] <= MaxValidVoltage) && (SeNomVoltsLL[ch] <= EvMaxVoltsLL[ch]))) {    // Only need to check if the larger value is valid
+      (void)set_priority_info_code(ch, EVINFOENTRY_AVAILABLE_VOLTAGE_TOO_HIGH);
+      initComplete = FALSE;
+    }
+  }
+  if (!((SeNomVoltsLL[ch] == NotAvail_16bit) || (EvMinVoltsLL[ch] == NotAvail_16bit))) {        // Only do the check if neither value is not available
+    if(!((SeNomVoltsLL[ch] <= MaxValidVoltage) && (SeNomVoltsLL[ch] >= EvMinVoltsLL[ch]))) {    // Only need to check if the larger value is valid
+      (void)set_priority_info_code(ch, EVINFOENTRY_AVAILABLE_VOLTAGE_TOO_LOW);
+      initComplete = FALSE;
+    }
+  }
+
+#define LINE_CURRENT_CHECK(l) \
+  if (!((SeMaxAmps##l [ch] == NotAvail_8bit) || (EvMinAmps##l [ch] == NotAvail_8bit))) {        /*Only do the check if neither value is not available*/\
+    if (!((SeMaxAmps##l [ch] < MaxValidCurrent) && (SeMaxAmps##l [ch] >= EvMinAmps##l [ch]))) { /*Only need to check if the larger value is valid*/\
+      (void)set_priority_info_code(ch, EVINFOENTRY_AVAILABLE_CURRENT_TOO_LOW);                  \
+      initComplete = FALSE;                                                                     \
+    }                                                                                           \
+  }
+  LINE_CURRENT_CHECK(L1);
+  if (SeMaxAmpsL2[ch] != 0) { LINE_CURRENT_CHECK(L2); }   /* 9.6.3.1: a contact the SE does not provide (SeMaxCurrentLx = 0) is not compared */
+  if (SeMaxAmpsL3[ch] != 0) { LINE_CURRENT_CHECK(L3); }
+  {   /* 9.6.3.1: EvMinCurrentX not above the rating the cord's coding resistor shows (DetermineEvMaxC: the proximity reading; no limit where there is no coding) */
+    three_phase_currents_t cord = {255, 255, 255, 255, 255};
+    cord = DetermineEvMaxC(ch, cord);
+    if (((EvMinAmpsL1[ch] != NotAvail_8bit) && (EvMinAmpsL1[ch] > cord.C1_L1)) ||
+        ((EvMinAmpsL2[ch] != NotAvail_8bit) && (EvMinAmpsL2[ch] > cord.C2_L2)) ||
+        ((EvMinAmpsL3[ch] != NotAvail_8bit) && (EvMinAmpsL3[ch] > cord.C3_L3))) {
+      (void)set_priority_info_code(ch, EVINFOENTRY_AVAILABLE_CURRENT_TOO_LOW);
+      initComplete = FALSE;
+    }
+  }
+
+  // Bitwise and to check if whatever bit is set in SeFrequency is also set in EvFrequency.  Also check that both values are valid
+  if ((SeFrequency[ch] == NotAvail_8bit) || ( EvFrequencies[ch]== NotAvail_8bit) || !(SeFrequency[ch] & EvFrequencies[ch]))  {
+    (void)set_priority_info_code(ch, EVINFOENTRY_FREQUENCY_MISMATCH);
+    initComplete = FALSE;
+  }
+
+  if (initComplete) {
+    fail_retries[ch] = 0;      /* Init succeeded: a later failure counts its retries afresh */
+    unschedule(init_timeout(ch));
+    EvStatusInit[ch] = Complete;
+    LW(ch, l_u8, EvStatusInit, EvStatusInit[ch]);
+  }
+}
+
+void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessage) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  uint8_t chosen_pver = NotAvail_8bit;
+
+  if (LFT(ch, SeVersionList) && (fail_holding[ch] || fail_stopped[ch])) {   /* holding an Error, or stopped: no new selection, no new Tver */
+    LW(ch, l_u8, EvStatusVer, EvStatusVer[ch]);
+  } else if (LFT(ch, SeVersionList)) {
+    //LFC(ch, SeVersionList);
+    unschedule(clear_last_connection(ch));
+    if (EvStatusInit[ch] != Incomplete || EvStatusOp[ch] != Deny_V) {
+      /* SeVersionList is in schedule Ver only (J3068 Table 13): the SE has restarted (9.4.1.2, 10.7.2) while this EV was past the version selection.
+         J3068 9.4.1.3 (an exceptional situation of Section 10): every signal back to its start value, so the SE reads EvStatusInit = Incomplete and
+         EvStatusOp = Deny_V in Ver (9.5.2.1, 8.3.17.2) */
+      DetermineEvState(ch, BSC_TIMEOUT);
+      InitializeLINvariables(ch);
+    }
+    schedule_if_unscheduled(T_VER, version_timeout(ch), NULL);
+    SeStatusVer[ch]           = LR(ch, l_u8, SeStatusVer_SeVersionList);
+    SeStatusInit[ch]          = LR(ch, l_u8, SeStatusInit_SeVersionList);
+    SeStatusOp[ch]            = LR(ch, l_u8, SeStatusOp_SeVersionList);
+    SeCommVer[ch]             = LR(ch, l_u8, SeSelectedVersion_SeVersionList);
+
+    if ((SeStatusVer[ch] == Incomplete || EvCommVer[ch] != NotAvail_8bit) && SeStatusInit[ch] == Incomplete && SeStatusOp[ch] == Deny_V) {
+      chosen_pver = rcv_protocol_version_page(ch);
+      if (chosen_pver != NotAvail_8bit) {                 // we need to keep the chosen value in EvCommVer in case it takes the SE into the next paging cycle to reply
+        EvCommVer[ch] = chosen_pver;
+        LW(ch, l_u8, EvSelectedVersion, EvCommVer[ch]);
+      }
+
+      if (EvCommVer[ch] != NotAvail_8bit) {   /* 9.5.3.2: EvStatusVer = Complete goes out with the choice, not after the SE's echo */
+        EvStatusVer[ch] = Complete;
+        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);
+        LW(ch, l_u8, EvConnectionType, EV_CONNTP);  //Edition 3 of 3068 defines connection type in protocol version 2
+        DetermineEvState(ch, BSC_ESTABLISHED);
+        PrintConsoleString("Version Negotiation successful.  Chose Version: ", 0); // Debug
+        PrintConsoleHex(EvCommVer[ch]);
+        PrintConsoleString("\r\n", 0);
+        if (SeStatusVer[ch] == Complete) unschedule(version_timeout(ch));   /* 10.3.1.1: the selection is done when the SE has completed it too (or its Init frames come) */
+        clear_all_info_codes(ch);  //clear anything that might be left over from previous connection
+      }
+    } else  {
+      PrintConsoleString("Incorrect SE Status, V:" ,0);
+      PrintConsoleHex(SeStatusVer[ch]);
+      PrintConsoleString(" I:",0);
+      PrintConsoleHex(SeStatusInit[ch]);
+      PrintConsoleString(" O:",0);
+      PrintConsoleHex(SeStatusOp[ch]);
+      PrintConsoleString("\r\n",0);
+      /* 9.5.3.1 read with 9.5.1.1 (project decision, 2026-12-01): an SE status other than the start values is not a failure yet; the EV waits, and only Tver
+         running out (version_timeout, 10.3.1.1) writes EvStatusVer = Error. The SE may still reach the start values within Tver. */
+    }
+
+    LW(ch, l_u8, EvStatusVer, EvStatusVer[ch]);
+  }
+
+  if (LFT(ch, EvVersionList)) {
+    xmit_protocol_version_page(ch);
+  }
+
+  if (LFT(ch, SeNomVoltages)) // This handles the Init schedule but is NOT FINISHED FIXME
+  {
+    LFC(ch, SeNomVoltages);
+    unschedule(version_timeout(ch));                    /* the SE is in Init: its version selection is complete */
+    SeNomVoltsLN[ch]      = LR(ch, l_u16, SeNomVoltageL1N);
+    SeNomVoltsLL[ch]      = LR(ch, l_u16, SeNomVoltageLL);
+    SeFrequency[ch]       = LR(ch, l_u8, SeFrequency);
+    SeSelectedVersion[ch] = LR(ch, l_u8, SeSelectedVersion_SeNomVoltages);
+    SeNomVoltagesRcvd[ch] = TRUE;
+  }
+  if (LFT(ch, SeMaxCurrents)) {
+    LFC(ch, SeMaxCurrents);
+    SeMaxAmpsL1[ch]       = LR(ch, l_u8, SeMaxCurrentL1);
+    SeMaxAmpsL2[ch]       = LR(ch, l_u8, SeMaxCurrentL2);
+    SeMaxAmpsL3[ch]       = LR(ch, l_u8, SeMaxCurrentL3);
+    SeMaxAmpsN[ch]        = LR(ch, l_u8, SeMaxCurrentN);
+    SeConnType[ch]        = LR(ch, l_u8, SeConnectionType);   /* 9.7.3.4: with EvConnectionType, whether an adapter may sit between */
+    SeSelectedVersion[ch] = LR(ch, l_u8, SeSelectedVersion_SeMaxCurrents);
+    SeMaxCurrentsRcvd[ch] = TRUE;
+    two_wire_init[ch]     = init_says_two_wire(SeMaxAmpsL2[ch], SeMaxAmpsL3[ch], SP(EvMaxAmpsL2[ch], NotAvail_8bit), SP(EvMaxAmpsL3[ch], NotAvail_8bit));   /* the EV's own as it writes them */
+  }
+  if (LFT(ch, EvInfoList)) {
+    xmit_info_code_page(ch);
+  }
+  if (LFT(ch, SeInfoList)) {
+    rcv_info_code_page(ch);
+  }
+
+  if (LFT(ch, EvID)) {
+    on_id_frame_xmit(ch);
+    LFC(ch, EvID);
+  }
+  if (LFT(ch, SeID)) {
+    on_id_frame_receipt(ch);
+    LFC(ch, SeID);
+  }
+
+  if (LFT(ch, EvJ3072)) {
+    on_j3072_frame_xmit(ch);
+    LFC(ch, EvJ3072);
+  }
+  if (LFT(ch, SeJ3072)) {
+    on_j3072_frame_receipt(ch);
+    LFC(ch, SeJ3072);
+  }
+
+  if (ev_id_status[ch] == DATA && ev_j3072_status[ch] == SUNSPEC) {   //all ID and certification data has been transmitted and received
+    LW(ch, l_u16, EvPwrCtrlModesAvail, PCMODES_BITMASK(PCMODES_TGC) | PCMODES_BITMASK(PCMODES_TGC_R));
+  }
+
+  if ((SeNomVoltagesRcvd[ch] && SeMaxCurrentsRcvd[ch]) && ((SeNomVoltsLN[ch] != NotAvail_16bit) || (SeNomVoltsLL[ch] != NotAvail_16bit)) && !fail_holding[ch] && !fail_stopped[ch])  {  // Perform initialization checks only after all information has been read to prevent unread data from bypassing checks R#:9.6.3.1
+    InitChecks(ch);
+    // Clear any Restart info codes
+    (void)clear_info_code(ch, EVINFOENTRY_NO_LIN);
+    (void)clear_info_code(ch, EVINFOENTRY_VERSION_RESTART);
+    //(void)clear_info_code(ch, EVINFOENTRY_BIT_RATE_RESTART);   //Skip this as we don't support different bit rates
+    (void)clear_info_code(ch, EVINFOENTRY_MCU_RESET_RESTART);
+    (void)clear_info_code(ch, EVINFOENTRY_PILOT_FAULT_RESTART);
+    (void)clear_info_code(ch, EVINFOENTRY_INT_FAULT_RESTART);
+    SeNomVoltagesRcvd[ch] = FALSE; SeMaxCurrentsRcvd[ch] = FALSE; // Clear read flags so the checks don't keep happening once in Op
+  }
+  if (LFT(ch, SeStatus)) // Check for LIN communication timeout, after 2 seconds should open S2
+  {
+    LFC(ch, SeStatus);
+    SeStatusVer[ch]        = LR(ch, l_u8, SeStatusVer_SeStatus);
+    SeStatusInit[ch]       = LR(ch, l_u8, SeStatusInit_SeStatus);
+    SeStatusOp[ch]         = LR(ch, l_u8, SeStatusOp_SeStatus);
+
+    verify_comm_ver(ch, LR(ch, l_u8, SeSelectedVersion_SeStatus), (SeStatusInit[ch] == Complete) && (EvStatusInit[ch] == Complete));
+
+    //Make sure all currents are 0 if charging is disallowed.  This is probably redundant but there is no harm in being sure.
+    if((SeStatusOp[ch] == Permit_V) && (EvStatusOp[ch] == Permit_V))  {
+      SeAvailAmps[ch].C1_L1 = LR(ch, l_u8, SeAvailableCurrentL1);
+      SeAvailAmps[ch].C2_L2 = LR(ch, l_u8, SeAvailableCurrentL2);
+      SeAvailAmps[ch].C3_L3 = LR(ch, l_u8, SeAvailableCurrentL3);
+      SeAvailAmps[ch].C4_N  = LR(ch, l_u8, SeAvailableCurrentN);
+
+      //Do not allow available current to exceed maximum current as defined in Init.
+      if (SeMaxAmpsL1[ch] < SeAvailAmps[ch].C1_L1) SeAvailAmps[ch].C1_L1 = SeMaxAmpsL1[ch];
+      if (SeMaxAmpsL2[ch] < SeAvailAmps[ch].C2_L2) SeAvailAmps[ch].C2_L2 = SeMaxAmpsL2[ch];
+      if (SeMaxAmpsL3[ch] < SeAvailAmps[ch].C3_L3) SeAvailAmps[ch].C3_L3 = SeMaxAmpsL3[ch];
+      if (SeMaxAmpsN[ch]  < SeAvailAmps[ch].C4_N)  SeAvailAmps[ch].C4_N  = SeMaxAmpsN[ch];
+
+      //Set PWM current to the lowest of the contact currents.  
+      SeAvailAmps[ch].pwm = SeAvailAmps[ch].C1_L1;
+      if (SeAvailAmps[ch].C2_L2 < SeAvailAmps[ch].pwm) SeAvailAmps[ch].pwm = SeAvailAmps[ch].C2_L2;
+      if (SeAvailAmps[ch].C3_L3 < SeAvailAmps[ch].pwm) SeAvailAmps[ch].pwm = SeAvailAmps[ch].C3_L3;
+      if (SeAvailAmps[ch].C4_N < SeAvailAmps[ch].pwm) SeAvailAmps[ch].pwm = SeAvailAmps[ch].C4_N;
+    } else  {
+      SeAvailAmps[ch].pwm   = 0;
+      SeAvailAmps[ch].C1_L1 = 0;
+      SeAvailAmps[ch].C2_L2 = 0;
+      SeAvailAmps[ch].C3_L3 = 0;
+      SeAvailAmps[ch].C4_N  = 0;
+    }
+
+    if ((SeStatusInit[ch] == Complete) && (EvStatusInit[ch] == Complete)) { //schedule is op
+      schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
+    }
+
+  }
+  /* 10.7.1.1: TnoLIN counts from the last header, whichever frame: the core's status word (read-reset, LIN 2.2A 7.2.5.8) shows a processed frame since the last pass */
+  if ((SeStatusInit[ch] == Complete) && (EvStatusInit[ch] == Complete) && (((ch) ? l_ifc_read_status(LI1) : l_ifc_read_status(LI0)) & 0x0003U)) {
+    schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
+  }
+  if ((EvStatusInit[ch] == Complete) && (SeStatusInit[ch] == Complete) ) {
+    EvStatusOp[ch] = desire_to_charge_p(ch) ? Permit_V : Deny_V;   /* 9.7.4: Deny_V when the EV interrupts the supply */
+    LW(ch, l_u8, EvStatusOp, EvStatusOp[ch]);
+  } else if (EvStatusOp[ch] == Permit_V) {   /* J3068 8.3.17.2: Permit_V only while SeStatusVer and SeStatusInit are Complete (the schedule is Op) */
+    EvStatusOp[ch] = Deny_V;
+    LW(ch, l_u8, EvStatusOp, EvStatusOp[ch]);
+  }
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C12056 //debug info incorrect because of optimization or inline assembler
+#endif
+}
+
+/**********************************************************
+************************EV_CONFIG>*************************
+***********************************************************/
+
+#else //SE_CONFIG
+
+/**********************************************************
+************************<SE_CONFIG*************************
+***********************************************************/
+
+uint32_t version_timeoutA(void * a)  {
+  SeStatusVer[A] = Error2bit;
+  PrintConsoleString("Ver timeout ch A\r\n",0);
+  (void)set_priority_info_code(A, SEINFOENTRY_VERSION_FAILS);
+  //Allow the EV to decide to stop communication
+  return 0;
+}
+
+uint32_t version_timeoutB(void * a)  {
+  SeStatusVer[B] = Error2bit;
+  PrintConsoleString("Ver timeout ch B\r\n",0);
+  (void)set_priority_info_code(B, SEINFOENTRY_VERSION_FAILS);
+  //Allow the EV to decide to stop communication
+  return 0;
+}
+
+#define version_timeout(x) ((x) ? version_timeoutB : version_timeoutA)
+
+uint32_t init_timeoutA(void * a)  {
+  SeStatusInit[A] = Error2bit;
+  PrintConsoleString("Init timeout ch A\r\n",0);
+  (void)set_priority_info_code(A, SEINFOENTRY_INITIALIZATION_FAILS);
+  //Allow the EV to decide to stop communication
+  return 0;
+}
+
+uint32_t init_timeoutB(void * a)  {
+  SeStatusInit[B] = Error2bit;
+  PrintConsoleString("Init timeout ch B\r\n",0);
+  (void)set_priority_info_code(B, SEINFOENTRY_INITIALIZATION_FAILS);
+  //Allow the EV to decide to stop communication
+  return 0;
+}
+
+#define init_timeout(x) ((x) ? init_timeoutB : init_timeoutA)
+
+/* J3068 10.3.2.1: after the SE writes SeStatusVer = Error, communication "may continue for a limited time". The SE holds its Error on the wire for
+   T_VER_HOLD, then restarts the control sequence (9.4.1.2) with Version_Restart (project decision, 2026-12-21). Without this an EV that answers only
+   after the SE's Error, and has restarted on its own Tver meanwhile, waits on the SE's Error while the SE waits on the EV's Complete. */
+uint32_t ver_holdA(void * a)  {
+  ver_Restart[A] = TRUE;
+  SchedulePicker[A] = StartVer;
+  return 0;
+}
+
+uint32_t ver_holdB(void * a)  {
+  ver_Restart[B] = TRUE;
+  SchedulePicker[B] = StartVer;
+  return 0;
+}
+
+#define ver_hold(x) ((x) ? ver_holdB : ver_holdA)
+
+void __op_timeout(uint8_t ch)  {
+  LW(ch, l_u8, SeAvailableCurrentL1, 0);
+  LW(ch, l_u8, SeAvailableCurrentL2, SP(0, NotAvail_8bit));
+  LW(ch, l_u8, SeAvailableCurrentL3, SP(0, NotAvail_8bit));
+  LW(ch, l_u8, SeAvailableCurrentN, 0);
+
+  (void)set_priority_info_code(ch, SEINFOENTRY_NO_LIN);
+  lin_Restart[ch] = TRUE;         // Set the comm fault code in Ver after the restart
+
+  LINPermitVoltage[ch] = Deny_V; // Requirement R#:10.7.2.1
+  SchedulePicker[ch] = StartVer; // Restart
+}
+
+uint32_t op_timeoutA(void * a)  {
+  __op_timeout(A);
+  return 0;
+}
+
+uint32_t op_timeoutB(void * a)  {
+  __op_timeout(B);   /* channel B's TnoLIN acts on channel B */
+  return 0;
+}
+
+#define op_timeout(x) ((x) ? op_timeoutB : op_timeoutA)
+
+void InitializeLINvariables(uint8_t ch) {
+  // clang-format off
+  SeCommVer[ch] = NotAvail_8bit; EvCommVer[ch] = NotAvail_8bit;      // 255 = Not Available
+  SeStatusVer[ch] = Incomplete; SeStatusInit[ch] = Incomplete; SeStatusOp[ch] =Incomplete; // 3 = Not Available
+  EvStatusVer[ch] = NotAvail_2bit; EvStatusInit[ch] = NotAvail_2bit; EvStatusOp[ch] = NotAvail_2bit;
+  EvMaxVoltsLL[ch] = 0; EvMaxVoltsLN[ch] = 0;
+  EvMinVoltsLL[ch] = NotAvail_16bit; EvMinVoltsLN[ch] = NotAvail_16bit;
+  EvMaxAmpsL1[ch] = 0; EvMaxAmpsL2[ch] = 0; EvMaxAmpsL3[ch] = 0; EvMaxAmpsN[ch] = 0;
+  EvMinAmpsL1[ch] = NotAvail_8bit; EvMinAmpsL2[ch] = NotAvail_8bit; EvMinAmpsL3[ch] = NotAvail_8bit;
+  SeFrequency[ch] = SE_FREQUENCY;
+  SeMaxAmpsL1[ch] = SE_MAX_CURRENT_L; SeMaxAmpsL2[ch] = SP(SE_MAX_CURRENT_L,0); SeMaxAmpsL3[ch] = SP(SE_MAX_CURRENT_L,0); SeMaxAmpsN[ch] = SE_MAX_CURRENT_N;
+  EvSelectedVer[ch] = NotAvail_8bit;
+  EvConnType[ch] = NotAvail_8bit;
+  // clang-format on
+  SeNomVoltsLN[ch]       = SE_NOMINAL_VOLTAGE_LN;
+  SeNomVoltsLL[ch]       = SE_NOMINAL_VOLTAGE_LL;
+  LINPermitVoltage[ch]   = Deny_V; // 0 = contactors open.  Related to SeStatusOp but SeStatusOp is inconsistent between J3068 and Annex D.
+  SchedulePicker[ch]     = StartNull;
+  pvers_rcvd[ch]         = FALSE;
+  two_wire_init[ch]      = FALSE;
+
+  LW(ch, l_u16, SeGridCodeRequest, 0x7FFF);
+  LW(ch, l_u8, SeInverterRequest, 0xF);
+  LW(ch, l_u8, SePwrCtrlMode, PCMODES_NORM_CHRG);
+  LW(ch, l_u8, SePwrCtrlUnits, 0xF);
+  LW(ch, l_u8, SePwrCtrlAuth, PCAUTH_NONE);
+  LW(ch, l_u8, SeTimeStamp, 0xFF);
+
+  ids_init(ch);
+  j3072_init(ch);
+
+  //testing info codes {
+  //set_info_code(ch, SEINFOENTRY_PILOT_FAULT);
+  //set_info_code(ch, SEINFOENTRY_CONTACTOR_FAULT);
+  //set_info_code(ch, SEINFOENTRY_INPUT_MISWIRED);
+
+  //print_all_info_codes(ch);
+  //}
+}
+
+//only checks primary head for now
+
+void LINUpdateEvState(uint8_t ch) {
+  /*
+  ev_state.e_cap =  LR(ch,l_u16,EvEnergyFull);
+  ev_state.soc   =  (uint8_t)LR(ch,l_u16,EvEndCountDownTime2);
+
+  ev_state.voltage_x10  =  LR(ch,l_u16,EvStartCountDownTime2);
+  ev_state.i_line_x10   =  LR(ch,l_u16,EvPowerRequest1);
+  if (ev_state.i_line_x10 & 0x0800) ev_state.i_line_x10 |= 0xF000;
+
+  ev_state.i_up_x10     =  LR(ch,l_u16,EvPowerRequest2);
+  ev_state.i_down_x10   =  LR(ch,l_u16,EvPowerRequest3);
+  ev_state.current_mode =  LR(ch,l_u16,EvStartCountDownTime1);
+
+  ev_state.oem1 = LR(ch,l_u16,EvStartTimeCountDown1_EvMin);
+  ev_state.oem2 = LR(ch,l_u16,EvEndTimeCountDown1_EvMin);
+  ev_state.oem3 = LR(ch,l_u16,EvStartTimeCountDown2_EvMin);
+  ev_state.oem4 = LR(ch,l_u16,EvEndTimeCountDown2_EvMin);
+
+  ev_state.v12_batt = (uint8_t)LR(ch,l_u16,EvStartTimeCountDown3_EvMin);
+
+  LW(ch,l_u16,StMaxPowerOffer1,ev_state.requested_amps);
+  LW(ch,l_u16,StStartTimeCountDown1,ev_state.desired_mode);
+  */
+
+  //LINUpdateSeInfoFrame(ch); //update info list    --Removed; Needs to be rewritten
+}
+
+void WriteSeStatus(uint8_t ch) // Use in more places?
+{
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  LW(ch, l_u8, SeStatusVer, SeStatusVer[ch]);
+  LW(ch, l_u8, SeStatusInit, SeStatusInit[ch]);
+  LW(ch, l_u8, SeStatusOp, SeStatusOp[ch]);
+}
+
+void StartScheduleNull(uint8_t ch) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  LSS(ch, LIN_NULL_SCHEDULE, 0); // Start the NULL schedule
+}
+
+void StartScheduleVer(uint8_t ch) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  LW(ch, l_u8, SeSelectedVersion, NotAvail_8bit); // Initialize LIN signals
+  xmit_protocol_version_page(ch);
+  LW(ch, l_u8, SeFrequency, SeFrequency[ch]);
+  WriteSeStatus(ch);
+  LSS(ch, Ver, 0);          // Start the Ver schedule
+}
+void StartScheduleInit(uint8_t ch) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  LW(ch, l_u8, SeMaxCurrentL1, SeMaxAmpsL1[ch]);
+  LW(ch, l_u8, SeMaxCurrentL2, SeMaxAmpsL2[ch]);
+  LW(ch, l_u8, SeMaxCurrentL3, SeMaxAmpsL3[ch]);
+  LW(ch, l_u8, SeMaxCurrentN, SeMaxAmpsN[ch]);
+
+  LW(ch, l_u16, SeNomVoltageL1N, SeNomVoltsLN[ch]);
+  LW(ch, l_u16, SeNomVoltageLL, SP(SeNomVoltsLL[ch],NotAvail_16bit));
+  LW(ch, l_u8, SeAvailableCurrentL1, evse_state[ch].set_c.C1_L1);
+  LW(ch, l_u8, SeAvailableCurrentL2, SP(evse_state[ch].set_c.C2_L2, NotAvail_8bit));
+  LW(ch, l_u8, SeAvailableCurrentL3, SP(evse_state[ch].set_c.C3_L3, NotAvail_8bit));
+  LW(ch, l_u8, SeAvailableCurrentN, evse_state[ch].set_c.C4_N);
+  EvMinVoltsFrame[ch] = NotReceived, EvCurrentsFrame[ch] = NotReceived, EvStatusFrame[ch] = NotReceived;
+  EvMaxVoltsFrame[ch] = NotReceived;
+
+  LW(ch, l_u8, SeConnectionType, SE_CONNTP);  //Edition 3 of 3068 defines connection type in protocol version 2
+
+  LSS(ch, Init, 0); // Start the Init schedule
+}
+void StartScheduleOp(uint8_t ch) {
+  switch(EvCommVer[ch]) {
+    case PVER_BASE:
+      LSS(ch, Op, 0); // Start the J3068/null Op schedule
+      break;
+    case PVER_SLASH_1:
+      LSS(ch, Op3, 0); // Start the J3068/1 Op schedule
+      break;
+    case PVER_SLASH_2:
+      LSS(ch, Op252, 0);
+      break;
+  }
+}
+void StartScheduleSleep(uint8_t ch) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  LSS(ch, GOTO_SLEEP_SCHEDULE, 0);
+}
+void WriteSeVersion(uint8_t ch) {
+  LW(ch, l_u8, SeSelectedVersion, SeCommVer[ch]);
+}
+void ReadEvVersionListSignals(uint8_t ch) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  LFC(ch, EvVersionList); // Clear the flag once an EvVersionList frame is received.
+  EvStatusVer[ch]  = LR(ch, l_u8, EvStatusVer_EvVersionList);
+  EvStatusInit[ch] = LR(ch, l_u8, EvStatusInit_EvVersionList);
+  EvStatusOp[ch]   = LR(ch, l_u8, EvStatusOp_EvVersionList);
+  EvCommVer[ch]    = LR(ch, l_u8, EvSelectedVersion_EvVersionList);
+}
+void ReadEvMaxVoltsAndFreq(uint8_t ch) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  LFC(ch, EvMaxVoltages);
+  EvMaxVoltsLL[ch]  = LR(ch, l_u16, EvMaxVoltageLL);
+  EvMaxVoltsLN[ch]  = LR(ch, l_u16, EvMaxVoltageL1N);
+  EvFrequencies[ch] = LR(ch, l_u8, EvFrequencies);
+  EvSelectedVer[ch] = LR(ch, l_u8, EvSelectedVersion_EvMaxVoltages);
+}
+void ReadEvMinVolts(uint8_t ch) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  LFC(ch, EvMinVoltages);
+  EvMinVoltsLL[ch]  = LR(ch, l_u16, EvMinVoltageLL);
+  EvMinVoltsLN[ch]  = LR(ch, l_u16, EvMinVoltageL1N);
+  EvConnType[ch]    = LR(ch, l_u8, EvConnectionType);   /* 9.7.3.5: with SeConnectionType, whether an adapter may sit between */
+  EvSelectedVer[ch] = LR(ch, l_u8, EvSelectedVersion_EvMinVoltages);
+}
+
+uint8_t lin_cp_ev_connection_type(uint8_t ch) { return EvConnType[ch]; }
+void ReadEvCurrentRatings(uint8_t ch) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+
+  LFC(ch, EvMaxMinCurrents);
+  EvMaxAmpsL1[ch]   = LR(ch, l_u8, EvMaxCurrentL1);
+  EvMaxAmpsL2[ch]   = LR(ch, l_u8, EvMaxCurrentL2);
+  EvMaxAmpsL3[ch]   = LR(ch, l_u8, EvMaxCurrentL3);
+  EvMaxAmpsN[ch]    = LR(ch, l_u8, EvMaxCurrentN);
+  EvMinAmpsL1[ch]   = LR(ch, l_u8, EvMinCurrentL1);
+  EvMinAmpsL2[ch]   = LR(ch, l_u8, EvMinCurrentL2);
+  EvMinAmpsL3[ch]   = LR(ch, l_u8, EvMinCurrentL3);
+  two_wire_init[ch] = init_says_two_wire(SeMaxAmpsL2[ch], SeMaxAmpsL3[ch], EvMaxAmpsL2[ch], EvMaxAmpsL3[ch]);
+  EvSelectedVer[ch] = LR(ch, l_u8, EvSelectedVersion_EvMaxMinCurrents);
+}
+void ReadEvStatus(uint8_t ch) {
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C2705
+#endif
+  LFC(ch, EvStatus);                                            // Don't forget to clear the flag or things go squirrely
+  EvSelectedVer[ch] = LR(ch, l_u8, EvSelectedVersion_EvStatus); // There should be 4 identical signals in different frames, check all
+  EvStatusVer[ch]   = LR(ch, l_u8, EvStatusVer_EvStatus);
+  EvStatusInit[ch]  = LR(ch, l_u8, EvStatusInit_EvStatus);
+  EvStatusOp[ch]    = LR(ch, l_u8, EvStatusOp_EvStatus);
+  EvStatusFrame[ch] = Received; // No other frames use "Received" value, they use "Compatible" or "Incompatible" instead
+}
+
+void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessage) {
+  //PrintConsoleHex(SchedulePicker);
+  //PrintConsoleString("$\r\n",0);
+  if (SchedulePickerMessage == startLIN) {
+    SchedulePicker[ch] = StartVer;
+    //my_peer.valid_p = 0;
+  } else if (SchedulePickerMessage == stopLIN) {
+    SchedulePicker[ch] = StartNull; //else if (SchedulePickerMessage == continueLin), no action needed.
+    //my_peer.valid_p = 0;
+  }
+  switch (SchedulePicker[ch]) //done with async messages, continue normal operation
+  {
+    case StartNull:
+      unschedule(op_timeout(ch));   /* no control sequence: no TnoLIN (J3068 10.7.2 applies to a running sequence) */
+      unschedule(ver_hold(ch));
+      InitializeLINvariables(ch);
+      lin_Restart[ch] = FALSE;  //disconnect means this is not a restart
+      ver_Restart[ch] = FALSE;
+      mcu_Restart[ch] = FALSE;
+      pwr_Restart[ch] = FALSE;
+      int_Restart[ch] = FALSE;
+      StartScheduleNull(ch);
+      SchedulePicker[ch] = RunNull;
+      break;
+    case RunNull: // Do nothing: the wake-up code handles wake up
+      break;
+    case StartVer:
+      /* J3068 9.4.1.2: a new control sequence. Tver runs from the first header of this Ver schedule (10.3.2.1; project decision, 2026-12-06), and a
+         Tinit of an earlier sequence does not. TnoLIN (10.7.2.2) is not armed here: it applies once the SE has read valid values from the EV in this
+         control sequence (project decision, 2026-12-20), so the EV's first response arms it and every later one rearms it, in every phase. An EV that
+         never answers gets SeStatusVer = Error at Tver (10.3.2.1), not a restart. */
+      schedule_and_reset(T_VER, version_timeout(ch), NULL);
+      unschedule(init_timeout(ch));
+      unschedule(op_timeout(ch));
+      unschedule(ver_hold(ch));
+      LFC(ch, EvVersionList);   /* 9.4.1.2, 9.5.2.3: the new selection acts on the EV's frames of this schedule only, not on one read before the restart */
+      LFC(ch, EvStatus);
+      InitializeLINvariables(ch); // reinit if a restart
+      clear_all_info_codes(ch); // Clear any info codes from a previous connection
+      if (lin_Restart[ch])  {
+        (void)set_priority_info_code(ch, SEINFOENTRY_NO_LIN);
+        lin_Restart[ch] = FALSE;
+      }
+      if (ver_Restart[ch])  {
+        (void)set_priority_info_code(ch, SEINFOENTRY_VERSION_RESTART);
+        ver_Restart[ch] = FALSE;
+      }
+      if (mcu_Restart[ch] || mcu_reset_pending[ch])  {
+        (void)set_priority_info_code(ch, SEINFOENTRY_MCU_RESET_RESTART);
+        mcu_Restart[ch] = FALSE;
+        mcu_reset_pending[ch] = FALSE;
+      }
+      if (pwr_Restart[ch])  {
+        (void)set_priority_info_code(ch, SEINFOENTRY_POWER_FAULT_RESTART);
+        pwr_Restart[ch] = FALSE;
+      }
+      if (int_Restart[ch])  {
+        (void)set_priority_info_code(ch, SEINFOENTRY_INT_FAULT_RESTART);
+        int_Restart[ch] = FALSE;
+      }
+      StartScheduleVer(ch);
+      SchedulePicker[ch] = RunVer; // Will run next time through this loop
+      break;
+    case RunVer:                  // Ver schedule running, now service the signals
+      if (LFT(ch, EvVersionList)) // If EV is responding, process Version signals, otherwise wait for wakeup
+      {
+        schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);   /* J3068 10.7.2.2: a response */
+        ReadEvVersionListSignals(ch);
+        /* 9.5.2.1 (with the project decision of 2026-11-25: EvStatusVer = Complete with a chosen version is accepted in place of Incomplete):
+           the EV's own Init and Op statuses must be at their start values. */
+        if (!((EvStatusVer[ch] == Incomplete || EvCommVer[ch] != NotAvail_8bit) && EvStatusInit[ch] == Incomplete && EvStatusOp[ch] == Deny_V)) {
+          PrintConsoleString("Incorrect EV Status, V:" ,0);
+          PrintConsoleHex(EvStatusVer[ch]);
+          PrintConsoleString(" I:",0);
+          PrintConsoleHex(EvStatusInit[ch]);
+          PrintConsoleString(" O:",0);
+          PrintConsoleHex(EvStatusOp[ch]);
+          PrintConsoleString("\r\n",0);
+          /* 9.5.2.1 (project decision, 2026-12-20): other EV statuses are no failure yet; the SE waits, and only Tver running out (version_timeout,
+             10.3.2.1) writes SeStatusVer = Error. The EV may still reach its start values within Tver. */
+        } else {
+          if(!rcv_protocol_version_page(ch)) pvers_rcvd[ch] = TRUE;
+          if (pvers_rcvd[ch]) {                      // We have the EV support list
+            if (check_pver_supported(EvCommVer[ch])) // EV picked a supported version
+            {
+              /* 9.5.2.3: the SE takes the EV's choice and completes only once it reads EvStatusVer = Complete; with Incomplete or Error it
+                 does neither, and its own status stays as it is. */
+              if (EvStatusVer[ch] == Complete && SeStatusVer[ch] == Error2bit) {
+                /* J3068 10.3.2.1, 9.5.2.4: an Error this sequence has written is not turned into Complete; the SE restarts (9.4.1.2, as 10.4.2 allows
+                   for Init) and completes in the new sequence */
+                ver_Restart[ch] = TRUE;
+                SchedulePicker[ch] = StartVer;
+              } else if (EvStatusVer[ch] == Complete) {
+                SeCommVer[ch] = EvCommVer[ch]; // SE accepts EV's choice
+                //LW(ch,l_u8,SeInfoEntry1,NotAvail_8bit); // Clear any info code that might have been set previously
+                //LW(ch,l_u8,SeInfoEntry2,NotAvail_8bit);
+                SeStatusVer[ch] = Complete;
+                SchedulePicker[ch] = StartInit; // Signal transition to Init schedule, which happens next time through this loop
+                // DetermineEvseStateA(BSC_ESTABLISHED); // Tells the supervior system that LIN Baseband Communication has been established (it does not determine whether it has, we just did that so it is misnamed)
+              }
+            } else // EvCommVer must be either NotAvailable, Error, or invalid version
+            {
+              SeCommVer[ch]   = NotAvail_8bit;
+              if (SeStatusVer[ch] != Error2bit) SeStatusVer[ch] = Incomplete;                                      // Assumption to be refined below (a Tver time-out's Error stays, 10.3.2.1)
+              if ((EvCommVer[ch] != NotAvail_8bit && EvCommVer[ch] != Error8bit) || (EvStatusVer[ch] == Complete)) // An invalid version was chosen  OR  EV signaled complete too soon
+              {
+                SeStatusVer[ch] = Error2bit;
+                (void)set_priority_info_code(ch, SEINFOENTRY_VERSION_FAILS);
+              } else // EvCommVer = NotAvailable or Error
+              {
+                (void)clear_info_code(ch, SEINFOENTRY_VERSION_FAILS);
+              }
+            }
+          }
+        }
+      }             // End of "if LFT(ch,EvVersionList)"   IE end of processing Version schedule signals
+      if (SeStatusVer[ch] == Error2bit && SchedulePicker[ch] == RunVer) {
+        schedule_if_unscheduled(T_VER_HOLD, ver_hold(ch), NULL);   /* 10.3.2.1: the Error holds for a limited time, then a restart (project decision, 2026-12-21) */
+      }
+      /* J3068 10.3.2.1: the statuses go out on every pass, so an Error that Tver wrote is on the wire while the EV is silent too */
+      WriteSeVersion(ch);
+      WriteSeStatus(ch);
+      break;        // End of case RunVer
+    case StartInit: // Triggers change to Initialization schedule
+      unschedule(version_timeout(ch));
+      schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);
+      StartScheduleInit(ch);
+      SchedulePicker[ch] = RunInit;
+      DetermineEvseState(ch, BSC_ESTABLISHED); // This should move up to Ver right before it exits
+      //Clear any Restart fault codes once we reach Init, but not before the SeInfoList has carried them once (a short Ver schedule may have had no list slot).  Not all of these can be set with the current code
+      clear_info_code_when_sent(ch, SEINFOENTRY_NO_LIN);
+      clear_info_code_when_sent(ch, SEINFOENTRY_VERSION_RESTART);
+      //(void)clear_info_code(ch, SEINFOENTRY_BIT_RATE_RESTART);    //Skip this as we don't support different bit rates
+      clear_info_code_when_sent(ch, SEINFOENTRY_MCU_RESET_RESTART);
+      clear_info_code_when_sent(ch, SEINFOENTRY_POWER_FAULT_RESTART);
+      clear_info_code_when_sent(ch, SEINFOENTRY_INT_FAULT_RESTART);
+      break;
+    case RunInit:
+      //This will cause resets if STATE_E is detected during dominate transmit
+      /*if ((PilotA_Voltage != STATE_B) && (PilotA_Voltage != STATE_C))
+        { SchedulePicker = StartVer;         // Used to be StartNull before the wake-up code was merged
+        }  */
+      if (LFT(ch, EvStatus) || LFT(ch, EvMaxVoltages) || LFT(ch, EvMaxMinCurrents) || LFT(ch, EvMinVoltages)) {
+        schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);   /* J3068 10.7.2.2: a response */
+      }
+      if (LFT(ch, EvStatus)) // Check for EV reboot and check for premature "Complete" from EV
+      {
+        ReadEvStatus(ch);
+        if ((SeCommVer[ch] != EvSelectedVer[ch]) || (EvStatusVer[ch] != Complete)) {
+          SchedulePicker[ch] = StartVer; // Restart if any EvSelectedVersion signal that has arrived has changed: add EvVer 12? Not required to read it otherwise...
+        }
+        if ((EvStatusInit[ch] == Complete) && (SeStatusInit[ch] == Error2bit)) {
+          (void)set_priority_info_code(ch, SEINFOENTRY_INITIALIZATION_FAILS);
+        } else {
+          (void)clear_info_code(ch, SEINFOENTRY_INITIALIZATION_FAILS); // Clear Se Info Code, this does not clear if it is the last error to clear, that is done below
+        }
+      }
+      if (LFT(ch, EvMaxVoltages)) {
+        ReadEvMaxVoltsAndFreq(ch);
+        EvMaxVoltsFrame[ch] = Compatible; //  Starting assumption to be changed below if needed
+        if (!( ((EvMaxVoltsLL[ch] == NotAvail_16bit) || (SeNomVoltsLL[ch] == NotAvail_16bit) || (EvMaxVoltsLL[ch] >= SeNomVoltsLL[ch])) && 
+               ((EvMaxVoltsLN[ch] == NotAvail_16bit) || (SeNomVoltsLN[ch] == NotAvail_16bit) || (EvMaxVoltsLN[ch] >= SeNomVoltsLN[ch])) )) {
+          EvMaxVoltsFrame[ch] = Incompatible;                                       // Voltage too high
+          (void)set_priority_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_HIGH); // Info code meaning Supply Voltage Too High for EV
+        } else if ((EvMaxVoltsLL[ch] > MaxValidVoltage) && (EvMaxVoltsLN[ch] > MaxValidVoltage))        // Both signals are invalid (greater than 1000.0 V)
+        {
+          EvMaxVoltsFrame[ch] = Incompatible;
+          //No appropriate code
+        } else {
+          (void)clear_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_HIGH);
+        }
+        if (!((EvFrequencies[ch] == SeFrequency[ch]) || (EvFrequencies[ch] == FiftyOrSixtyHz))) {
+          EvMaxVoltsFrame[ch] = Incompatible;                               // Will this get fooled if both EvFrequenices and SeFrequency = 0xFF?  Might need another check.
+          (void)set_priority_info_code(ch, SEINFOENTRY_FREQUENCY_MISMATCH); // Info code meaning Power Frequency Not Supported by EV
+        } else {
+          (void)clear_info_code(ch, SEINFOENTRY_FREQUENCY_MISMATCH); // Clear the info code
+        }
+      }
+      if (LFT(ch, EvMaxMinCurrents)) {
+        ReadEvCurrentRatings(ch);
+        if (((EvMinAmpsL1[ch] != NotAvail_8bit) && (EvMinAmpsL1[ch] > SeMaxAmpsL1[ch])) || 
+            ((EvMinAmpsL2[ch] != NotAvail_8bit) && (SeMaxAmpsL2[ch] != 0) && (EvMinAmpsL2[ch] > SeMaxAmpsL2[ch])) || 
+            ((EvMinAmpsL3[ch] != NotAvail_8bit) && (SeMaxAmpsL3[ch] != 0) && (EvMinAmpsL3[ch] > SeMaxAmpsL3[ch]))) // Current too low (9.6.2.3: contacts the SE does not provide are not compared)
+        {
+          EvCurrentsFrame[ch] = Incompatible;
+          (void)set_priority_info_code(ch, SEINFOENTRY_AVAILABLE_CURRENT_TOO_LOW); // Info code meaning Minimum available current is too low
+        }                                                                          // Need to check for NotAvailable values as well because that looks like a high current, and would fail just because the EV is not three phase
+        else {
+          EvCurrentsFrame[ch] = Compatible;
+          (void)clear_info_code(ch, SEINFOENTRY_AVAILABLE_CURRENT_TOO_LOW); // Clear the info code
+        }
+      }
+      if (LFT(ch, EvMinVoltages)) {
+        ReadEvMinVolts(ch); // Below, one signal can be invalid (>0x2710 or 1000.0 V) but not both
+        if (((EvMinVoltsLL[ch] > SeNomVoltsLL[ch]) && (EvMinVoltsLL[ch] < MaxValidVoltage)) || ((EvMinVoltsLN[ch] > SeNomVoltsLN[ch]) && (EvMinVoltsLN[ch] < MaxValidVoltage))) {
+          EvMinVoltsFrame[ch] = Incompatible;
+          (void)set_priority_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_LOW); // Info code meaning Supply Voltage Too Low for EV
+        } else if ((EvMinVoltsLL[ch] > MaxValidVoltage) && (EvMinVoltsLN[ch] > MaxValidVoltage)) {
+          EvMinVoltsFrame[ch] = Incompatible;
+          //No appropriate code
+        } else {
+          EvMinVoltsFrame[ch] = Compatible;
+          (void)clear_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_LOW);
+        }
+      }
+      if (SchedulePicker[ch] == StartVer) {
+        /* J3068 10.2.1.3: a restart noted above (the EV's version or status changed) is not overridden by the move to Op in the same pass */
+      } else if ((EvMaxVoltsFrame[ch] == Compatible) && (EvCurrentsFrame[ch] == Compatible) && (EvMinVoltsFrame[ch] == Compatible) && (EvStatusInit[ch] == Complete) && (SeStatusInit[ch] == Error2bit)) {
+        /* J3068 10.4.2.1, 10.4.2: an Error this sequence has written is not turned into Complete; the SE restarts (10.2.2, 9.4.1.2) */
+        SchedulePicker[ch] = StartVer;
+      } else if ((EvMaxVoltsFrame[ch] == Compatible) && (EvCurrentsFrame[ch] == Compatible) && (EvMinVoltsFrame[ch] == Compatible) && (EvStatusInit[ch] == Complete)) // 9.6.2.3: all EV Init frames read AND EvStatusInit = Complete read
+      {
+        SeStatusInit[ch] = Complete;
+        if (EvStatusInit[ch] == Complete) {
+          (void)clear_info_code(ch, SEINFOENTRY_INITIALIZATION_FAILS); // Clear Se Info Code if any. this clears when an incompatibility clears while EvStatsInit == Complete, which is obscure
+          SchedulePicker[ch] = StartOp;                                // Next time through loop, trigger the Operation schedule
+        }
+      } else if ((EvMaxVoltsFrame[ch] == Incompatible) || (EvCurrentsFrame[ch] == Incompatible) || (EvMinVoltsFrame[ch] == Incompatible)) {
+        SeStatusInit[ch] = Error2bit;
+        //add check for unconfigured vector EVCC
+        if (!EvMaxVoltsLL[ch] && !EvMaxVoltsLN[ch] && !EvMinAmpsL1[ch] && !EvMinAmpsL2[ch]  && !EvMinAmpsL3[ch] && !EvFrequencies[ch] && !EvMinVoltsLL[ch] && !EvMinVoltsLN[ch])  {
+          DetermineEvseState(ch, BSC_FAILED);
+        }
+      }
+      WriteSeStatus(ch);
+
+      break;      // End of case RunInit
+    case StartOp: // Triggers change to Op schedule
+      unschedule(init_timeout(ch));
+      StartScheduleOp(ch);
+      SchedulePicker[ch] = RunOp;
+      break;
+    case RunOp:
+      if (LFT(ch, SeStatus)) {                  /* 9.7.5.1: Trampdown counts from the frame that carried SeAvailableCurrentX = 0 */
+        LFC(ch, SeStatus);
+        if (rampdown_zero_written[ch]) se_rampdown_zero_sent(ch);
+      }
+      SeStatusOp[ch] = (se_supply_permitted_p(ch) && (Pilot_Voltage[ch] == STATE_B || Pilot_Voltage[ch] == STATE_C)) ? Permit_V : Deny_V;   /* 9.7.5, 10.8.3.1, 10.8.4.1: Permit_V only while the SE is willing to supply (or ramps down, 9.7.5.1) and CP is at level 9 or 6 */
+      LW(ch, l_u8, SeStatusOp, SeStatusOp[ch]); // Need to clear this on timeout?
+      if (LFT(ch, EvStatus))                    // Check for EV reboot
+      {
+        schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
+        ReadEvStatus(ch);
+        if ((SeCommVer[ch] != EvSelectedVer[ch]) || (EvStatusVer[ch] != Complete) || (EvStatusInit[ch] != Complete)) {
+          SchedulePicker[ch] = StartVer; // Restart if EvSelectedVersion or EvStatus has changed
+        }
+        LINPermitVoltage[ch] = (LR(ch, l_u8, EvStatusOp_EvStatus) == Permit_V); // = 1 when contactor closure is allowed
+        se_fixed_load_check(ch);
+        if (se_ramping_down_p(ch)) {   /* 9.7.5.1: every SeAvailableCurrentX = 0 for Trampdown before Deny_V */
+          LW(ch, l_u8, SeAvailableCurrentL1, 0);
+          LW(ch, l_u8, SeAvailableCurrentL2, SP(0, NotAvail_8bit));
+          LW(ch, l_u8, SeAvailableCurrentL3, SP(0, NotAvail_8bit));
+          LW(ch, l_u8, SeAvailableCurrentN, 0);
+          if (!rampdown_zero_written[ch]) {     /* a SeStatus flag from before these writes does not count */
+            LFC(ch, SeStatus);
+            rampdown_zero_written[ch] = TRUE;
+          }
+        } else {
+          three_phase_currents_t c = evse_state[ch].set_c;   /* the management's request */
+          uint8_t lim = se_offer_limit(ch);                   /* 9.7.3.5: the coding when it counts, and any safety limit */
+          uint8_t lim23 = se_offer_limit_l2_l3(ch);           /* 8.3.21.3: 63 A where a 63 A coding gives contacts 1 and 4 70 A on two wires */
+          uint8_t l1v = offer_amps(c.C1_L1, EvMinAmpsL1[ch], lim), nv = offer_amps(c.C4_N, EvMinAmpsL1[ch], lim);
+          bool l23_off = (lim23 < lim) && ((l1v > lim23) || (nv > lim23));   /* 8.3.21.3: L1 and N above 63 A only with L2 and L3 at 0 */
+          rampdown_zero_written[ch] = FALSE;
+          LW(ch, l_u8, SeAvailableCurrentL1, l1v);  //R#:9.6.2.5, any value between 0 and MinAmps must be MinAmps
+          LW(ch, l_u8, SeAvailableCurrentL2, SP((l23_off ? 0U : offer_amps(c.C2_L2, EvMinAmpsL2[ch], lim23)), NotAvail_8bit));
+          LW(ch, l_u8, SeAvailableCurrentL3, SP((l23_off ? 0U : offer_amps(c.C3_L3, EvMinAmpsL3[ch], lim23)), NotAvail_8bit));
+          LW(ch, l_u8, SeAvailableCurrentN, nv);     //Not having EvMinAmpsN is kind of a problem, this is the only solution for 1p and seems reasonable for 3p
+        }
+      }
+      break;
+    case StartSleep:
+      unschedule(op_timeout(ch));   /* J3068 10.1.1.2: the schedule stops, no responses are due */
+      unschedule(ver_hold(ch));
+      StartScheduleSleep(ch);
+      break;
+    case RunSleep:
+      if (Pilot_Voltage[ch] != STATE_B) // Not used yet
+      {
+        SchedulePicker[ch] = StartNull; // Also need a wake up on signal from EV here
+      }
+      break;
+    default:
+      (void)0;    //make clang happy
+
+  } // End of switch SchedulePicker
+
+  if (SchedulePicker[ch] == RunVer || SchedulePicker[ch] == RunInit || SchedulePicker[ch] == RunOp) {   /* 10.7.2.1, 10.7.2.2: TnoLIN counts from the last response of the EV, whichever frame */
+    bool ev_responded = LFT(ch, EvInfoList) || LFT(ch, EvID) || LFT(ch, EvJ3072);   /* cleared by their handlers below */
+    if (LFT(ch, EvPresentCurrents)) { LFC(ch, EvPresentCurrents); ev_responded = TRUE; }   /* no handler reads these two */
+    if (LFT(ch, EvModeCtrl)) { LFC(ch, EvModeCtrl); ev_responded = TRUE; }
+    if (ev_responded) schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
+  }
+  if (LFT(ch, SeInfoList)) {
+    xmit_info_code_page(ch);
+  }
+  if (LFT(ch, EvInfoList)) {
+    rcv_info_code_page(ch);
+  }
+
+  if (LFT(ch, SeVersionList)) {
+    xmit_protocol_version_page(ch);
+  }
+
+  if (LFT(ch, SeID)) {
+    on_id_frame_xmit(ch);
+    LFC(ch, SeID);
+  }
+  if (LFT(ch, EvID)) {
+    on_id_frame_receipt(ch);
+    LFC(ch, EvID);
+  }
+
+  if (LFT(ch, SeJ3072)) {
+    on_j3072_frame_xmit(ch);
+    LFC(ch, SeJ3072);
+  }
+  if (LFT(ch, EvJ3072)) {
+    on_j3072_frame_receipt(ch);
+    LFC(ch, EvJ3072);
+  }
+#ifdef __HIWARE__
+#pragma MESSAGE DISABLE C12056 //debug info incorrect because of optimization or inline assembler
+#endif
+} // End of DetermineLINCPState (which is not all it does)
+
+/**********************************************************
+************************SE_CONFIG>*************************
+***********************************************************/
+
+#endif
+
+void InitializeLINCP(void) {
+  (void)l_sys_init();
+  (void)l_ifc_init(LI0);
+  InitializeLINvariables(A);
+#ifndef CH_A_ONLY
+  (void)l_ifc_init(LI1);
+  InitializeLINvariables(B);
+#endif
+}
+

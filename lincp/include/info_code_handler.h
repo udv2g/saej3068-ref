@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
+/* Ported from the reference implementation (udv2g/saej3068-ref, commit 83b9ff0): Project/Sources/info_code_handler.h, mechanically (rewrites R1-R6 of tools/port_slice.py), then edited by hand. */
+#ifndef _INFO_CODE_HANDLER_H
+#define _INFO_CODE_HANDLER_H
+
+bool set_info_code(uint8_t ch, uint8_t code);
+bool set_priority_info_code(uint8_t ch, uint8_t code);
+bool clear_info_code(uint8_t ch, uint8_t code);
+void clear_all_info_codes(uint8_t ch);
+void clear_info_code_when_sent(uint8_t ch, uint8_t code);   /* remove the code after the first transmitted page that carries it */
+void info_code_data_init(void); /* the buffers the reference port initialised statically; called by lincp_data_init() */
+
+void xmit_info_code_page(uint8_t ch);
+void rcv_info_code_page(uint8_t ch);
+
+void print_info_code_change(uint8_t ch, uint8_t id, uint8_t code, uint8_t op);	//id TRUE->SE, FALSE->EV; op 0->clear, 1-> set, 2->priority set (local only)
+void print_all_info_codes(uint8_t ch);
+
+bool check_remote_code(uint8_t code);
+
+#define PRIORITY 2
+
+#endif

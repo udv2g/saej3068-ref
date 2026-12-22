@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware
+#
+# What the tools fetch or generate. None of it is source: every file here is made again from the tree and the pinned open LIN stack.
+# tools/tree_files.py reads this file too, so the tests and the export see the same tree git does.
+
+# the open LIN stack, exported from its pinned commit (python3 -I tools/open_stack.py fetch)
+/open-lincp-stack/
+
+# host builds: the patched open core, the seam tests, the pair bench and its results
+/host/
+
+# the LIN configuration lingen generates (tools/s12g96_build.py prepare writes its own copy into OUTDIR/gen/)
+/lin/out/
+
+# text of the licensed standards and of the public reference manuals, made locally (docs/BUILDING.md, "Inputs that are not in the tree")
+/std/
+
+# outputs of tools/s12g96_build.py prepare, when written inside the tree
+/out/
+/build/
+
+# Python and editors
+__pycache__/
+*.pyc
+.DS_Store
+*.swp
+*~

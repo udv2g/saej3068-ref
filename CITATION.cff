@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "SAE J3068 LIN-CP reference implementation, version 2"
+type: software
+authors:
+  - name: "Systems and Standards Group, Institute of Energy Conversion, University of Delaware"
+  - name: "udv2g"
+repository-code: "https://github.com/udv2g/saej3068-ref"
+license: BSD-3-Clause
+version: "2 (pre-release, v2 branch)"
+abstract: >-
+  Portable firmware for both ends of an SAE J3068 AC charging connection (supply equipment and electric vehicle), covering J3068, J3068/1 and
+  J3068/2 over LIN on the control pilot, with a port to the NXP MC9S12G96 and host tests that judge the firmware against the standards' tables.
+keywords:
+  - SAE J3068
+  - LIN
+  - control pilot
+  - electric vehicle charging
+  - reference implementation

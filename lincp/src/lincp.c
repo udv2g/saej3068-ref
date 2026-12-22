@@ -1,0 +1,358 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
+/*
+ * lincp.c - the entry points of lincp (lincp.h): start-up, the periodic tick, the pilot edge measurement, the sample-timeout window,
+ * and the main-loop step.
+ *
+ * The logic is the reference's (commit 83b9ff0): main.c (start-up sequence, main loop) and interrupts.c (the RTI, port-P edge and
+ * analog-sample-timeout interrupt routines), with every register access replaced by a call of hal.h and the interrupt routines
+ * themselves left to the port, which calls these functions. What is not carried over: the J1939 transmit hook on the timebase
+ * timer, the five-minute debug print, and the EV sleep check (the sleep path is re-derived from the standard in its own step).
+ */
+#include "lincp.h"
+#include "lincp_defs.h"
+#include "globals.h"
+#include "console.h"
+#include "scheduler.h"
+#include "pilot.h"
+#include "lock.h"
+#include "evse_smarts.h"
+#include "serialCmds.h"
+#include "lin-cp.h"
+#include "ids_handler.h"
+#include "j3072_handler.h"
+#include "info_code_handler.h"
+#include "info_codes.h"
+#include "lin_cfg_init.h"
+
+#if defined(SE_CONFIG) && defined(LIN_CHARGE_ENABLE)
+/* The LIN schedule base time lingen put in the generated configuration is the period at which lincp_tick() calls l_sch_tick():
+   a mismatch would stretch or shrink every schedule slot, so it does not compile. (The tick is 1000 us: project decision, 2026-11-20.) */
+typedef char lincp_tick_matches_lin_time_base[(LIN_LI0_TIME_BASE_US == LINCP_TICK_US) ? 1 : -1];
+#endif
+
+/* ---- state shared by the tick, the edge routine and the window routine ------------------------------------------------ */
+
+static bool    edge_armed[2];       /* the reference's PILOTx_WAKEUP_INTERRUPT_ENABLE */
+static uint8_t timeout_counter[2];
+
+/* counter-tick limits derived once from the port's counter frequency: a 1 kHz pilot, with twice the standard's tolerance */
+static uint32_t period_min_ticks; /* counter_hz / 1040 */
+static uint32_t period_max_ticks; /* counter_hz / 960 */
+static uint32_t half_percent;     /* counter_hz / 200000: 0.5 % of a 1 kHz period, added to round the duty */
+
+static bool wakeup_timer = FALSE;
+
+static uint32_t end_Init_Timeout(void *ptr) {
+  (void)ptr;
+  enable_desire_to_charge(A, CHARGING_DISABLED_START_DELY);
+  enable_desire_to_charge(B, CHARGING_DISABLED_START_DELY);
+  PrintConsoleString("Startup Timeout Expiry\r\n", 0);
+  return 0;
+}
+
+static uint32_t wakeup_timeout(void *ptr) {
+  (void)ptr;
+  wakeup_timer = FALSE;
+  return 0;
+}
+
+/* ---- start-up --------------------------------------------------------------------------------------------------------- */
+
+/* Everything the reference port initialised in its definitions is set here, because the S12G96 start-up clears RAM and has no
+   copy-down (ports/s12g96/src/s12g96_reset.c). Each object keeps the value it had; tests/test_init_values.py checks that byte by byte
+   against tests/data/initial_values_<role>.json (taken from the reference port's initialisers). */
+void lincp_data_init(void) {
+  globals_data_init();
+  lin_cp_data_init();
+  ids_data_init();
+  j3072_data_init();
+  info_code_data_init();
+  pilot_data_init();
+  lin_cfg_init_data();
+}
+
+void lincp_init(void) {
+  uint32_t hz = hal_counter_hz();
+  uint32_t period = hal_tick_period_us();
+
+  lincp_data_init(); /* before anything reads the layer's state, the generated frame buffer included */
+
+  /* the cadence the standard-derived timing constants and the LIN schedule base assume */
+  if (period * 100UL < LINCP_TICK_US * 99UL || period * 100UL > LINCP_TICK_US * 101UL) {
+    PrintConsoleString("tick period differs from LINCP_TICK_US by more than 1 %\r\n", 0);
+  }
+  period_min_ticks = hz / 1040UL;
+  period_max_ticks = hz / 960UL;
+  half_percent = hz / 200000UL;
+
+#ifdef LIN_CHARGE_ENABLE
+  InitializeLINCP();
+#endif
+
+  init_delay_table();
+  pilot_init();
+  schedule_and_reset(PROCESS_FILTERS_DELAY, ProcessFilters, NULL);
+
+#ifdef SE_CONFIG
+  /* The supply equipment starts in state A: the pilot is held at the positive level (the reference's port did it in its pin
+     set-up, "drive CP line high so LIN possible"). Stated here so the layer's initial state does not depend on that. */
+  SetPilotDutyCycle(A, 100);
+#ifndef CH_A_ONLY
+  SetPilotDutyCycle(B, 100);
+#endif
+#endif
+
+#ifdef EV_CONFIG
+  disable_desire_to_charge(A, CHARGING_DISABLED_START_DELY);
+  disable_desire_to_charge(B, CHARGING_DISABLED_START_DELY);
+#ifdef J1939_REQD_FOR_CHARGE
+  disable_desire_to_charge(A, CHARGING_DISABLED_J1939);
+  disable_desire_to_charge(B, CHARGING_DISABLED_J1939);
+#endif
+  schedule_and_reset(INITIALIZATION_DELAY, end_Init_Timeout, NULL);
+#endif
+
+  evse_init_defaults(A, &(evse_state[A]));
+  evse_init_defaults(B, &(evse_state[B]));
+
+#ifdef EV_CONFIG
+  unlock(A);
+  schedule_and_reset(LOCK_CHECK_DELAY, verifyLockAStatus, NULL);
+#ifndef CH_A_ONLY
+  unlock(B);
+  schedule_and_reset(LOCK_CHECK_DELAY, verifyLockBStatus, NULL);
+#endif
+#endif
+
+  PrintConsoleString("Startup\r\n", 0);
+}
+
+uint8_t lincp_ev_current_limit(uint8_t ch, uint8_t contact) {
+#ifdef EV_CONFIG
+  switch (contact) {
+    case 0:  return ev_max_c[ch].C1_L1;
+    case 1:  return ev_max_c[ch].C2_L2;
+    case 2:  return ev_max_c[ch].C3_L3;
+    default: return ev_max_c[ch].C4_N;
+  }
+#else
+  (void)ch; (void)contact;
+  return 0;
+#endif
+}
+
+bool lincp_se_set_connector_coding(uint8_t ch, uint8_t coded_amps) {
+#ifdef SE_CONFIG
+  return se_set_connector_coding(ch, coded_amps);
+#else
+  (void)ch; (void)coded_amps;
+  return FALSE;
+#endif
+}
+
+bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps) {
+#ifdef SE_CONFIG
+  return se_set_safety_limit(ch, amps);
+#else
+  (void)ch; (void)amps;
+  return FALSE;
+#endif
+}
+
+bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min) {
+#ifdef EV_CONFIG
+  if (ch > 1U) return FALSE;
+  if (needs_ev_min) {
+    (void)set_info_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX);
+  } else {
+    (void)clear_info_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX);
+  }
+  return TRUE;
+#else
+  (void)ch; (void)needs_ev_min;
+  return FALSE;
+#endif
+}
+
+void lincp_reset_cause(uint8_t cause) {
+#ifdef SE_CONFIG
+  if (cause == LINCP_RESET_SYSTEM) {
+    lin_cp_note_mcu_reset();
+  }
+#else
+  (void)cause;   /* the EV's own report of a reset (Table 15 value 0x15) is not wired yet */
+#endif
+}
+
+/* ---- the periodic tick (the reference's RTI interrupt routine) ---------------------------------------------------------- */
+
+void lincp_tick(void) {
+  static uint8_t PilotSample = 0, ProxSample = 0, LINState = 0;
+
+#ifdef EV_CONFIG
+  DetermineEvState(A, NO_CODE);
+#ifndef CH_A_ONLY
+  DetermineEvState(B, NO_CODE);
+#endif
+#endif
+
+#ifdef SE_CONFIG
+  DetermineEvseState(A, NO_CODE);
+#ifndef CH_A_ONLY
+  DetermineEvseState(B, NO_CODE);
+#endif
+#endif
+
+  /* sample the pilots: channel A in phase 0 of 4 ticks, channel B in phase 2 */
+  PilotSample++;
+  PilotSample %= 4;
+
+  switch (PilotSample) {
+    case 0:
+      edge_armed[A] = TRUE;
+      edge_armed[B] = FALSE;
+      hal_pilot_edge_arm(A, TRUE); /* rising edge; also clears stale flags */
+      hal_pilot_window_restart();
+      break;
+
+    case 2:
+#ifndef CH_A_ONLY
+      edge_armed[A] = FALSE;
+      edge_armed[B] = TRUE;
+      hal_pilot_edge_arm(B, TRUE);
+      hal_pilot_window_restart();
+#endif
+      break;
+
+    default:
+      break;
+  }
+
+  /* sample the proximity inputs every second tick */
+  ProxSample++;
+  ProxSample %= 2;
+  if (!ProxSample) {
+    Prox_Voltage_Filter_Add(A, hal_prox_sample(A));
+#ifndef CH_A_ONLY
+    Prox_Voltage_Filter_Add(B, hal_prox_sample(B));
+#endif
+  }
+
+  /* LIN-CP service */
+#if defined(LIN_CHARGE_ENABLE)
+  LINState++;
+  LINState %= RTI_TICKS_PER_LINCP_LOOP;
+  if (LINState == 0) {
+    DetermineLINCPState(A, continueOnLIN);
+#ifndef CH_A_ONLY
+    DetermineLINCPState(B, continueOnLIN);
+#endif
+  }
+
+#ifdef SE_CONFIG
+  (void)l_sch_tick(LI0);
+#ifndef CH_A_ONLY
+  (void)l_sch_tick(LI1);
+#endif
+#endif
+#endif
+
+  update_delay_count();
+}
+
+/* ---- pilot edge measurement (the reference's port-P interrupt routine) ------------------------------------------------- */
+
+void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter) {
+  static uint8_t  second[2];
+  static uint16_t last_rising[2];
+  static uint16_t high_time[2];
+
+  if (ch > B || !edge_armed[ch]) return;
+
+  if (rising) {
+    uint16_t cycle_time;
+    hal_pilot_edge_arm(ch, FALSE); /* next: the falling edge */
+    hal_pilot_window_restart();
+    timeout_counter[ch] = 0;
+    cycle_time = (uint16_t)(counter - last_rising[ch]);
+    if (second[ch]) {
+      hal_delay_us(EDGE_BACKOFF_TIME_US); /* shift the sample from the edge to account for capacitance on the line */
+      Pilot_Voltage_Filter_Add(ch, hal_pilot_sample(ch));
+#ifdef EV_CONFIG
+      Pilot_Period_Filter_Add(ch, (cycle_time > period_min_ticks) && (cycle_time < period_max_ticks));
+      if (cycle_time != 0) {
+        Pilot_Duty_Cycle_Filter_Add(ch, (uint8_t)((100UL * ((uint32_t)high_time[ch] + half_percent)) / cycle_time));
+      }
+#endif
+      second[ch] = 0;
+      edge_armed[ch] = FALSE; /* done */
+      hal_pilot_edge_disarm(ch);
+    }
+    last_rising[ch] = counter;
+  } else {
+    hal_pilot_edge_arm(ch, TRUE); /* next: the rising edge */
+    high_time[ch] = (uint16_t)(counter - last_rising[ch]); /* before the backoff delay */
+    hal_delay_us(EDGE_BACKOFF_TIME_US);
+    Pilot_Voltage_Neg_Filter_Add(ch, hal_pilot_sample(ch));
+    second[ch] = 1;
+  }
+}
+
+/* ---- analog sample timeout (the reference's timer-1 interrupt routine) -------------------------------------------------- */
+
+static void window_expired_channel(uint8_t ch) {
+  if (edge_armed[ch]) { /* no PWM was detected in an appropriate period */
+    timeout_counter[ch]++;
+    timeout_counter[ch] %= 5;
+    /* the timeout is five times longer while in LIN, to account for larger gaps */
+    if (timeout_counter[ch] == 0 || !InLINState(ch)) {
+      uint8_t sample = hal_pilot_sample(ch);
+      Pilot_Voltage_Filter_Add(ch, sample); /* positive and negative the same: the signal is not changing */
+      Pilot_Voltage_Neg_Filter_Add(ch, sample);
+#ifdef EV_CONFIG /* period and duty cycle "invalid" */
+      Pilot_Period_Filter_Add(ch, (Pilot_Voltage[ch] == STATE_E) ? 0 : 100);
+      Pilot_Duty_Cycle_Filter_Add(ch, 0);
+#endif
+      edge_armed[ch] = FALSE;
+      hal_pilot_edge_disarm(ch);
+    }
+  }
+}
+
+void lincp_pilot_window_expired(void) {
+  window_expired_channel(A);
+#ifndef CH_A_ONLY
+  window_expired_channel(B);
+#endif
+  hal_pilot_window_restart();
+}
+
+/* ---- the main loop's work ------------------------------------------------------------------------------------------------ */
+
+void lincp_main_step(void) {
+  static bool last_wakeup = FALSE;
+  bool wakeup;
+
+  if (console_rx_flag) {
+    parse_command(console_rx_buffer);
+    console_rx_flag = FALSE;
+  }
+
+  process_delay_table(); /* execute scheduled events */
+
+#ifdef CH_A_ONLY
+  wakeup = evse_present_p(A);
+#else
+  wakeup = (evse_present_p(A) || evse_present_p(B));
+#endif
+
+  if (wakeup && !last_wakeup) { /* rising edge */
+    wakeup_timer = TRUE;
+    schedule_and_reset(VMU_WAKEUP_TIME, wakeup_timeout, NULL);
+  }
+
+  hal_vmu_wakeup_set(wakeup && (wakeup_timer || j1939_charge_desired[A] || j1939_charge_desired[B]));
+
+  last_wakeup = wakeup;
+}

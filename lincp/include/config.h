@@ -1,0 +1,221 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
+/* Ported from the reference implementation (udv2g/saej3068-ref, commit 83b9ff0): Project/Sources/config.h, mechanically (rewrites R1-R6 of tools/port_slice.py), then edited by hand. */
+#ifndef _CONFIG_H
+#define _CONFIG_H
+
+//#define CH_A_ONLY
+//Behavior is undefined if neither LIN nor PWM are enabled
+//#define PWM_CHARGE_ENABLE
+#define LIN_CHARGE_ENABLE
+
+//#define J1939_REQD_FOR_CHARGE
+//#define J1939_XMIT
+//#define J1939_SEND_SEINFO
+
+#define INLET_LOCK_TYPE NONE
+//#define INLET_LOCK_TYPE FOUR_WIRE
+
+//#define DISABLE_PROX_CHECKING
+
+/* SINGLE_PHASE, a configuration option (project decision, 2026-12-02): the unit is wired for single-phase, two wires (contacts 1 and 4).
+   - An SE supplies contact 1 only, for example a three-phase unit wired single-phase: SeMaxCurrentL2 = L3 = 0 (J3068 8.3.26.2), SeAvailableCurrentL2/L3
+     and SeNomVoltageLL Not Available (8.3.21.2, 8.3.28).
+   - An EV draws single-phase only: EvMaxCurrentL2/L3 and the other L2/L3 values Not Available (8.3.6.2, 8.3.6.3), EvPresentCurrentL2/L3 = 0 (8.3.12.3).
+   Init tells the other side, and the 63 A coding then means 70 A on both sides (lin_cp_two_wire()); in PWM-CP each side goes by this setting. */
+//#define SINGLE_PHASE
+//#define TYPE_I_COUPLER              //As of now, this does the same thing as SINGLE_PHASE + uses Type I prox levels
+
+//#define PRE_RELEASE_HARDWARE
+//#define WHITEBOARD_HARDWARE
+
+//#define EV_CONFIG
+/****<DO NOT MODIFY******/
+#ifndef EV_CONFIG
+  #define SE_CONFIG
+#endif
+/****DO NOT MODIFY>******/
+
+#define UART_BAUD            115200
+
+#define INITIALIZATION_DELAY 1
+#define RTI_TICKS_PER_SECOND 1000ul //scheduler time is true milliseconds here: the tick is LINCP_TICK_US (1 ms) and the scheduler keeps the remainder (the reference counted 926 ticks of 1.0833 ms per "second" and ran long)
+#define LOCK_CHECK_DELAY     250
+#define SLEEP_CHECK_DELAY     100
+
+//EV
+#define CONNECTION_CLEAR_TIME 2*60*RTI_TICKS_PER_SECOND   //Time between connections to assume a new connection is not a restart
+#define RAMPDOWN_TIME         2*RTI_TICKS_PER_SECOND      //Time to wait for inverter to stop drawing current before requesting disconnect in non-emergency situation
+#define VMU_WAKEUP_TIME       60*RTI_TICKS_PER_SECOND     //Time to wait for ECU to wake up and request charge before deasserting wakeup signal
+
+/*<Protocol Versions*/
+//Supported Protocol Versions.  2 is always supported, 0 is controlled by PWM_CHARGE_ENABLE
+//Order controls preference for EV, 2 is always last
+#define PVER_PWM       0
+#define PVER_BASE      2
+#define PVER_SLASH_1   3
+#define PVER_SLASH_1P  103
+#define PVER_SLASH_2   252
+
+#define SUPPORTED_PVERSIONS  PVER_SLASH_2, PVER_SLASH_1,
+//#define SUPPORTED_PVERSIONS   //3068/null only
+/*Protocol Versions>*/
+
+//Connection Types
+#define CONNTP_EV_CASE_A      0
+#define CONNTP_SE_OUTLET      0
+#define CONNTP_TYPE_1         1
+#define CONNTP_TYPE_2         2
+#define CONNTP_CCS_1          3
+#define CONNTP_CCS_2          4
+#define CONNTP_3400           5
+#define CONNTP_GB_T           6
+#define CONNTP_ERROR          0xFE
+#define CONNTP_NOTSPECIFIED   0xFF
+
+//PwrCtrlUnits
+#define PCUNITS_PRCT_MAX_WATT         0x00
+#define PCUNITS_PHASE_CURRENT         0x01
+#define PCUNITS_TOT_WATT              0x02
+#define PCUNITS_PRCT_MAX_WATT_VAR     0x08
+#define PCUNITS_PHASE_CURRENT_PF      0x09
+#define PCUNITS_PHASE_CURRENT_THETA   0x0A
+#define PCUNITS_TOT_WATT_VAR          0x0B
+
+#define PCUNIT_BITMASK(x)             (1 << (x))
+
+//PwrCtrlModes
+#define PCMODES_NORM_CHRG       0xFF
+#define PCMODES_CCL             0xB4
+#define PCMODES_TC              0xA3
+#define PCMODES_TGC             0x9A
+#define PCMODES_TC_R            0x8D
+#define PCMODES_TGC_R           0x72
+#define PCMODES_AUTO_EXT        0x39
+#define PCMODES_V2LH            0x17
+#define PCMODES_PROCESSING      0x00
+#define PCMODES_RSVD_1          0xE8
+#define PCMODES_RSVD_2          0xD1
+#define PCMODES_RSVD_3          0xC6
+#define PCMODES_RSVD_4          0x65
+#define PCMODES_RSVD_5          0x5C
+#define PCMODES_RSVD_6          0x2E
+
+#define PCMODES_BITMASK(x)      (1 << (((x) >> 4) & 0x0F))
+
+//Grid Codes
+#define GRIDCODE_UNSUPPORTED    0x0000
+#define GRIDCODE_SETTINGS_A     0x0001
+#define GRIDCODE_SETTINGS_B     0x0002
+#define GRIDCODE_1741_SA        0x0003
+#define GRIDCODE_1741_SB        0x0004
+
+//Sleep States
+#define SLEEPSTATE_OFF          0x0
+#define SLEEPSTATE_DEEP_ON      0x2
+#define SLEEPSTATE_DEEP_OFF     0x3
+#define SLEEPSTATE_ON           0x4
+#define SLEEPSTATE_TRANSITION   0x5
+
+//PwrCtrlAuth
+#define PCAUTH_NONE             0xF
+#define PCAUTH_FORMING          0xA
+#define PCAUTH_DISCHARFE        0x5
+#define PCAUTH_PROCESSING       0x0
+#define PCAUTH_RSVD_1           0x6
+#define PCAUTH_RSVD_2           0x9
+
+/*<Ratings*/
+//Voltages are *10, Currents are *1
+
+//EVSE
+#define EVSE_INCREASE_SET_C_WAIT_PERIOD 100
+#define EVSE_DECREASE_SET_C_WAIT_PERIOD 10
+#define EVSE_MAIN_LOOP     1000
+
+//LIN-CP Specific.  If different settings are to be used for different legs, or for the two channels, modify lin-cp.c and evse_smarts.c
+//#include "lin-cp.h"                 //Defines Frequency Enums.  Must be after SE/EV_CONFIG definition
+//included here instead
+enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
+
+//SE Settings
+#define SE_FREQUENCY SixtyHz
+#define SE_NOMINAL_VOLTAGE_LL 2080
+#define SE_NOMINAL_VOLTAGE_LN 1200
+#define SE_MAX_CURRENT_L 48
+#define SE_MAX_CURRENT_N 48
+#define SE_CONNTP CONNTP_TYPE_2      /* J3068 8.3.22: an SAE J3068 AC6 (IEC 62196-2 type 2) connector, case C (the reference had type 1, a J1772 connector, which is single-phase) */
+#define SE_CONNECTOR_CODING_A 32     /* J3068 Table 10: the rating the current coding resistor R6 of the SE's own connector shows (13, 20, 32 or 63; for a socket-outlet SE, the plug coding of Table B1 also gives 48, or LINCP_CODING_0_A for 0 A). A cable rated between
+                                        32 A and 63 A (70 A single-phase), such as 48 A, carries the 32 A resistor; one above that carries the 63 A (70 A) resistor (5.5.2.9).
+                                        The SE offers more than this only under 9.7.3.5 (se_offer_limit() in evse_smarts.c). 0: the connector has no coding resistor (a J1772
+                                        connector), and only the SE's ratings and the 80 A of the PWM limit. This is the value at start-up; an SE that measures its
+                                        connector's coding gives each new reading to lincp_se_set_connector_coding() (lincp.h). */
+
+//EV settings
+#define EV_FREQUENCIES FiftyOrSixtyHz
+#define EV_MAX_VOLTAGE_LL 4800
+#define EV_MAX_VOLTAGE_LN 2770
+#define EV_MIN_VOLTAGE_LL 2080
+#define EV_MIN_VOLTAGE_LN 1200
+#define EV_MAX_CURRENT_L 48
+#define EV_MAX_CURRENT_N 48
+#define EV_MIN_CURRENT_L 0
+#define EV_CONNTP CONNTP_TYPE_2
+#define EV_ACCEPT_J1772_PROX                    /* a J3068 AC6 inlet also accepts the proximity values of a J1772 connector (Table 11, S3 closed or pressed), as
+                                                   through an adapter: no current coding, so the EV's limit is the SE's pilot (its PWM duty or its LIN currents),
+                                                   and 0 A while S3 is pressed. Without it such a connector gives 0 A. No effect with TYPE_I_COUPLER. */
+#define EV_FAIL_HOLD (2*RTI_TICKS_PER_SECOND)   /* J3068 10.3.1.1, 10.4.1.1: how long the EV holds its Error (communication goes on) before it requests a restart */
+#define EV_RESTART_RETRIES 3                    /* J3068 10.4.1: restarts after a failed selection or Init, per connection; after the last, the EV requests sleep and stops */
+
+/****<DO NOT MODIFY******/
+#if defined(SINGLE_PHASE) || defined(TYPE_I_COUPLER)
+  #undef  SE_NOMINAL_VOLTAGE_LL
+  #undef  EV_MAX_VOLTAGE_LL
+  #undef  EV_MIN_VOLTAGE_LL
+  #define SE_NOMINAL_VOLTAGE_LL 0xFFFF
+  #define EV_MAX_VOLTAGE_LL 0xFFFF
+  #define EV_MIN_VOLTAGE_LL 0xFFFF
+#endif
+/****DO NOT MODIFY>******/ 
+/*Ratings>*/
+
+/*<J1939*/
+#define J1939_100MS_MESSAGE_TIMEOUT 250
+#define J1939_1S_MESSAGE_TIMEOUT 2500
+
+//J1939 CAN IDs
+//NOTE: These MUST be declared unsigned or the bitshift operations can fail 
+#define J1939_CHANNEL_A_INLET_ID 0x82u
+#define J1939_CHANNEL_B_INLET_ID 0x83u
+
+#define J1939_CHANNEL_A_INVERTER_ID 0x49u
+#define J1939_CHANNEL_B_INVERTER_ID 0x50u
+
+#define J1939_ECU_ID 0x49u
+/*J1939>*/
+
+/*<Filters*/
+#define FILTER_SIZE             12    //How many values to store
+#define FILTER_LOW_THRESH       6
+#define FILTER_NOM_THRESH       8
+#define FILTER_HIGH_THRESH      10
+#define FILTER_VERY_HIGH_THRESH 11
+/*Filters>*/
+
+/*<Debug Printing*/
+//#define DEBUG_J1772_STATES          //Print safety checks when checked by the state machines
+/*Debug Printing>*/  
+
+#endif
+
+/*
+defines to consider moving here
+hardware.h:       STATE_CB_TRANSITION_DELAY
+lin-cp.h:         LIN_DETECT_TIMEOUT
+lock.h:           DRIVE_TIME
+                  RETRY_DELAY
+                  UNVERIFIED_UNLOCK_DELAY
+pilot.c:          STATE_A_TRANSITION_DELAY
+                  POWER_UNAVAILABLE_SLEEP_COUNT
+scheduler.c       DELAY_TABLE_SIZE
+*/

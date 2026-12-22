@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# lingen input for the reference, written from the standard (roles: base 8.1 and 8.2) - not from any node-private file.
+# EV = LIN responder (J3068 SEP2024 8.2). Single-channel first: one real responder, second interface inert (names only).
+
+[core]
+state_in_cfg = false
+patches = ["commander-no-idle-sleep", "commander-flag-after-data", "s12-build-adaptations", "driver-event-guards", "sleep-and-idle", "commander-bus-activity", "no-tl-descriptor", "idle-through-timeouts"]
+
+[interface.LI0]
+ldf      = "ldf/J3068-2.ldf"
+node     = "VehicleAC_charger_slave"
+role     = "responder"
+hardware = 0
+
+[interface.LI1]
+ldf      = "ldf/J3068-2.ldf"
+node     = "VehicleAC_charger_slave"
+role     = "responder"
+inert    = true
