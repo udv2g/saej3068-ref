@@ -1,0 +1,234 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware -->
+
+# The seam: `hal.h` and `lincp.h`
+
+Everything that passes between the J3068 application (`lincp/`) and a port (`ports/<mcu>/`). A port implements every function of `hal.h` and
+calls the functions of `lincp.h`. The headers are the authority; this page states each contract in full, says from which context the application
+calls it, and what the S12G96 and host ports do ([the XET256 port's README](../ports/s12xet256/README.md) covers the third). Channel numbers are 0 for channel A and 1 for channel B; a single-channel build (`CH_A_ONLY`) only
+ever passes 0.
+
+`hal.h` is two halves, so that what any microcontroller provides stands apart from the board's J3068 hardware. A port for another board with the
+same microcontroller keeps its `hal_core.h` half and writes the other again.
+
+* **`hal_core.h`, the machine:** the interrupt mask and atomic helpers, the tick period, a busy-wait, the console, and the LIN driver's counters.
+* **`hal_j3068.h`, the board and the product:** the control pilot (drive, the EV's state pins, samples, edge capture), proximity, the contactor,
+  the charge LED, the vehicle wake line, the inlet lock, and the identity texts.
+
+`lincp/` includes `hal.h` and never a half; `tests/test_seam_structure.py` checks that, that each function is in exactly one half, that the core
+half needs nothing of the other, and that no file of `lincp/` touches a register or includes a device header.
+
+<!-- BEGIN GENERATED hal (tools/gen_docs.py): do not edit by hand -->
+22 functions: 8 in `hal_core.h` (the machine), 14 in `hal_j3068.h` (the board's J3068 hardware and the product). A port implements every one.
+
+| Half | Declaration |
+|---|---|
+| core | [`hal_irq_state_t hal_irq_save(void)`](#hal_irq_save) |
+| core | [`void hal_irq_restore(hal_irq_state_t previous)`](#hal_irq_restore) |
+| core | [`bool hal_test_and_set(volatile uint8_t *flags, uint8_t mask)`](#hal_test_and_set) |
+| core | [`void hal_set_bits(volatile uint8_t *flags, uint8_t mask)`](#hal_set_bits) |
+| core | [`uint32_t hal_tick_period_us(void)`](#hal_tick_period_us) |
+| core | [`void hal_delay_us(uint16_t us)`](#hal_delay_us) |
+| core | [`bool hal_console_putc(char c)`](#hal_console_putc) |
+| core | [`bool hal_lin_diag_get(uint8_t ch, hal_lin_diag_t *out)`](#hal_lin_diag_get) |
+| J3068 | [`void hal_pilot_drive(uint8_t ch, hal_pilot_mode_t mode, uint8_t duty_percent)`](#hal_pilot_drive) |
+| J3068 | [`void hal_ev_state_set(uint8_t ch, char state)`](#hal_ev_state_set) |
+| J3068 | [`uint8_t hal_pilot_sample(uint8_t ch)`](#hal_pilot_sample) |
+| J3068 | [`uint8_t hal_prox_sample(uint8_t ch)`](#hal_prox_sample) |
+| J3068 | [`uint32_t hal_counter_hz(void)`](#hal_counter_hz) |
+| J3068 | [`void hal_pilot_edge_arm(uint8_t ch, bool rising)`](#hal_pilot_edge_arm) |
+| J3068 | [`void hal_pilot_edge_disarm(uint8_t ch)`](#hal_pilot_edge_disarm) |
+| J3068 | [`void hal_pilot_window_restart(void)`](#hal_pilot_window_restart) |
+| J3068 | [`void hal_contactor_set(uint8_t ch, bool closed)`](#hal_contactor_set) |
+| J3068 | [`void hal_charge_led_set(uint8_t ch, bool on)`](#hal_charge_led_set) |
+| J3068 | [`void hal_vmu_wakeup_set(bool asserted)`](#hal_vmu_wakeup_set) |
+| J3068 | [`void hal_lock_drive(uint8_t ch, hal_lock_drive_t what)`](#hal_lock_drive) |
+| J3068 | [`bool hal_lock_sense_locked(uint8_t ch)`](#hal_lock_sense_locked) |
+| J3068 | [`const char * hal_identity_string(hal_identity_t which)`](#hal_identity_string) |
+<!-- END GENERATED hal -->
+
+## Rules that hold for every function
+
+* **One interrupt level.** Every context that calls into `lincp/` runs at one priority ([ARCHITECTURE.md](ARCHITECTURE.md#execution-contexts)).
+  A HAL function may therefore be called from an interrupt routine or from the main loop, and must not unmask interrupts.
+* **No blocking.** Nothing may wait for ever. Where hardware can fail to answer (an ADC conversion, a PLL lock), the wait is bounded; the
+  S12G96 port lets the watchdog end a wait that never completes.
+* **Start-up state.** Before `lincp_init()` the port brings every output to its safe state: the pilot driven to its positive level (SE), the
+  EV's state pins at state A, the contactor open, the lock coasting, the wake line low. `lincp_init()` drives the pilot again.
+* **Polarity is the port's.** The application passes logical states (closed, locked, asserted); the port applies its board's pin polarity.
+
+## The machine (`hal_core.h`)
+
+### hal_irq_save
+
+`hal_irq_state_t hal_irq_save(void)`: mask interrupts and return the mask as it was. **Nesting-safe**: a save inside a saved region, and its
+restore, leave the mask masked. Called by the scheduler around the updates of its table that the tick also touches.
+S12G96: reads the CCR's I bit, then `SEI`. Host: counts the depth; the tests require it to be 0 whenever the application returns.
+
+### hal_irq_restore
+
+`void hal_irq_restore(hal_irq_state_t previous)`: put back what `hal_irq_save` returned. It unmasks only if the mask was clear at the save.
+
+### hal_test_and_set
+
+`bool hal_test_and_set(volatile uint8_t *flags, uint8_t mask)`: atomically set the bits of `mask` in `*flags`; return true if **none** of them
+was set before. The scheduler uses it to claim a timer slot between the main loop and the tick. Any port can build it from `hal_irq_save`;
+a part with an atomic bit test-and-set instruction may use that.
+
+### hal_set_bits
+
+`void hal_set_bits(volatile uint8_t *flags, uint8_t mask)`: atomically set bits (the cancel flag of a timer slot, from either context).
+
+### hal_tick_period_us
+
+`uint32_t hal_tick_period_us(void)`: the period, in microseconds, at which the port actually calls `lincp_tick()`. It should be
+`LINCP_TICK_US` (1000). `lincp_init()` prints a warning on the console if it differs by more than 1 %; the scheduler keeps time in true
+microseconds from this value, so a tick of 999 or 1001 µs does not make the timers drift. The LIN schedule's time base is 1 ms and does not adapt:
+a different tick stretches every schedule slot. S12G96: the real-time interrupt on the 12 MHz oscillator, 12 000 cycles, exactly 1000 µs.
+
+### hal_delay_us
+
+`void hal_delay_us(uint16_t us)`: busy-wait at least `us` microseconds. Used only for the settling time between a pilot edge and its voltage sample
+(`EDGE_BACKOFF_TIME_US`, 6 µs), inside the edge interrupt routine, so it must not be much longer than asked.
+
+### hal_console_putc
+
+`bool hal_console_putc(char c)`: queue one character for the debug console. Never block with interrupts masked; drop the character rather than wait
+for ever, and return false when it was dropped. Receive is the port's own business: it calls `lincp_console_rx()` for each received character.
+S12G96: a ring buffer emptied by the SCI2 transmit interrupt, 115 200 bit/s.
+
+### hal_lin_diag_get
+
+`bool hal_lin_diag_get(uint8_t ch, hal_lin_diag_t *out)`: fill `*out` with the LIN driver's counters for interface `ch`; return false when the port
+keeps no such counters or the interface is not in the build. Safe from any context. The console command `>D:A#` prints them
+([CONSOLE.md](CONSOLE.md)). The fields: breaks seen, frames received and sent, the driver's 500 µs tick (it must advance 2000 a second),
+framing errors, overruns, noise flags, checksum errors, read-back errors, bit errors, header errors, responses cut short, wake-ups, ticks merged
+and lost, the longest engine run and the longest wait from a PID to the decision, and the node state. **Overruns or merged ticks that grow during
+a soak mean the application's tick is too long** ([TIMING.md](TIMING.md#the-interrupt-budget)). S12G96: the open S12 SCI port's `LINP_DiagGet`,
+field by field (`ports/s12g96/src/lin_driver/hal_lin_diag.c`).
+
+## The board and the product (`hal_j3068.h`)
+
+### hal_pilot_drive
+
+`void hal_pilot_drive(uint8_t ch, hal_pilot_mode_t mode, uint8_t duty_percent)`: SE only. Drive the control pilot:
+
+| `mode` | Pin | Used for |
+|---|---|---|
+| `HAL_PILOT_HIGH` | PWM stopped, pin at the positive level | state A, and the steady level LIN-CP runs on |
+| `HAL_PILOT_LOW` | PWM stopped, pin at the negative level | a pilot held at -12 V |
+| `HAL_PILOT_PWM` | 1 kHz PWM at `duty_percent` (1 to 99) | the PWM current offer |
+| `HAL_PILOT_OFF` | PWM stopped, pin left as it was | a duty outside 6 to 97 %, as the reference did |
+
+The port maps the duty to its compare value. Called from the SE's pilot state machine (the tick). S12G96: PWM channel 5 (A) or 4 (B) with the pilot
+switch enabled by a low on port AD.
+
+### hal_ev_state_set
+
+`void hal_ev_state_set(uint8_t ch, char state)`: EV only. Present state `'A'`, `'B'` or `'C'` to the pilot through the resistor and diode network
+(S2 open is B, S2 closed is C). Called from the EV's pilot state machine. S12G96: two port T pins per channel.
+
+### hal_pilot_sample
+
+`uint8_t hal_pilot_sample(uint8_t ch)`: one 8-bit ADC conversion of the pilot sense input, taken now. The port knows the divider and the
+reference; the application's constants (`lincp/include/adc_constants.h`) turn the 8-bit value into a CP level. Called from the edge routine and the
+window routine. It must finish well within one PWM half-period (500 µs at 50 %). S12G96: 10-bit converter read at 8 bits (left-justified,
+high byte), longest sample time, discharge before sampling, bounded wait.
+
+### hal_prox_sample
+
+`uint8_t hal_prox_sample(uint8_t ch)`: the same for the proximity input. Called from the tick every second millisecond.
+
+### hal_counter_hz
+
+`uint32_t hal_counter_hz(void)`: the frequency of the free-running 16-bit counter that timestamps pilot edges. `lincp_init()` derives the pilot's
+period limits from it (a 1 kHz pilot with twice the standard's tolerance: 960 to 1040 Hz). The counter must not wrap twice within one pilot
+period: at 24 MHz a 16-bit counter wraps every 2.7 ms, which is enough. S12G96: the timer at the bus clock, 24 MHz.
+
+### hal_pilot_edge_arm
+
+`void hal_pilot_edge_arm(uint8_t ch, bool rising)`: report the next rising (true) or falling (false) edge of the channel's pilot detect input,
+by calling `lincp_pilot_edge(ch, rising, counter)` with the counter value read **first** in the interrupt routine. Also clears stale edge flags of
+both channels. Called from the tick (to start a measurement) and from the edge routine (to wait for the opposite edge).
+
+### hal_pilot_edge_disarm
+
+`void hal_pilot_edge_disarm(uint8_t ch)`: stop reporting edges of the channel.
+
+### hal_pilot_window_restart
+
+`void hal_pilot_window_restart(void)`: (re)start the sample-timeout window, about 1.3 ms. If it expires before it is restarted, the port calls
+`lincp_pilot_window_expired()`; that call restarts the window itself. S12G96: an output compare on timer channel 1.
+
+### hal_contactor_set
+
+`void hal_contactor_set(uint8_t ch, bool closed)`: SE only. Close or open the supply contactor (logical state; some boards invert the pin).
+Called from the SE's pilot state machine. S12G96: a port T pin, high = closed.
+
+### hal_charge_led_set
+
+`void hal_charge_led_set(uint8_t ch, bool on)`: a charge indicator. A port without one implements it as a no-op, as the S12G96 port does (the reference board has no charge LED).
+
+### hal_vmu_wakeup_set
+
+`void hal_vmu_wakeup_set(bool asserted)`: EV only. The line that wakes the vehicle's controller. The main loop asserts it for 60 s
+(`VMU_WAKEUP_TIME`) after a supply equipment is first seen. S12G96: port J bit 2.
+
+### hal_lock_drive
+
+`void hal_lock_drive(uint8_t ch, hal_lock_drive_t what)`: EV only. The inlet lock's H-bridge: `HAL_LOCK_COAST` (both sides off),
+`HAL_LOCK_LOCK` (forward), `HAL_LOCK_UNLOCK` (reverse). The application drives a pulse of 500 ms (`DRIVE_TIME`) and coasts. The port must
+switch **break before make** (what goes off goes off first) so the bridge never shorts. With `INLET_LOCK_TYPE NONE` (the default) it is not called.
+
+### hal_lock_sense_locked
+
+`bool hal_lock_sense_locked(uint8_t ch)`: true while the lock's own switch says locked (the port applies the pin polarity).
+
+### hal_identity_string
+
+`const char *hal_identity_string(hal_identity_t which)`: the product's own text for one identification or certification field (VIN, serial,
+vehicle name, firmware, manufacturer; EVSE ID, SECC ID, public name; the inverter's SMN, certification date, update times). Return a
+NUL-terminated string, or NULL for none. Called from `lincp_init()` once per string of the node's own role; the application copies what it needs
+and does not keep the pointer. A string longer than its field is cut (the fields are the standard's maxima); a missing one leaves the field empty.
+**The pointer must be readable as a plain data pointer**: on a banked part, in unpaged ROM or EEPROM, not on a banked page. S12G96:
+`ports/s12g96/src/identity_ref.c` holds placeholders that a product replaces.
+
+## What the port calls (`lincp.h`)
+
+<!-- BEGIN GENERATED entry-points (tools/gen_docs.py): do not edit by hand -->
+12 functions in `lincp/include/lincp.h`:
+
+* `void lincp_init(void)`
+* `void lincp_data_init(void)`
+* `void lincp_tick(void)`
+* `void lincp_main_step(void)`
+* `void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter)`
+* `void lincp_pilot_window_expired(void)`
+* `void lincp_console_rx(uint8_t rcv)`
+* `void lincp_reset_cause(uint8_t cause)`
+* `uint8_t lincp_ev_current_limit(uint8_t ch, uint8_t contact)`
+* `bool lincp_se_set_connector_coding(uint8_t ch, uint8_t coded_amps)`
+* `bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps)`
+* `bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min)`
+<!-- END GENERATED entry-points -->
+
+| Function | Context | Contract |
+|---|---|---|
+| `lincp_init` | start-up, interrupts masked, after the port's hardware set-up | sets every object of the layer (`lincp_data_init` first) and the start-up state; prints `Startup` |
+| `lincp_data_init` | called by `lincp_init`; public for the host tests | sets each object to the value the reference initialised it with |
+| `lincp_tick` | the periodic interrupt, every `LINCP_TICK_US` (1000 µs) | the state machines, sampling, the SE's LIN schedule, the scheduler's clock ([ARCHITECTURE.md](ARCHITECTURE.md#execution-contexts)) |
+| `lincp_main_step` | the main loop, as often as it comes round | console commands, the scheduler's due callbacks, the EV's wake line |
+| `lincp_pilot_edge(ch, rising, counter)` | the edge interrupt, after `hal_pilot_edge_arm` | `counter` is the free-running counter read first in the routine |
+| `lincp_pilot_window_expired` | the window timer's interrupt | restarts the window itself |
+| `lincp_console_rx(c)` | the console's receive interrupt | one character; a line ends in `#` or CR LF |
+| `lincp_reset_cause(cause)` | start-up, after `lincp_init`, before interrupts are unmasked | `LINCP_RESET_POWER_ON` (power-on or low voltage) or `LINCP_RESET_SYSTEM` (watchdog, clock monitor, illegal address, reset pin). An SE that restarts after a system reset reports it in schedule Ver of the session that spanned the reset (J3068 10.6.1, Table 16 value 0x15) |
+| `lincp_ev_current_limit(ch, contact)` | EV application, any time | the most load current (A) the vehicle may draw on contact 0 = L1, 1 = L2, 2 = L3, 3 = N now: SeAvailableCurrentX, capped by SeMaxCurrentX and by the coupler's current coding unless the connection types allow more (J3068 9.7.3.3, 9.7.3.4); 0 while the supply is not permitted. The SE returns 0 |
+| `lincp_se_set_connector_coding(ch, amps)` | SE application | a new reading of the current coding of its connector (13, 20, 32 or 63 A, J3068 Table 10), or for a socket-outlet SE of the plug in it (Table B1, also 48 A, and `LINCP_CODING_0_A` for 0 A). The PWM duty follows at once, SeAvailableCurrentX at its next write (J3068 9.7.3.5). Any other value, the EV, or a channel other than 0 or 1: false, nothing changed |
+| `lincp_se_set_safety_limit(ch, amps)` | SE application | a limit of the cable or connector for a reason other than its coding (for example heat); 255 removes it. Never exceeded, and offered even below EvMinCurrentX unless the EV reports a fixed load (info code 0x25): then the SE stops as in J3068 9.7.5.1 and resumes when the limit allows EvMinCurrentX. Not for a reduction of the SE's own, which follows 9.6.2.5 |
+| `lincp_ev_set_fixed_load(ch, on)` | EV application | whether the vehicle needs at least EvMinCurrentX now to supply a fixed load such as a refrigerated trailer (J3068 8.3.9, Table 15 info code 0x25). The SE returns false |
+
+## The host port
+
+`ports/host/hal_host.c` is not a simulator: it records what the application did (pilot mode and duty, EV state, contactor, lock drive, edge
+arming, the console text, the mask depth) in a structure `hal_host`, and returns what a test put there (samples, lock sense, tick period, counter
+frequency, identity strings, LIN counters). `tests/host/test_seam.c` and the pair bench drive the application through it.

@@ -1,0 +1,88 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware -->
+
+# Configuration
+
+The build options of the application are preprocessor symbols: most are set in `lincp/include/config.h`, and the role and channel count are
+given on the compiler's command line. This page lists every option a product is expected to set, what it does and whether the tests exercise it.
+Values in `config.h` marked "DO NOT MODIFY" derive from the others.
+
+## Role and channels
+
+| Symbol | Where | Effect | Tested |
+|---|---|---|---|
+| `EV_CONFIG` | command line (`-DEV_CONFIG`) | build the EV role; without it the build is the SE (`SE_CONFIG` follows) | both roles, everywhere |
+| `CH_A_ONLY` | command line | one charging channel (A). Without it both A and B are built | **only `CH_A_ONLY` is tested**; channel B compiles but does not run in any test |
+| `LIN_CHARGE_ENABLE` | `config.h`, on | LIN-CP | yes |
+| `PWM_CHARGE_ENABLE` | `config.h`, off | PWM-only charging (Protocol Version 0). At least one of the two must be on | no |
+
+## Protocol versions
+
+`SUPPORTED_PVERSIONS` lists the versions the node offers beyond version 2, which is always supported. For the EV, the order is its order of
+preference. The default is `PVER_SLASH_2, PVER_SLASH_1,`: 252 (J3068/2), then 3 (J3068/1), then 2. The pair bench runs sessions at each of 2, 3
+and 252 (`op_frames_by_version`).
+
+## Ratings and connector
+
+Voltages are in tenths of a volt, currents in amperes.
+
+| Symbol | Default | Meaning |
+|---|---|---|
+| `SE_FREQUENCY` | `SixtyHz` | the supply frequency the SE offers (`FiftyHz`, `SixtyHz`) |
+| `SE_NOMINAL_VOLTAGE_LL`, `SE_NOMINAL_VOLTAGE_LN` | 2080, 1200 | 208 V line to line, 120 V line to neutral |
+| `SE_MAX_CURRENT_L`, `SE_MAX_CURRENT_N` | 48, 48 | the SE's rating per conductor |
+| `SE_CONNTP` | `CONNTP_TYPE_2` | the SE's connector (J3068 8.3.22): an SAE J3068 AC6 (IEC 62196-2 type 2), case C |
+| `SE_CONNECTOR_CODING_A` | 32 | the rating the current coding resistor of the SE's own connector shows (J3068 Table 10: 13, 20, 32, 63; for a socket-outlet SE, Table B1 also 48 and `LINCP_CODING_0_A`). 0: no coding resistor (a J1772 connector). The value at start-up; an SE that measures it gives each reading to `lincp_se_set_connector_coding()` |
+| `EV_FREQUENCIES` | `FiftyOrSixtyHz` | what the EV accepts |
+| `EV_MAX_VOLTAGE_LL`, `EV_MAX_VOLTAGE_LN`, `EV_MIN_VOLTAGE_LL`, `EV_MIN_VOLTAGE_LN` | 4800, 2770, 2080, 1200 | the EV's voltage range |
+| `EV_MAX_CURRENT_L`, `EV_MAX_CURRENT_N`, `EV_MIN_CURRENT_L` | 48, 48, 0 | the EV's current range |
+| `EV_CONNTP` | `CONNTP_TYPE_2` | the EV's inlet |
+| `EV_ACCEPT_J1772_PROX` | on | a J3068 AC6 inlet also accepts a J1772 connector's proximity values (as through an adapter): no current coding, so the EV's limit is the SE's pilot, and 0 A while S3 is pressed. Without it such a connector gives 0 A |
+
+**Current coding.** The SE never offers more than its connector's coding, and the EV never draws more than the coupler's coding, unless the
+connection types exchanged in Init rule out an EV cable assembly and an adapter without coding (J3068 9.7.3.4, 9.7.3.5). Then the ratings
+decide. The 63 A coding means 70 A when the connection is two-wire: the SE provides contact 1 only, or the EV draws single-phase only. The pair
+bench checks six configurations of this (`current_coding`, `coding_tracks`, `plug_codings`, `pwm_duty_cap`, `j1772_proximity`).
+
+## Wiring
+
+| Symbol | Default | Effect | Tested |
+|---|---|---|---|
+| `SINGLE_PHASE` | off | the unit is wired single-phase, two wires (contacts 1 and 4). An SE supplies contact 1 only (SeMaxCurrentL2 = L3 = 0, SeAvailableCurrentL2/L3 and SeNomVoltageLL Not Available); an EV draws single-phase only (EvMaxCurrentL2/L3 and the other L2/L3 values Not Available, EvPresentCurrentL2/L3 = 0). Sets the line-to-line voltages to Not Available | yes (pair bench variants) |
+| `TYPE_I_COUPLER` | off | as `SINGLE_PHASE`, and the proximity levels of a type 1 coupler | no |
+| `INLET_LOCK_TYPE` | `NONE` | `FOUR_WIRE`: an inlet lock with an H-bridge and a sense switch (`hal_lock_drive`, `hal_lock_sense_locked`) | no |
+| `DISABLE_PROX_CHECKING` | off | the EV ignores the proximity input | no |
+| `PRE_RELEASE_HARDWARE`, `WHITEBOARD_HARDWARE` | off | board variants of the reference implementation. **No effect in this version**: wiring belongs to the port | n/a |
+
+## Board options of the XET256 port
+
+| Option | Default | What it does |
+|---|---|---|
+| `BOARD_PILOT_DETECT_PP2` | off | the pilot edge detector is on PP2 (a reworked board) instead of PP1 |
+| `BOARD_PE3_DRIVE_HIGH` | off | the start-up drives the companion computer's 5 V rail (PE3) high; without it the rail stays as the loader set it |
+| `BOARD_CHARGE_LED` | none | a port K bit (0 to 3), one of the four LEDs, lit while charging; without it the charge indicator drives nothing |
+| `BOARD_PROX_PULLUP_ON`, `BOARD_PROX_PULLUP_OFF` | on in the EV, off in the SE | the proximity pull-up (PH3) |
+| `BOARD_ANALOG_RAW` | off | the pilot and proximity readings unscaled, instead of turned into the reference board's scale |
+| `BOARD_START_GUARD_OFF` | off (the guard on) | leaves out the start guard: after 3 starts in a row that never reach 2 s of main loop, the next start goes back to the resident loader |
+
+Each is given on the command line (`tools/s12xet256_build.py prepare --pilot-detect pp2`, `--pe3-high`, `--charge-led N`, `--prox-pullup on|off`, `--analog-raw`, `--no-start-guard`); [the port's README](../ports/s12xet256/README.md#board-roles-and-build-options) says why.
+
+## Timing and behaviour
+
+| Symbol | Default | Meaning |
+|---|---|---|
+| `EV_FAIL_HOLD` | 2 s | how long the EV holds its Error after a failed version selection or Init, while communication goes on, before it restarts |
+| `EV_RESTART_RETRIES` | 3 | restarts per connection after such a failure; then the EV requests sleep and stops |
+| `CONNECTION_CLEAR_TIME` | 2 min | between connections, after which a new connection is not treated as a restart |
+| `RAMPDOWN_TIME` | 2 s | from the reference: the EV's wait for its charger to stop drawing current before an ordinary stop. **Not used by this version** (see the known deviation in [CONFORMANCE.md](CONFORMANCE.md#known-deviations)) |
+| `VMU_WAKEUP_TIME` | 60 s | how long the EV asserts the vehicle wake line after a supply equipment is first seen |
+| `UART_BAUD` | 115 200 | from the reference; **not used by this version**: the port sets its console's rate (the S12G96: `BOARD_CONSOLE_BAUD`, also 115 200) |
+| `FILTER_SIZE` and the thresholds after it | 12 | the pilot and proximity filters |
+
+The standard's own timers (Tver, TnoLIN, Trampdown and the others) are not options: they are fixed in `lincp/include/lin-cp.h` as the standard
+gives them ([TIMING.md](TIMING.md)).
+
+## Not carried over
+
+The J1939 (CAN) options (`J1939_REQD_FOR_CHARGE`, `J1939_XMIT`, `J1939_SEND_SEINFO` and the identifiers after them) remain in `config.h` from
+the reference. This version has no CAN interface, so they must stay off.

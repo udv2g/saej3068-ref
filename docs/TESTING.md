@@ -1,0 +1,201 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware -->
+
+# Testing
+
+Every test runs on the host. Together they check four things.
+
+1. The **LIN configuration** is the standard's: identifiers, publishers, signal positions, schedules.
+2. The **application** behaves as the standard requires: the pair bench, an SE and an EV against each other.
+3. The **ports** (S12G96, XET256) write the registers the manual says, and their builds meet their rules.
+4. The **tree** keeps its rules: provenance, the seam, the documentation.
+
+What no host test can show is listed at the end.
+
+## Running
+
+```sh
+python3 -I tools/open_stack.py fetch                         # once: the open LIN stack at the pinned commit
+python3 -I -m unittest discover -s tests                     # everything: 361 tests, about seventeen minutes
+python3 -I -m unittest discover -s tests -p "test_pair_bench.py"    # only the pair bench
+python3 -I -m unittest discover -s tests -p "test_frame_ids.py" -k Generated   # one class
+python3 -I tools/req_coverage.py                             # which requirement has which test
+```
+
+Run from the root of the tree. `-I` keeps the interpreter from loading modules from the working directory. Each test builds what it needs (the
+patched core, the host seam test, the pair bench) under `host/`, which can be deleted at any time.
+
+### Inputs that are not in the tree
+
+Some tests compare with documents that cannot be distributed. Without them those tests **skip** and say why; nothing else depends on them.
+
+| Input | Used by | How to provide it |
+|---|---|---|
+| the open LIN stack | nearly everything | `python3 -I tools/open_stack.py fetch` (or `fetch --from DIR` with a local clone) |
+| the MC9S12G reference manual, as text | `test_s12g96_bits.py`, `test_s12g96_data.py` | `pdftotext -layout MC9S12GRMV1.pdf std/MC9S12GRMV1.txt`, or the environment variable `S12G_MANUAL_TXT` |
+| the MC9S12XE reference manual (Rev. 1.25), as text | `test_s12xet256_data.py` (the checks against the manual; the checks of the committed data run without it) | `pdftotext -layout MC9S12XEP100RMV1.pdf std/MC9S12XEP100RMV1.txt` |
+| the standards' PDFs | `test_oracle_vs_pdf.py` | `J3068_202409.pdf`, `J3068_1_202312.pdf`, `J3068_2_202401.pdf`, `lin_spec_2.2A.pdf` in `std/`, or in the directory `J3068_STANDARDS_DIR` names; needs `pdftotext` |
+
+A tree with only the open LIN stack runs 361 tests and skips 21: 11 that need the S12G manual's text, 4 that need the S12XE manual's text, 2 that need the standards' PDFs, and 4 that
+check this project's record of each change made to the layer since the first reference implementation (they take each change out again and
+require its fault to return; the record is kept with the project's working files and is not part of this tree).
+
+## The test files
+
+| File | What it checks | Needs | Skips when |
+|---|---|---|---|
+| `test_frame_ids.py` | the generated configuration's frame identifiers and publishers against `oracle/j3068_frames.py`; that a description file with EvID and SeID swapped is caught three ways (the generator's output, the compile-time guard in `lincp_frame_ids.h`, the compiled table) | the stack, a C compiler | no C compiler (the oracle's self-check always runs) |
+| `test_frame_layouts.py` | every signal of `oracle/j3068_layouts.py` at the same byte, bit and width in each role's generated configuration; that a moved signal is caught | the stack | never (it fails if the generator cannot run) |
+| `test_init_compat_oracle.py` | the Initialization compatibility oracle (`oracle/init_compat.py`) on the corners of J3068 9.6.2.3 and 9.6.3.1 | Python | never |
+| `test_seam_structure.py` | that `lincp/` reaches the machine only through `hal.h`: its includes, no register names in its code, every undefined symbol of its objects a seam, stack or C library symbol, no unused seam function, `hal.h` exactly the two halves | the stack, a C compiler, `nm` | never |
+| `test_init_values.py` | that `lincp_data_init()` gives every object the bytes the reference's initialisers gave (`tests/data/initial_values_*.json`); the identity strings' layout, padding and cutting; `tools/lin_cfg_split_init.py` | a C compiler, the patched core | no C compiler |
+| `test_init_data_audit.py` | that no writable object of either role, the core included, has a non-zero initialiser (the S12G96 start-up has no copy-down) | the stack, a C compiler, `nm`, `patch` | any of those missing |
+| `test_lin_driver_glue.py` | the board's glue to the open S12 SCI port, both roles, one and two channels: it compiles with warnings as errors, provides every driver function the core calls, its vector list, the timer-channel guard, the counter mapping; that no file of the port is edited | the stack, a C compiler, `patch` | any of those missing |
+| `test_hal_s12g96.py` | the S12G96 HAL run on the host against a register file, both roles (clock, tick, PWM, ADC, edge capture, lock bridge, trap, reset cause); by structure, that write-1-to-clear flags are never read-modify-written, no routine unmasks, the trap touches only registers, the vector wrappers and table are complete | a C compiler | no C compiler (the structure checks always run) |
+| `test_s12g96_bits.py` | the generated bit and field masks against the typed table and the manual's register summaries; that a mis-typed bit is reported | the manual as text | no manual text |
+| `test_s12g96_data.py` | the generated device data, register header, memory map, linker segments and vectors against the manual, and against the open stack's own S12G96 part header written separately | the manual as text, the stack | no manual text |
+| `test_s12g96_build.py` | the build gate on logs and maps of real vendor-compiler builds kept as fixtures (sizes, budget, vectors, initialised data, diagnostics, the trapped image) and on deliberate violations; `prepare`'s manifest (every source, the include order, the defines, the parameter file) | the stack and `patch` for `prepare` | the gate checks always run |
+| `test_hal_s12xet256.py` | the XET256 HAL on a register file that starts full of an earlier program's leftovers, ten builds (both roles and each board option); the start guard; the analog scale's constants against the board's dividers; by structure: flags, no unmasking in an interrupt, the trap, data before direction on the rails, no port T output, the RAM clear around the start guard and the loader's handshake bytes, every word of the vector table | a C compiler | no C compiler (the structure checks always run) |
+| `test_s12xet256_data.py` | the XET256 device data, registers, bits and linker segments against the manual; that the register check refuses a wrong offset; the board's pin numbers and functions against the pin-out table; the placement against the loader's rules; agreement with the open stack's own part header | the manual as text | no manual text (the checks of the committed data always run) |
+| `test_s12xet256_build.py` | the loader image tool (address forms, 32-byte records, every refusal), the XET256 `prepare`, and its gate on a map written in the linker's format | the stack and `patch` for `prepare` | the image and gate checks always run |
+| `test_xet256_lin_glue.py` | the XET256 board's glue to the open S12 SCI port with warnings as errors: SCI2 and the tick only, the configuration's numbers, the counters from SCI2 | the stack, a C compiler, `patch` | any of those missing |
+| `test_cw_log.py` | the compiler-log checker (`tools/cw_check_log.py`) on the kept logs: no initialised data, no error, no unknown warning, no diagnostic from the port's own files | Python | never |
+| `test_provenance.py` | the SPDX line on every source; no chip- or compiler-vendor copyright notice; none of the vendor files this tree must not contain, by name; `THIRD-PARTY.md` names each component | Python | never |
+| `test_public_tree.py` | the tree's file rules (`tools/tree_files.py`): no home-directory path, no mixed line endings, `.gitignore` covers what the tools generate; every relative link and every tree path a document names exists | Python | never |
+| `test_docs.py` | the generated sections of the documentation are current (`tools/gen_docs.py --check`); every test file, every tool, every HAL function and every scenario is documented | Python | never |
+| `test_oracle_vs_pdf.py` | the oracle's frame tables and the LIN protected-identifier table against the standards' own PDFs | the PDFs, `pdftotext` | no PDFs |
+| `test_pair_bench.py` | the pair bench (below): on the bus model, on the real S12 SCI driver with the S12G96 port's glue, and again with the XET256 port's on the XET256's model | the stack, a C compiler | no C compiler or no stack |
+
+`tests/host/test_seam.c` (built by `sh tools/build_host.sh se|ev`, run as `host/build/<role>/test_seam`) exercises the application through the
+host port with C-level checks; `tests/host/test_hal_s12g96.c` is the S12G96 HAL's host test.
+
+## The pair bench
+
+The SE role and the EV role of `lincp/` run in one process, on the open LIN stack's virtual LIN bus, with a modelled pilot line (levels, PWM, S2,
+the contactor, plug-in and removal), each node with its own 1 ms tick at its own phase, stepping in 10 µs. The checks compare what is on the wire
+and what the nodes do with `oracle/`, which is typed from the standards independently of the description files.
+
+```sh
+python3 -I tools/build_pair.py                  # host/build/pair/pair_bench: the bus model's own driver functions
+python3 -I tools/build_pair.py --driver real    # host/build/pair_real/pair_bench: the open S12 SCI port on register-level models
+host/build/pair/pair_bench list
+host/build/pair/pair_bench se_ramp_down
+PAIR_VERBOSE=1 host/build/pair/pair_bench se_ramp_down          # what each node did, when, and its console
+PAIR_FRAMES_FROM_MS=9000 host/build/pair/pair_bench se_ramp_down   # every frame on the wire from 9 s on, with its bytes
+```
+
+A run ends with `pair NAME: N checks, F failures` and exit status 0 only if F is 0. Lines starting `FAIL` are failed checks; `INFO` lines are
+measurements.
+
+**How `test_pair_bench.py` judges a scenario.** Every scenario must pass in full, except the checks listed in `KNOWN_DEVIATIONS`: those must
+fail, and the test fails when one of them stops failing, so a fixed defect has to leave the list ([CONFORMANCE.md](CONFORMANCE.md#known-deviations)).
+On top of the scenarios it runs:
+
+* the scenarios of its main list (54, some with several arguments) on both builds, the bus model's driver and the real driver;
+* the TnoLIN scenarios swept over eight points of the Op schedule's cycle, and a full session at seven pairs of tick phases;
+* the interrupt budget: the session must survive a 440 µs pass of the application's tick and must not survive 600 µs ([TIMING.md](TIMING.md#the-interrupt-budget));
+* **variants**: the layer built with one line changed, either a defect the bench must catch (a mutant) or a peer that does something the
+  standard has a rule for, with the scenario meant to see it;
+* an Initialization matrix of SE and EV ratings against the compatibility oracle;
+* watchdog resets of one node while the other runs (macOS only: the build keeps each role's RAM in sections of its own so one can be cleared).
+
+**How it is built.** Both roles are the same sources, so their global names clash. `tools/build_pair.py` compiles each source to assembly,
+prefixes every global name a role defines (`se_`, `ev_`) and assembles the result; a C-level rename does not work because the layer builds the
+LIN signal accessors by token pasting. Libc, the sanitizers and the bus model stay shared. The default build runs under the address and
+undefined-behaviour sanitizers.
+
+**What it does not show.** No S12G96 HAL, pin, cycle count or stack depth is in it. The pilot levels are exact, one cable rating is used, there is
+no lock, no second channel and no load-current measurement.
+
+### The scenarios
+
+<!-- BEGIN GENERATED scenarios (tools/gen_docs.py): do not edit by hand -->
+67 scenarios. 57 both drivers, 5 layer variants, 3 watchdog resets (macOS), 1 no test, 1 tick-phase sweep. Run one with `host/build/pair/pair_bench NAME` (or `host/build/pair_real/pair_bench NAME` for the real driver). Requirements are the scenario's `REQ:` line in `tests/pair/pair_main.c`; a scenario without one describes what the layer does. "Run by" is how `tests/test_pair_bench.py` runs it: on both drivers (the bus model, and the real S12 SCI port: once with the S12G96 port's glue, once with the XET256 port's on the XET256's model), through layer variants (the layer or a peer built with one change), in the watchdog-reset class, in the tick-phase sweep, or not at all (a diagnostic printout).
+
+| Scenario | What it sets up and checks | Requirements it shows | Run by |
+|---|---|---|---|
+| `session` | Plugs in at 200 ms and runs a normal session to charging, then checks the EV presents state C and both nodes report version negotiation, identification and certification exchanges complete. | none | both drivers |
+| `se_starts_ver_in_time` | Checks the SE sends its first header (SeVersionList, id 0) no earlier than plug-in and within TSEstart (500 ms), with SeStatusVer, SeStatusInit and SeStatusOp at 0 and SeSelectedVersion at FF. | J3068 9.4.1.2 | both drivers |
+| `ev_ready_in_time` | Checks every EV-published frame is answered more than 1 s (TEVstart) after the start, the first EvVersionList response comes within TEVstart, and its statuses, EvResponseError and EvSelectedVersion hold start values. | J3068 9.4.1.3 | both drivers |
+| `wire_is_valid` | Runs to charging and checks every frame the family defines for an SE-EV session appears with a response, and that no frame appears that no node of the session publishes. | J3068 8.4.1.1, J3068 8.2, LIN 2.2A 2.3.1.3, J3068 8.4.1, J3068/1 5.2, J3068/2 6.2 | both drivers |
+| `publishers` | Checks each node answers every header of the frames it publishes in Op, then mutes the EV and confirms only SE-published frames still get responses, matching the standard's publisher table. | J3068 8.1, J3068 8.4.1, J3068 8.4.1.3 | both drivers |
+| `ev_never_sends_headers` | Mutes the SE after charging starts and checks that no header appears on the bus, since the EV, as responder, must never send one. | J3068 8.1 | both drivers |
+| `status_signals` | Watches SeStatus and EvStatus through a session, checking no Not Available status, reserved bits all 1, no Permit_V before Ver and Init are Complete, no Complete regression, and final Complete/Complete/Permit_V on both sides. | J3068 8.3.31.2, J3068 8.3.17.2, J3068 8.3.30.1, J3068 8.3.31.1, J3068 8.3.32.1, J3068 8.3.16.1, J3068 8.3.17.1, J3068 8.3.18.1, J3068 9.5.2.4, J3068 9.6.2.6, J3068 9.5.3.3, J3068 9.6.3.2, J3068 9.7.2.2, J3068 9.7.2.3 | both drivers |
+| `schedule_frames` | Checks the SE's schedule follows its status (Ver, then Init, then Op), that every frame each schedule table requires appears, and that only the four Ver-table frames come during Ver. | J3068 9.5.1.3, J3068 9.6.1.3, J3068 9.7.1.3, J3068 8.5.1.1, J3068 9.5.1.1, J3068 9.5.1.2, J3068 9.6.1.1, J3068 9.6.1.2, J3068 9.7.1.1, J3068 9.7.1.2 | both drivers |
+| `ev_no_headers_s2_closed` | Charges, then silences the SE's headers at a chosen point in the Op cycle and checks the EV opens S2 more than TnoLIN (2 s) and at most TEVopen (3 s) after the last header. | J3068 10.7.1.1 | both drivers |
+| `se_no_responses_contactor_closed` | Charges, then mutes the EV at a chosen point in the Op cycle and checks the SE opens the contactor more than TnoLIN (2 s) and at most TSEopen (3 s) after the last response. | J3068 10.7.2.1 | both drivers |
+| `se_no_responses_contactor_open` | Lets the EV answer through version selection, silences it in Initialization (contactor open) for 5 s, and checks the SE restarts 2.0 to 2.5 s after the EV's last response, the contactor never closes, and the session reaches charging once the EV answers again. | J3068 10.7.2.2 | both drivers |
+| `se_silent_ev_from_plug_in` | Keeps the EV silent from plug-in for 10 s and checks SeStatusVer = Error goes out when Tver runs out (4.9 to 5.2 s after the first header), with no restart before it and the contactor never closed, then that the SE restarts 2 s after its Error and that the pair reaches charging once the EV answers. | J3068 10.3.2.1 | both drivers |
+| `ev_no_headers_s2_open` | Starts with the SE sending no headers and checks the EV does not close S2, then lets the SE resume and checks charging starts within 8 s. | J3068 10.7.1.2 | both drivers |
+| `cp_level_12_while_charging` | Charges, then makes the pilot read +12 V and checks the contactor opens within TSE_12 (100 ms) and SeStatusOp goes to Deny_V (0). | J3068 10.8.4.1 | both drivers |
+| `cp_level_0_while_charging` | Charges, then shorts the pilot to 0 V and checks the contactor opens within Trampdown plus TSEopen (9 s) and SeStatusOp = Deny_V appears on the wire. | J3068 10.8.3.1 | both drivers |
+| `identity_arrives` | Gives each node identity strings (VIN, name, manufacturer, firmware, serial) and checks each string reaches the other node in full, with both sides reporting ID COMPLETE. | none | both drivers |
+| `checksum_faults` | Corrupts the checksum of 20 EvStatus responses on the wire and checks the SE keeps the contactor closed and the EV stays in state C. | none | both drivers |
+| `ver_outcome` | Runs the version selection with the SE and/or EV forced to fail (by argument) and checks SeStatusVer or EvStatusVer = Error appears within Tver (5 s), stays Error, and Complete is not written after a failure. | J3068 10.3.1.1, J3068 10.3.2.1 | both drivers |
+| `init_outcome` | Runs initialisation with the SE and/or EV forced to fail (by argument) and checks SeStatusInit or EvStatusInit = Error appears within Tinit (5 s) of the start of Init, with no Complete written after a failure. | J3068 10.4.1.1, J3068 10.4.2.1, J3068 9.6.2.3, J3068 9.6.3.1 | both drivers |
+| `se_restarts_on_ev_not_available` | Charges, sets EvSelectedVersion to Not Available (FF) in the EV, and checks the SE restarts the Ver schedule with SeStatusVer, SeStatusInit, SeStatusOp at 0 and SeSelectedVersion at FF. | J3068 10.2.1.3 | both drivers |
+| `se_init_restart_storm` | Sends the SE back from Init to Ver about every 200 ms for 8 s (the EV's EvSelectedVersion set to Not Available each time the SE reaches Init) and checks SeStatusInit = Error never goes out, so no Tinit of an earlier control sequence runs out in a later one, then that the pair reaches charging. | J3068 9.4.1.2, 10.4.2.1 | both drivers |
+| `ev_restarts_on_se_not_available` | Charges, sets SeSelectedVersion to Not Available (FF) in the SE, and checks the EV resets its three status signals to start values; whether S2 opens is only reported. | J3068 10.2.2.3 | both drivers |
+| `schedule_repetition` | Checks the Ver and Op schedule periods are not whole multiples of the mains period, and that SeStatus, EvStatus (at least 9 per second) and EvModeCtrl, SeModeCtrl, SeTargets1 (at least 4) repeat often enough. | J3068 8.5.1.2, J3068 8.5.1.3, J3068/2 6.3.1.1 | both drivers |
+| `id_protocol` | Audits the identification page exchange of both nodes for page order, page numbers, first/last/count fields, status progression, data stability, CRC-page rules and DATA-after-peer-ID_COMPLETE, and checks the CRC-32 example 74BC80FD. | J3068/1 7.2.2.4, J3068/1 7.2.2.5, J3068/1 7.2.2.6, J3068/1 7.2.3.1, J3068/1 7.2.3.2, J3068/1 7.2.4.2, J3068/1 7.3.1.2, J3068/1 7.4.1.2 | both drivers |
+| `id_content` | Gives every identification field a string and checks the pages carry each string cut to the field's size and padded as the standard says, with every page of each field sent. | J3068/1 6.2.2, J3068/1 6.2.5 | both drivers |
+| `data_values` | After charging starts, sends three patterned sets of data-stage values and checks each node's layer holds every value of the peer after 12 s of the data stage. | none | both drivers |
+| `current_signals` | Checks the current signals on the wire (SeMaxCurrent, SeAvailableCurrent, EvMaxCurrent, EvMinCurrent, EvPresentCurrent, EvRequestedCurrent) are valid values, mutually consistent for unwired contacts, Not Available where unmeasured, and not above 63 A. | J3068 8.3.6.2, J3068 8.3.9.1, J3068 8.3.12.3, J3068 8.3.13.2, J3068 8.3.21.2, J3068 8.3.21.3, J3068 8.3.26.1, J3068 8.3.12.2, J3068 8.3.13.1, J3068 8.3.21.1, J3068 9.7.3.1 | both drivers |
+| `j3068_2_values` | In a Protocol Version 252 session, checks the J3068/2 frames carry values from the standard's value tables, reserved fields all ones, and start values on each frame's first response. | J3068/2 6.1.1, J3068/2 6.1.2, J3068/2 6.1.3, J3068/2 6.1.6, J3068/2 6.1.7, J3068/2 6.1.8, J3068/2 6.1.9, J3068/2 6.1.10, J3068/2 6.1.13, J3068/2 6.1.14, J3068/2 6.1.15, J3068/2 6.1.16, J3068/2 6.1.17, J3068/2 6.2 | both drivers |
+| `j3072_pages_on_wire` | Has both nodes fill the certification buffers with a pattern and checks every certification page on the wire carries the right field at the right position, with unused bytes at FF. | J3068/2 7.4.2, J3068/2 7.4.5, J3068/2 8.4.1.3, J3068/2 8.4.2.3 | both drivers |
+| `data_pages_on_wire` | Has both nodes fill the data buffers with a pattern and checks every data page on the wire (97 to 250) is defined for its sender and carries the application's values at the table's positions. | J3068/1 6.2.3, J3068/1 6.2.6 | both drivers |
+| `j3072_protocol` | Audits the EvJ3072 and SeJ3072 certification page exchange the same way as the identification exchange: order, ranges, first/last/count fields, status progression, stable data, CRC rule, and SunSpec stage start. | J3068/2 8.1.1.1, J3068/2 8.4.1.1, J3068/2 8.4.2.1, J3068/2 8.2.2.2, J3068/2 8.3.2.2 | both drivers |
+| `se_power_outage` | Charges, then shorts the pilot to 0 V and silences the SE, checks the EV opens S2, then restores both and checks charging resumes within 15 s. | J3068 10.5.1.1 | both drivers |
+| `driver_counters` | Runs 10 s of session on the real driver build and reads each node's driver counters from the console, checking error counters are zero and break and tick counters have advanced. | none | both drivers |
+| `console_commands` | Sends every command of the command table in docs/CONSOLE.md, with example values, to the node of its role, and checks none is answered as unknown or malformed, so the document and the console cannot drift apart. | none | both drivers |
+| `replug` | Charges, removes the connector (pilot 12 V) and replugs it, and checks the SE restarts Ver, the EV answers within TEVstart of the restart, and charging resumes within 12 s. | J3068 9.4.1.3 | both drivers |
+| `signal_values` | Checks the version lists are valid and contain version 2, EvAwake is 1 throughout, SeStatusVer = Complete follows the EV's EvStatusVer = Complete, and SeSelectedVersion carries the EV's choice afterwards. | J3068 8.3.19.1, J3068 8.3.33.1, J3068 9.5.1.4, J3068 8.3.1.1, J3068 9.5.2.3, J3068 9.5.3.2 | both drivers |
+| `op_frames_by_version` | Checks the Op schedule carries exactly the frames of the version the EV selected: Table 13 frames for version 2, plus ID frames 15 and 16 for 3, plus frames 21 to 25 for 252, and nothing else. | J3068 9.7.1.3, J3068/1 5.3, J3068/2 6.3 | both drivers |
+| `init_values_are_valid` | Checks the Init frame values are ones the signal tables define: SeFrequency, EvFrequencies, SeConnectionType, EvConnectionType, voltages up to 1000.0 V, matched Not Available pairs and zero-limit rules. | J3068 8.3.3.1, J3068 8.3.23.2, J3068 8.3.2, J3068 8.3.22, J3068 8.3.7.2, J3068 8.3.8.2, J3068 8.3.10.2, J3068 8.3.11.2, J3068 8.3.28.1 | both drivers |
+| `init_handshake` | Checks the order of the initialisation handshake: the SE's nominal voltage is on the wire before EvStatusInit = Complete, and SeStatusInit = Complete comes after the EV's. | J3068 9.6.2.3, J3068 9.6.3.1 | both drivers |
+| `bus_fuzz` | Applies seeded random bus damage (flipped bits, dropped bytes, framing errors, overruns, missing breaks) for 20 s, then checks that 15 s after it stops the session is charging again in Op with balanced interrupt masks. | none | both drivers |
+| `rti_pass_budget` | With the real driver only: makes each node's periodic pass hold interrupts off for the given number of microseconds, reports overruns and merged or lost ticks, and for passes up to 400 us requires no disturbance and an unbroken session. | none | both drivers |
+| `ev_follows_deny_v` | Uses a layer variant in which the SE writes SeStatusOp = Deny_V 3 s after start, and checks S2 opens within TEVopen (3 s) of it and the contactor opens within TSEopen (3 s) of S2. | J3068 9.7.5.2, J3068 9.7.5.3 | layer variants |
+| `closing_times` | Checks the closing sequence timing: S2 closes within TEVclose (3 s) after both SeStatusOp and EvStatusOp are Permit_V, and the contactor closes after S2 and within TSEclose (3 s). | J3068 9.7.2.4, J3068 9.7.2.5 | both drivers |
+| `ev_stops_and_resumes` | Stops the EV through its console, checks S2 and the contactor open (contactor within TSEopen of Deny_V or S2), then lets the EV resume and checks EvStatusOp = Permit_V, S2 and contactor close within their limits. | J3068 9.7.4.2, J3068 9.7.4.3, J3068 9.7.2.4, J3068 9.7.2.5 | both drivers |
+| `se_stops` | Stops the SE through its console and checks the contactor opens and SeStatusOp = Deny_V is written before the supply is interrupted. | J3068 9.7.5 | both drivers |
+| `current_adaptation` | Lowers the SE's limit to 10 A and checks SeAvailableCurrentL1 follows within TSEadapt (10 s) and the EV load falls within TEVadapt (5 s), then raises it to 30 A and checks the load never exceeds it. | J3068 9.7.3.2, J3068 9.7.3.6, J3068 9.7.3.3 | both drivers |
+| `se_ramp_down` | Asks the SE for an ordinary stop and checks SeAvailableCurrentX = 0 is written first, the contactor stays closed until Trampdown (6 s) passes, SeStatusOp = Deny_V follows, S2 opens within 3 s, and the contactor within 3 s of that. | J3068 9.7.5.1 | both drivers |
+| `se_resumes_during_ramp_down` | Asks the SE to stop and then withdraws the stop within Trampdown, and checks no Deny_V is written, the contactor stays closed, available currents return within 1 s and the load recovers. | J3068 9.7.5.4 | both drivers |
+| `se_fault_stop` | Sends a residual-current stop to the SE and checks the contactor opens within 500 ms without a ramp-down and SeStatusOp = Deny_V is written. | J3068 9.7.5 | both drivers |
+| `se_keeps_ev_minimum` | Asks the SE for 6 A and checks it never writes SeAvailableCurrentL1 between 0 and the EV's EvMinCurrentL1 while supplying, and settles at the larger of 6 A and that minimum. | J3068 9.6.2.5 | both drivers |
+| `current_coding` | For a connection-type coding given by argument, checks the highest SeAvailableCurrent the SE offers, the EV layer's limit and the load all equal that rating, and that no more than 63 A is offered on L1 or N with L2 or L3 active. | J3068 9.7.3.4, J3068 9.7.3.5, J3068 8.3.21.3 | both drivers |
+| `coding_tracks` | Starts at the 32 A cord coding and checks the EV layer allows that many amps, then checks the EV layer's limit follows later changes of the coding. | J3068 9.7.3.4, J3068 9.7.3.5 | both drivers |
+| `plug_codings` | Presents the EV inlet with the 63 A proximity band, starts at a given coding and checks the EV layer's limit follows each connector coding change, including a 0 A coding that keeps the session running. | J3068 9.7.3.4, J3068 9.7.3.5 | both drivers |
+| `se_limits_below_ev_minimum` | With a fixed-load or coding limit (by argument), asks the SE for 6 A and checks EvMinCurrentL1 is written as 16 A, then restores 48 A, checking the SE's offer respects the EV minimum. | J3068 9.6.2.5, J3068 9.7.3.5, J3068 9.7.5.1, J3068 9.7.5.4 | layer variants |
+| `pwm_duty_cap` | Checks the pilot PWM duty the SE computes for 100 A and 250 A equals the duty for the connector coding (argument), and that the duty drops to the 20 A value after the coding falls to 20 A. | J3068 9.7.3.5 | both drivers |
+| `j1772_proximity` | Presents a J1772 connector on the EV inlet, checks the EV layer allows the SE's offer, then simulates pressing and releasing S3 and checks the limit and load go to 0 A within 5 s and return. | J3068 9.7.3.4 | layer variants |
+| `ev_init_failure_retries` | Forces EvStatusInit = Error repeatedly over 45 s and checks the EV restarts exactly three times, holds Error at least 2 s before each restart, then holds Error with EvAwake = 0, and the SE writes SeStatusInit = Error. | J3068 10.4.1.1, J3068 10.4.1, J3068 10.4.2.1, J3068 10.2.1.2 | layer variants |
+| `ev_waits_for_tver` | Uses SE variants that reach their start values within Tver or never do, and checks the EV waits the full Tver (5 s) before writing EvStatusVer = Error, and not at all if the SE recovers in time. | J3068 9.5.3.1, J3068 10.3.1.1 | layer variants |
+| `ev_ramp_down` | Stops the EV through its console and checks that it opens S2 only once its load is at or below 1 A and its limit to the application is 1 A or less, and that the contactor does not open under load (a known deviation: see docs/CONFORMANCE.md). | J3068 9.7.4.1 | both drivers |
+| `session_end_by_user` | Sends an unlock-request stop from the EV and checks EvStatusOp = Deny_V, S2 opening and the contactor opening within TSEopen (3 s), then removes the connector and checks the contactor stays open and no current flows. | J3068 9.8.2.1, J3068 9.7.4.2 | both drivers |
+| `watchdog_reset_se` | Resets the SE's RAM as a watchdog reset during charging and checks the SE restarts Ver within TSEstart, shows start values, rebuilds the session within 15 s and reports MCU reset (SeInfoEntry 0x15). | J3068 10.6.1.1, J3068 10.6.1.2, J3068 11.1 | watchdog resets (macOS) |
+| `watchdog_reset_se_nothing_connected` | Resets the SE while nothing is connected (CP level 12), replugs, and checks charging starts and the MCU reset (SeInfoEntry 0x15) is not reported to the new connection session. | J3068 11.1 | watchdog resets (macOS) |
+| `watchdog_reset_ev` | Resets the EV's RAM as a watchdog reset during charging and checks the SE opens the contactor within TSEopen, the EV restarts with start-value statuses, and the session re-establishes within 15 s. | J3068 10.6.2.1, J3068 10.6.2.2 | watchdog resets (macOS) |
+| `cp_glitch_is_ignored` | Charges, then forces the pilot to read 9 V for 0.8 s while S2 is closed and checks the SE does not open the contactor, since Tglitch allows up to 1 s. | J3068 9.7.2.6 | both drivers |
+| `cp_level_9_stays` | Charges, then forces the pilot to 9 V and keeps it there, and checks the SE opens the contactor within Tglitch plus TSEopen (4 s). | J3068 9.7.4.2 | both drivers |
+| `bringup` | Starts both nodes at time 0 and prints 20 half-second status lines (pilot mode, duty, contactor, schedule picker, EV state, frame count) with the change log and consoles; it makes no checks of its own. | none | no test |
+| `tick_phases` | Run with two numbers, the EV's and the SE's tick phase in microseconds (pair_bench tick_phases EV SE); checks that the session reaches charging within 8 s whatever the phase of the two ticks. | none | tick-phase sweep |
+<!-- END GENERATED scenarios -->
+
+## Adding a test
+
+* A test that shows a requirement says so: the decorator `@req("J3068 9.7.5.1")` from `tests/reqtag.py` on a Python test, or a line
+  `/* REQ: J3068 9.7.5.1 */` directly above a pair-bench scenario function. The requirement must exist in `oracle/requirements.py`;
+  `tools/req_coverage.py` fails on a tag that names none.
+* A test of what the layer does that the standard does not settle carries no tag: it describes the implementation, it is not evidence about the
+  standard.
+* A new scenario goes into the `SCENARIOS` table of `tests/pair/pair_main.c`, with one sentence in `tests/pair/scenario_notes.json`;
+  `test_pair_bench.py` runs every entry of the table, and `test_docs.py` fails until the sentence is there. Then run `python3 -I tools/gen_docs.py`.
+
+## What no host test shows
+
+* That any register does on a part what the manual says: PLL lock, flag clearing, ADC timing, the watchdog period.
+* The pin map against the board's netlist.
+* The real length of the application's tick and the real stack depth: the budgets are known, the measurements are bench work.
+* Interoperation with other implementations' firmware on a real LIN bus.

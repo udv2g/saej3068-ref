@@ -1,0 +1,101 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware -->
+
+# Timing
+
+## The clocks
+
+| Clock | Period | Where |
+|---|---|---|
+| the application's tick | 1 ms (`LINCP_TICK_US`); the port reports the real period through `hal_tick_period_us()` | `lincp_tick()` |
+| the LIN schedule's time base | 1 ms, the same tick; the generated configuration's base must equal `LINCP_TICK_US` or `lincp.c` does not compile | the SE's `l_sch_tick()` in `lincp_tick()` |
+| the LIN-CP state machine | every 20 ticks (`RTI_TICKS_PER_LINCP_LOOP`) | `DetermineLINCPState()` |
+| pilot measurement | each channel once every 4 ticks (A on tick 0, B on tick 2) | `lincp_tick()`, `lincp_pilot_edge()` |
+| proximity sample | every 2 ticks | `lincp_tick()` |
+| the scheduler | true milliseconds: the tick adds `hal_tick_period_us()` and keeps the remainder | `scheduler.c` |
+| the LIN driver's own tick | 500 µs (the open S12 SCI driver; the port's timer) | the driver |
+
+`RTI_TICKS_PER_SECOND` is 1000 (`config.h`). The reference counted 926 ticks of 1.083 ms as a second and ran long; this version counts true
+milliseconds.
+
+## The standard's timers
+
+As the application defines them (`lincp/include/lin-cp.h`), with the clauses each one serves. A value is in ticks of 1 ms.
+
+<!-- BEGIN GENERATED timers (tools/gen_docs.py): do not edit by hand -->
+| Constant | Value | Clauses (J3068) | What it bounds |
+|---|---|---|---|
+| `T_SESTART` | 500 ms | 9.4.1.2 | SE max time to start LIN Schedule |
+| `T_EVSTART` | 1 s | 9.4.1.3 | EV max time to start responding |
+| `T_PWM` | 1.1 s | 9.5.4.1 | SE max time to establish LIN-CP |
+| `T_EVCLOSE` | 3 s | 9.7.2.4 | EV max time to close S2 |
+| `T_SECLOSE` | 3 s | 9.7.2.5 | SE max time to close the Contactor |
+| `T_GLITCH` | 1 s | 9.7.2.6, 9.7.2.7 | SE or EV time to ignore CP level glitch |
+| `T_SEADAPT` | 10 s | 9.7.3.2 | SE max time to adapt SeAvailableCurrents to external limit (for example, energy management system) |
+| `T_EVADAPT` | 5 s | 9.7.3.6 | EV max time to adapt load current to SeAvailableCurrents |
+| `T_SEOPEN` | 3 s | 9.7.4.2, 10.7.2.2 | SE max time to open the Contactor |
+| `T_RAMPDOWN` | 6 s | 9.7.5.1, 10.2.1.1 | SE min time to wait before interrupting supply |
+| `T_EVOPEN` | 3 s | 9.7.5.2, 10.7.1.1 | EV max time to open S2 |
+| `T_UNLOCK` | 3 s | 9.8.1.1, 9.8.2.2 | EV max time to unlock Inlet |
+| `T_VER` | 5 s | 10.3.1.1, 10.3.2.1 | SE and EV timeout before Version selection fails |
+| `T_VER_HOLD` | 2 s | 10.3.2.1 | SE time to hold SeStatusVer = Error before it restarts (project decision, 2026-12-21) |
+| `T_INIT` | 5 s | 10.4.1.1, 10.4.2.1 | SE and EV timeout before initialization fails |
+| `T_NOLIN` | 2 s | 10.7.1.1, 10.7.1.2 | EV min time to wait before opening S2, no LIN Headers |
+| `T_SE_12` | 100 ms | 10.8.4.1 | SE max time to open the Contactor, SE detects CP Level 12 |
+| `T_EV_unlocked` | 100 ms | 10.8.5.1 | EV max time to stop drawing current if unexpectedly unlocked. |
+<!-- END GENERATED timers -->
+
+What the pair bench measures against them (the scenario named in brackets; [TESTING.md](TESTING.md#the-scenarios) has every one):
+
+| Timer | Limit | Measured on the bench |
+|---|---|---|
+| TSEstart | the SE's first header within 0.5 s of CP 12 to 9 | checked (`se_starts_ver_in_time`) |
+| TEVstart | the EV answers within 1 s | checked (`ev_ready_in_time`, `replug`) |
+| TnoLIN, EV | S2 opens more than 2 s and at most 3 s (TEVopen) after the last header | 2.007 to 2.018 s over eight points of the Op cycle (`ev_no_headers_s2_closed`) |
+| TnoLIN, SE | the contactor opens more than 2 s and at most 3 s (TSEopen) after the last response | 2.003 to 2.014 s over the same eight points (`se_no_responses_contactor_closed`) |
+| Tver, Tinit | Error written within 5 s | checked (`ver_outcome`, `init_outcome`, `ev_waits_for_tver`) |
+| Trampdown | the SE keeps the contactor 6 s after the zeros | checked (`se_ramp_down`) |
+| Tglitch | a 0.8 s CP level 9 does not open the contactor; a lasting one does within Tglitch + TSEopen | checked (`cp_glitch_is_ignored`, `cp_level_9_stays`) |
+| TSE_12 | the contactor opens within 100 ms of CP level 12 | checked (`cp_level_12_while_charging`) |
+| TEVclose, TSEclose | S2, then the contactor, within 3 s of both Permit_V | checked (`closing_times`) |
+| TSEadapt, TEVadapt | 10 s and 5 s | checked (`current_adaptation`) |
+
+The TnoLIN figures were measured on 2026-12-16; `test_pair_bench.py` writes them to `host/build/pair/results/tnolin_sweep.txt` on every run.
+
+## Schedule repetition
+
+* Every schedule's period is not a whole number of mains periods (J3068 8.5.1.2).
+* In Op, SeStatus and EvStatus go out at least nine times a second (8.5.1.3).
+* With version 252, EvModeCtrl, SeModeCtrl and SeTargets1 go out at least four times a second (J3068/2 6.3.1.1).
+
+`schedule_repetition` checks all three.
+
+## The interrupt budget
+
+This is the number a port must respect. There is one interrupt level, so while `lincp_tick()` runs, the LIN UART's interrupt waits. At
+19 200 bit/s one byte takes 521 µs. If the tick holds the interrupt off for longer than about one byte beyond the byte it delays, the next byte
+overruns and the frame is lost.
+
+The pair bench measures the budget with the real S12 SCI driver on its register models. The scenario `rti_pass_budget US` holds interrupts off for
+`US` microseconds in every tick of both nodes:
+
+| Pass length | Result (2026-12-16) |
+|---|---|
+| up to 400 µs | no disturbance at all: no overrun, no merged or lost driver tick (the scenario requires this) |
+| 440 µs, 460 µs | the session still establishes and charges (the test requires 440 µs to pass) |
+| 480 µs | the session no longer establishes |
+| 600 µs | fails (the test requires it to fail, so the bench keeps showing the edge) |
+
+The measured first failing length is written to `host/build/pair_real/results/rti_pass_threshold.txt`. The models' interrupt latencies are
+included; the real tick's length on a part is not known until it is measured there. **Keep the tick's worst case well under 400 µs.** The
+driver's counters show whether it is: overruns (`ovr`) and merged ticks (`mg`) that grow during a soak mean it is too long
+([CONSOLE.md](CONSOLE.md)).
+
+## Pilot measurement
+
+* The pilot is a 1 kHz PWM, so its period is about 1 ms. The application accepts 960 to 1040 Hz, twice the standard's tolerance, using limits it
+  derives from `hal_counter_hz()`.
+* Each sample is taken 6 µs (`EDGE_BACKOFF_TIME_US`) after its edge, to let the line settle.
+* If no edge comes within the sample window (about 1.3 ms), the pilot is steady and is sampled as it is. While in LIN-CP the application
+  waits five windows before it decides, because the LIN traffic leaves larger gaps.
+* The voltage, period and duty readings pass through filters before a state changes (`FILTER_SIZE` and the thresholds after it in `config.h`).
