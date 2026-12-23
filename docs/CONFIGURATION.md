@@ -14,15 +14,17 @@ Values in `config.h` marked "DO NOT MODIFY" derive from the others.
 | `EV_CONFIG` | command line (`-DEV_CONFIG`) | build the EV role; without it the build is the SE (`SE_CONFIG` follows) | both roles, everywhere |
 | `CH_A_ONLY` | command line | one charging channel (A). Without it both A and B are built, but channel B cannot run LIN-CP: the generated configuration's second interface is inert (`lin/ref-se.toml`, `lin/ref-ev.toml`). `config.h` leaves it off, so give it on the command line | **only `CH_A_ONLY` is built and tested**; give it always |
 | `LIN_CHARGE_ENABLE` | `config.h`, on | LIN-CP | yes |
-| `PWM_CHARGE_ENABLE` | `config.h`, off | PWM-only charging (Protocol Version 0). At least one of the two must be on. With it, the SE falls back to PWM 2.0 s after it starts LIN (`LIN_DETECT_TIMEOUT`); J3068 9.5.2.2 asks for 1.3 to 1.5 s ([non-conformances](CONFORMANCE.md#known-non-conformances)) | no |
+| `PWM_CHARGE_ENABLE` | `config.h`, off | PWM-only charging (Protocol Version 0). At least one of the two must be on. With it, an SE that gets no LIN response falls back to PWM 1.4 s (`T_PWM`) after its first header; J3068 9.5.2.2 asks for 1.3 to 1.5 s | the time of the fallback (pair bench); no PWM charging session |
 
 ## Protocol versions
 
 `SUPPORTED_PVERSIONS` lists the versions the node offers beyond version 2, which is always supported. For the EV, the order is its order of
-preference. The default is `PVER_SLASH_2, PVER_SLASH_1,`: 252 (J3068/2), then 3 (J3068/1), then 2. The pair bench runs sessions at each of 2, 3
-and 252 (`op_frames_by_version`). The first implementation's `main` has 252 off by default since `5655bf9`; version 2 has it on. At 252 the EV
-advertises two power-control modes that this version cannot operate ([non-conformances](CONFORMANCE.md#known-non-conformances)): a product that
-does not want that leaves 252 out of the list.
+preference. The default is `PVER_SLASH_1,`: 3 (J3068/1), then 2.
+
+Version 252 (J3068/2) is a build option, because this implementation covers J3068/2 only in part ([README](../README.md#known-limitations)). To offer
+252 first, define `SUPPORT_PVERSION_252`: on the command line (`-DSUPPORT_PVERSION_252`), by uncommenting its line in `config.h`, or with
+`--version-252` of the two `prepare` commands ([BUILDING.md](BUILDING.md)). The XET256's `--bench` includes it. At 252 the EV offers no
+power-control mode. The pair bench is built with 252; its variants run sessions at 2 and 3, and with the default list (`op_frames_by_version`).
 
 ## Ratings and connector
 

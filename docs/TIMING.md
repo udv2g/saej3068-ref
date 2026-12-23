@@ -27,7 +27,7 @@ As the application defines them (`lincp/include/lin-cp.h`), with the clauses eac
 |---|---|---|---|
 | `T_SESTART` | 500 ms | 9.4.1.2 | SE max time to start LIN Schedule |
 | `T_EVSTART` | 1 s | 9.4.1.3 | EV max time to start responding |
-| `T_PWM` | 1.1 s | 9.5.4.1 | SE max time to establish LIN-CP |
+| `T_PWM` | 1.4 s | 9.5.2.2 | SE time to attempt LIN-CP before switching to PWM-CP (Tpwm_min 1.3 s, Tpwm_max 1.5 s; PWM_CHARGE_ENABLE only) |
 | `T_EVCLOSE` | 3 s | 9.7.2.4 | EV max time to close S2 |
 | `T_SECLOSE` | 3 s | 9.7.2.5 | SE max time to close the Contactor |
 | `T_GLITCH` | 1 s | 9.7.2.6, 9.7.2.7 | SE or EV time to ignore CP level glitch |

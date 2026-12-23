@@ -37,7 +37,7 @@ Some tests compare with documents that cannot be distributed. Without them those
 | the standards' PDFs | `test_oracle_vs_pdf.py` | `J3068_202409.pdf`, `J3068_1_202312.pdf`, `J3068_2_202401.pdf`, `lin_spec_2.2A.pdf` in `std/`, or in the directory `J3068_STANDARDS_DIR` names; needs `pdftotext` |
 
 <!-- BEGIN GENERATED suite (tools/gen_docs.py): do not edit by hand -->
-The suite has 364 tests. A tree with only the open LIN stack runs them all and skips 22: 11 need the S12G manual's text in std/; 4 need the S12XE manual's text in std/; 2 need the standards' PDFs; 1 needs the standards' text in std/ (it checks the requirement counts of docs/status.json against tools/req_gaps.py); 4 repeat this project's record of each change made to the layer, which is kept with the project's working files. Measured on a clean clone on 2026-12-22.
+The suite has 379 tests. A tree with only the open LIN stack runs them all and skips 22: 11 need the S12G manual's text in std/; 4 need the S12XE manual's text in std/; 2 need the standards' PDFs; 1 needs the standards' text in std/ (it checks the requirement counts of docs/status.json against tools/req_gaps.py); 4 repeat this project's record of each change made to the layer, which is kept with the project's working files. Measured on a clean clone on 2026-12-23.
 <!-- END GENERATED suite -->
 
 The last four take each change made to the layer since the first reference implementation out again and require its fault to return; the record
@@ -52,7 +52,8 @@ taken out again by public variants instead (`VARIANTS` in `tests/test_pair_bench
 | `test_frame_layouts.py` | every signal of `oracle/j3068_layouts.py` at the same byte, bit and width in each role's generated configuration; that a moved signal is caught | the stack | never (it fails if the generator cannot run) |
 | `test_init_compat_oracle.py` | the Initialization compatibility oracle (`oracle/init_compat.py`) on the corners of J3068 9.6.2.3 and 9.6.3.1 | Python | never |
 | `test_seam_structure.py` | that `lincp/` reaches the machine only through `hal.h`: its includes, no register names in its code, every undefined symbol of its objects a seam, stack or C library symbol, no unused seam function, `hal.h` exactly the two halves | the stack, a C compiler, `nm` | never |
-| `test_init_values.py` | that `lincp_data_init()` gives every object the bytes the reference's initialisers gave (`tests/data/initial_values_*.json`); the identity strings' layout, padding and cutting; `tools/lin_cfg_split_init.py` | a C compiler, the patched core | no C compiler |
+| `test_init_values.py` | that `lincp_data_init()` gives every object the bytes in `tests/data/initial_values_*.json` (the reference's initialisers, but for the version list and the certification buffers, which changed on 2026-12-23); the identity strings' layout, padding and cutting; the certification times' bytes; `tools/lin_cfg_split_init.py` | a C compiler, the patched core | no C compiler |
+| `test_two_channels.py` | the information-code and version-list handlers on channel B as well as A (`tests/host/test_two_channels.c`): each channel keeps its own received lists, a page past the buffer is not stored; and that the defects of before 2026-12-23, put back, are seen | the stack, a C compiler, `patch` | any of those missing |
 | `test_init_data_audit.py` | that no writable object of either role, the core included, has a non-zero initialiser (the S12G96 start-up has no copy-down) | the stack, a C compiler, `nm`, `patch` | any of those missing |
 | `test_lin_driver_glue.py` | the board's glue to the open S12 SCI port, both roles, one and two channels: it compiles with warnings as errors, provides every driver function the core calls, its vector list, the timer-channel guard, the counter mapping; that no file of the port is edited | the stack, a C compiler, `patch` | any of those missing |
 | `test_hal_s12g96.py` | the S12G96 HAL run on the host against a register file, both roles (clock, tick, PWM, ADC, edge capture, lock bridge, trap, reset cause); by structure, that write-1-to-clear flags are never read-modify-written, no routine unmasks, the trap touches only registers, the vector wrappers and table are complete | a C compiler | no C compiler (the structure checks always run) |
@@ -66,6 +67,7 @@ taken out again by public variants instead (`VARIANTS` in `tests/test_pair_bench
 | `test_cw_log.py` | the compiler-log checker (`tools/cw_check_log.py`) on the kept logs: no initialised data, no error, no unknown warning, no diagnostic from the port's own files | Python | never |
 | `test_provenance.py` | the SPDX line on every source; no chip- or compiler-vendor copyright notice; none of the vendor files this tree must not contain, by name; `THIRD-PARTY.md` names each component | Python | never |
 | `test_public_tree.py` | the tree's file rules (`tools/tree_files.py`): no home-directory path, no mixed line endings, `.gitignore` covers what the tools generate; every relative link and every tree path a document names exists | Python | never |
+| `test_req_coverage.py` | that `tools/req_coverage.py` ends with 0: every requirement tag of a test names a row of `oracle/requirements.py`; that it fails on one that does not | Python | never |
 | `test_docs.py` | the generated sections of the documentation are current (`tools/gen_docs.py --check`); every test file, every tool, every HAL function and every scenario is documented | Python | never |
 | `test_oracle_vs_pdf.py` | the oracle's frame tables and the LIN protected-identifier table against the standards' own PDFs | the PDFs, `pdftotext` | no PDFs |
 | `test_pair_bench.py` | the pair bench (below): on the bus model, on the real S12 SCI driver with the S12G96 port's glue, and again with the XET256 port's on the XET256's model | the stack, a C compiler | no C compiler or no stack |
@@ -109,18 +111,21 @@ On top of the scenarios it runs:
 * an Initialization matrix of SE and EV ratings against the compatibility oracle;
 * watchdog resets of one node while the other runs (macOS only: the build keeps each role's RAM in sections of its own so one can be cleared).
 
+**Protocol versions.** `tools/build_pair.py` builds both roles with `SUPPORT_PVERSION_252`, so the scenarios run at 252 unless a variant changes the list;
+the layer's own default (3 and 2) is the variant `default_versions`.
+
 **How it is built.** Both roles are the same sources, so their global names clash. `tools/build_pair.py` compiles each source to assembly,
 prefixes every global name a role defines (`se_`, `ev_`) and assembles the result; a C-level rename does not work because the layer builds the
 LIN signal accessors by token pasting. Libc, the sanitizers and the bus model stay shared. The default build runs under the address and
 undefined-behaviour sanitizers.
 
 **What it does not show.** No HAL of a port, pin, cycle count or stack depth is in it (each port's glue to the LIN driver is, on the part's model). The pilot levels are exact, one cable rating is used, there is
-no lock, no second channel and no load-current measurement.
+no lock, no second channel (`test_two_channels.py` covers two handlers on channel B) and no load-current measurement.
 
 ### The scenarios
 
 <!-- BEGIN GENERATED scenarios (tools/gen_docs.py): do not edit by hand -->
-67 scenarios. 57 all three builds, 5 layer variants, 3 watchdog resets (macOS), 1 no test, 1 tick-phase sweep. Run one with `host/build/pair/pair_bench NAME [numbers]` (`host/build/pair_real/pair_bench` or `host/build/pair_real_xet256/pair_bench` for the real driver). Exceptions: a scenario run by "layer variants" is written for the variant build `tests/test_pair_bench.py` makes for it, and on the plain layer it is not meaningful (two of them fail there by design); a "watchdog resets" scenario needs a build made with `tools/build_pair.py --ram-sections` (macOS); `tick_phases` takes the EV's and the SE's tick phase in µs. Requirements are the scenario's `REQ:` line in `tests/pair/pair_main.c`; a scenario without one describes what the layer does. "Run by" is how `tests/test_pair_bench.py` runs it: on all three builds (the bus model; the real S12 SCI port with the S12G96 port's glue; the same with the XET256 port's glue on the XET256's model), through layer variants (the layer or a peer built with one change), in the watchdog-reset class, in the tick-phase sweep, or not at all (a diagnostic printout).
+71 scenarios. 60 all three builds, 6 layer variants, 3 watchdog resets (macOS), 1 no test, 1 tick-phase sweep. Run one with `host/build/pair/pair_bench NAME [numbers]` (`host/build/pair_real/pair_bench` or `host/build/pair_real_xet256/pair_bench` for the real driver). Exceptions: a scenario run by "layer variants" is written for the variant build `tests/test_pair_bench.py` makes for it, and on the plain layer it is not meaningful (two of them fail there by design); a "watchdog resets" scenario needs a build made with `tools/build_pair.py --ram-sections` (macOS); `tick_phases` takes the EV's and the SE's tick phase in µs. Requirements are the scenario's `REQ:` line in `tests/pair/pair_main.c`; a scenario without one describes what the layer does. "Run by" is how `tests/test_pair_bench.py` runs it: on all three builds (the bus model; the real S12 SCI port with the S12G96 port's glue; the same with the XET256 port's glue on the XET256's model), through layer variants (the layer or a peer built with one change), in the watchdog-reset class, in the tick-phase sweep, or not at all (a diagnostic printout).
 
 | Scenario | What it sets up and checks | Requirements it shows | Run by |
 |---|---|---|---|
@@ -144,7 +149,7 @@ no lock, no second channel and no load-current measurement.
 | `ver_outcome` | Runs the version selection with the SE and/or EV forced to fail (by argument) and checks SeStatusVer or EvStatusVer = Error appears within Tver (5 s), stays Error, and Complete is not written after a failure. | J3068 10.3.1.1, J3068 10.3.2.1 | all three builds |
 | `init_outcome` | Runs initialisation with the SE and/or EV forced to fail (by argument) and checks SeStatusInit or EvStatusInit = Error appears within Tinit (5 s) of the start of Init, with no Complete written after a failure. | J3068 10.4.1.1, J3068 10.4.2.1, J3068 9.6.2.3, J3068 9.6.3.1 | all three builds |
 | `se_restarts_on_ev_not_available` | Charges, sets EvSelectedVersion to Not Available (FF) in the EV, and checks the SE restarts the Ver schedule with SeStatusVer, SeStatusInit, SeStatusOp at 0 and SeSelectedVersion at FF. | J3068 10.2.1.3 | all three builds |
-| `se_init_restart_storm` | Sends the SE back from Init to Ver about every 200 ms for 8 s (the EV's EvSelectedVersion set to Not Available each time the SE reaches Init) and checks SeStatusInit = Error never goes out, so no Tinit of an earlier control sequence runs out in a later one, then that the pair reaches charging. | J3068 9.4.1.2, 10.4.2.1 | all three builds |
+| `se_init_restart_storm` | Sends the SE back from Init to Ver about every 200 ms for 8 s (the EV's EvSelectedVersion set to Not Available each time the SE reaches Init) and checks SeStatusInit = Error never goes out, so no Tinit of an earlier control sequence runs out in a later one, then that the pair reaches charging. | J3068 9.4.1.2, J3068 10.4.2.1 | all three builds |
 | `ev_restarts_on_se_not_available` | Charges, sets SeSelectedVersion to Not Available (FF) in the SE, and checks the EV resets its three status signals to start values; whether S2 opens is only reported. | J3068 10.2.2.3 | all three builds |
 | `schedule_repetition` | Checks the Ver and Op schedule periods are not whole multiples of the mains period, and that SeStatus, EvStatus (at least 9 per second) and EvModeCtrl, SeModeCtrl, SeTargets1 (at least 4) repeat often enough. | J3068 8.5.1.2, J3068 8.5.1.3, J3068/2 6.3.1.1 | all three builds |
 | `id_protocol` | Audits the identification page exchange of both nodes for page order, page numbers, first/last/count fields, status progression, data stability, CRC-page rules and DATA-after-peer-ID_COMPLETE, and checks the CRC-32 example 74BC80FD. | J3068/1 7.2.2.4, J3068/1 7.2.2.5, J3068/1 7.2.2.6, J3068/1 7.2.3.1, J3068/1 7.2.3.2, J3068/1 7.2.4.2, J3068/1 7.3.1.2, J3068/1 7.4.1.2 | all three builds |
@@ -189,6 +194,10 @@ no lock, no second channel and no load-current measurement.
 | `watchdog_reset_ev` | Resets the EV's RAM as a watchdog reset during charging and checks the SE opens the contactor within TSEopen, the EV restarts with start-value statuses, and the session re-establishes within 15 s. | J3068 10.6.2.1, J3068 10.6.2.2 | watchdog resets (macOS) |
 | `cp_glitch_is_ignored` | Charges, then forces the pilot to read 9 V for 0.8 s while S2 is closed and checks the SE does not open the contactor, since Tglitch allows up to 1 s. | J3068 9.7.2.6 | all three builds |
 | `cp_level_9_stays` | Charges, then forces the pilot to 9 V and keeps it there, and checks the SE opens the contactor within Tglitch plus TSEopen (4 s). | J3068 9.7.4.2 | all three builds |
+| `j3072_times` | Checks that the three times of the certification pages go out as 56-bit numbers, least significant byte in byte A, with the value the host port was given, and that the other side holds the same number. | J3068/2 7.3.2, J3068/2 7.3.16, J3068/2 7.3.49 | all three builds |
+| `no_power_control_offered` | In a Protocol Version 252 session through the identification and certification exchanges, checks that every EvModeCtrl response offers no power-control mode (0) and no unit scheme (FFFF) and acknowledges none (FF). | J3068/2 9.5.2.1 | all three builds |
+| `info_code_pages` | Has each side in turn send an information-code list one page longer than the other's receive buffer and checks it is dropped and charging goes on, then a list of one code followed by an empty one, and checks the console reports the code set and cleared. | none | all three builds |
+| `pwm_fallback` | Uses a layer variant with PWM_CHARGE_ENABLE and an EV that never answers, and checks the SE offers PWM between 1.3 s and 1.5 s after its first header and sends headers until then. | J3068 9.5.2.2 | layer variants |
 | `bringup` | Starts both nodes at time 0 and prints 20 half-second status lines (pilot mode, duty, contactor, schedule picker, EV state, frame count) with the change log and consoles; it makes no checks of its own. | none | no test |
 | `tick_phases` | Run with two numbers, the EV's and the SE's tick phase in microseconds (pair_bench tick_phases EV SE); checks that the session reaches charging within 8 s whatever the phase of the two ticks. | none | tick-phase sweep |
 <!-- END GENERATED scenarios -->
@@ -197,7 +206,7 @@ no lock, no second channel and no load-current measurement.
 
 * A test that shows a requirement says so: the decorator `@req("J3068 9.7.5.1")` from `tests/reqtag.py` on a Python test, or a line
   `/* REQ: J3068 9.7.5.1 */` directly above a pair-bench scenario function. The requirement must exist in `oracle/requirements.py`;
-  `tools/req_coverage.py` reports a tag that names none (`UNKNOWN TAG`).
+  `tools/req_coverage.py` fails on a tag that names none (`UNKNOWN TAG`), and `test_req_coverage.py` runs it.
 * A test of what the layer does that the standard does not settle carries no tag: it describes the implementation, it is not evidence about the
   standard.
 * A new scenario: its function and an entry in the `SCENARIOS` table of `tests/pair/pair_main.c` (with a `/* REQ: ... */` line directly above the

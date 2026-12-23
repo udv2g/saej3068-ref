@@ -25,14 +25,13 @@ paraphrased in this project's words and cited by clause number. Read the clause.
    It runs on three builds: the bus model's own LIN driver, and the real S12 SCI driver on register-level models, once with the S12G96 port's glue
    and once with the XET256 port's.
 4. **Each requirement names its tests, and each test names its requirements.** A test that shows a requirement carries its tag, and the table below
-   is generated from the tags. `tools/req_coverage.py` reports a tag that names no requirement, so a typo shows up there; no test runs it yet. Today
-   it reports one: `UNKNOWN TAG: 10.4.2.1`, a tag of the scenario `se_init_restart_storm` written without its standard's name. Until that tag is
-   corrected, the link between J3068 10.4.2.1 and that scenario is missing from the table.
+   is generated from the tags. `tools/req_coverage.py` fails on a tag that names no requirement, and `tests/test_req_coverage.py` runs it, so a typo
+   in a tag cannot hide a gap.
 
 ## Requirements and their tests
 
 <!-- BEGIN GENERATED requirements (tools/gen_docs.py): do not edit by hand -->
-142 requirement rows are typed in `oracle/requirements.py`; 142 of them have at least one test. Statements are this project's paraphrase: read the clause itself. *Evidence* says how the row is shown (the legend is under the table).
+147 requirement rows are typed in `oracle/requirements.py`; 147 of them have at least one test. Statements are this project's paraphrase: read the clause itself. *Evidence* says how the row is shown (the legend is under the table).
 
 | Requirement | Kind | Statement (paraphrased) | Tests that show it | Evidence |
 |---|---|---|---|---|
@@ -66,6 +65,10 @@ paraphrased in this project's words and cited by clause number. Read the clause.
 | J3068/2 6.1.16 | fact | SeTargets1ElementX is 0 to FAFF or FFFF. | `pair/pair_main.c:sc_j3068_2_values` | 3 builds |
 | J3068/2 6.1.17 | fact | SeTimeStamp is 0 to 240 or FF. | `pair/pair_main.c:sc_j3068_2_values` | 3 builds |
 | J3068/2 6.2 | fact | In frames 21 and 22 the reserved bits are ones (byte 2 bits 4 to 7 of both, bit 0 of frame 22, its bytes 5 and 6). | `pair/pair_main.c:sc_j3068_2_values`; `pair/pair_main.c:sc_wire_is_valid`; `test_frame_ids: GeneratedAgainstStandard.test_both_roles_match_the_oracle`; `test_frame_ids: GeneratedAgainstStandard.test_ev_id_and_se_id_in_generated_frames_json` | 3 builds, host |
+| J3068/2 9.5.2.1 | shall | The EV offers in EvPwrCtrlModesAvail only modes it can operate at that time, their grid codes configured (so none, if it operates none). | `pair/pair_main.c:sc_no_power_control_offered` | 3 builds |
+| J3068/2 7.3.2 | fact | EvCertificationDate is a 56-bit number: seconds since midnight, 1 January 1970. | `pair/pair_main.c:sc_j3072_times` | 3 builds |
+| J3068/2 7.3.16 | fact | EvUpdateTime is a 56-bit number: seconds since midnight, 1 January 1970. | `pair/pair_main.c:sc_j3072_times` | 3 builds |
+| J3068/2 7.3.49 | fact | SeUpdateTimeEVSE is a 56-bit number: seconds since midnight, 1 January 1970. | `pair/pair_main.c:sc_j3072_times` | 3 builds |
 | J3068/2 7.4.2 | fact | The EV's certification fields lie in the pages and bytes of Table 7 (EvInverterSMN characters 1-7, 8-14, 15-21, 22-28, 29-32: the table's "21-28" is read as 22-28). | `pair/pair_main.c:sc_j3072_pages_on_wire` | 3 builds |
 | J3068/2 7.4.5 | fact | The SE's certification fields lie in the pages and bytes of Table 10. | `pair/pair_main.c:sc_j3072_pages_on_wire` | 3 builds |
 | J3068/2 8.4.1.3 | shall | EvJ3072ByteX that a page's table does not define are Not Available (FF). | `pair/pair_main.c:sc_j3072_pages_on_wire` | 3 builds |
@@ -95,6 +98,7 @@ paraphrased in this project's words and cited by clause number. Read the clause.
 | J3068 8.3.16.1 | shall | The EV does not set EvStatusInit to Not Available during normal operation. | `pair/pair_main.c:sc_status_signals` | 3 builds |
 | J3068 8.3.17.1 | shall | The EV does not set EvStatusOp to Not Available during normal operation. | `pair/pair_main.c:sc_status_signals` | 3 builds |
 | J3068 8.3.18.1 | shall | The EV does not set EvStatusVer to Not Available during normal operation. | `pair/pair_main.c:sc_status_signals` | 3 builds |
+| J3068 9.5.2.2 | shall | An SE that also offers PWM and gets no LIN response switches to PWM between Tpwm_min (1.3 s) and Tpwm_max (1.5 s) after its first header. | `pair/pair_main.c:sc_pwm_fallback` | variant only |
 | J3068 9.5.2.4 | shall | Once SeStatusVer is Complete it stays Complete for the rest of the control sequence. | `pair/pair_main.c:sc_status_signals` | 3 builds |
 | J3068 9.5.3.3 | shall | Once EvStatusVer is Complete it stays Complete for the rest of the control sequence. | `pair/pair_main.c:sc_status_signals` | 3 builds |
 | J3068 9.6.2.6 | shall | Once SeStatusInit is Complete it stays Complete for the rest of the control sequence. | `pair/pair_main.c:sc_status_signals` | 3 builds |
@@ -146,7 +150,7 @@ paraphrased in this project's words and cited by clause number. Read the clause.
 | J3068 10.3.1.1 | shall | An EV whose Protocol Version selection has not succeeded within Tver (5 s) writes EvStatusVer = Error. | `pair/pair_main.c:sc_ev_waits_for_tver`; `pair/pair_main.c:sc_ver_outcome` | 3 builds |
 | J3068 10.3.2.1 | shall | An SE whose Protocol Version selection has not succeeded within Tver (5 s) writes SeStatusVer = Error. | `pair/pair_main.c:sc_se_silent_ev_from_plug_in`; `pair/pair_main.c:sc_ver_outcome` | 3 builds |
 | J3068 10.4.1.1 | shall | An EV whose Initialization has not succeeded within Tinit (5 s) writes EvStatusInit = Error. | `pair/pair_main.c:sc_ev_init_failure_retries`; `pair/pair_main.c:sc_init_outcome` | 3 builds |
-| J3068 10.4.2.1 | shall | An SE whose Initialization has not succeeded within Tinit (5 s) writes SeStatusInit = Error. | `pair/pair_main.c:sc_ev_init_failure_retries`; `pair/pair_main.c:sc_init_outcome` | 3 builds |
+| J3068 10.4.2.1 | shall | An SE whose Initialization has not succeeded within Tinit (5 s) writes SeStatusInit = Error. | `pair/pair_main.c:sc_ev_init_failure_retries`; `pair/pair_main.c:sc_init_outcome`; `pair/pair_main.c:sc_se_init_restart_storm` | 3 builds |
 | J3068 9.7.2.4 | shall | When both statuses are Permit_V (and the SE's Ver and Init are Complete) the EV closes S2 within TEVclose (3 s). | `pair/pair_main.c:sc_closing_times`; `pair/pair_main.c:sc_ev_stops_and_resumes` | 3 builds |
 | J3068 9.7.2.5 | shall | When both statuses are Permit_V and the SE detects CP level 6 in the Op schedule it closes the contactor within TSEclose (3 s). | `pair/pair_main.c:sc_closing_times`; `pair/pair_main.c:sc_ev_stops_and_resumes` | 3 builds |
 | J3068 9.7.2.6 | shall | An SE that detects CP level 9 (or 3) for up to Tglitch (1 s) while EvStatusOp is Permit_V does not open the contactor. | `pair/pair_main.c:sc_cp_glitch_is_ignored` | 3 builds |
@@ -198,11 +202,11 @@ paraphrased in this project's words and cited by clause number. Read the clause.
 <!-- BEGIN GENERATED coverage (tools/gen_docs.py): do not edit by hand -->
 The three standards number their requirements at the fourth level: 204 in J3068, 50 in J3068/1, 79 in J3068/2, 333 in all. J3068/1's own index lists 47: it leaves out 5.1.2.1, 5.1.6.1 and 7.2.3.1, which its body numbers.
 
-The table has rows for 109 of them (J3068 93, J3068/1 8, J3068/2 8), and 33 more rows for tables and clauses without a number. `tools/req_gaps.py` lists, from the standards' text in `std/`, every numbered requirement without a row, by clause number (its output is not published: the standards are not distributed).
+The table has rows for 111 of them (J3068 94, J3068/1 8, J3068/2 9), and 36 more rows for tables and clauses without a number. `tools/req_gaps.py` lists, from the standards' text in `std/`, every numbered requirement without a row, by clause number (its output is not published: the standards are not distributed).
 <!-- END GENERATED coverage -->
 
 Whole areas have no row: the couplers, wiring and circuits of J3068 clauses 5 to 7; J3068/2 power control, V2X and the SunSpec tunnel (clauses 9
-to 11); the CRC of the paged exchanges; LIN sleep and wake-up; PWM-only charging; the second channel; the inlet lock; the cable assembly as a LIN
+to 11, but for 9.5.2.1: the EV offers no mode); the CRC of the paged exchanges; LIN sleep and wake-up; PWM-only charging (but for the time of the fallback, 9.5.2.2); the second channel; the inlet lock; the cable assembly as a LIN
 node (CaProperties).
 
 ## Known deviations
@@ -224,10 +228,7 @@ reaches the case), it is listed here, as the code is today. Each is a known item
 <!-- BEGIN GENERATED non-conformances (tools/gen_docs.py): do not edit by hand -->
 | Clause | What the code does | Why the bench does not show it |
 |---|---|---|
-| J3068/2 9.5.2.1, 9.5.2.4 | Once its identification and certification stages are done, the EV advertises two power-control modes (EvPwrCtrlModesAvail = TGC and TGC with reactive power) with no grid code configured, and it never acknowledges SePwrCtrlMode (EvPwrCtrlModeAck stays FF). | J3068/2 power control is not implemented. No scenario has an SE request a mode, so the bench cannot show it. |
-| J3068 10.4; reading of 2026-12-06 | The EV arms Tinit when it writes EvStatusVer = Complete, inside schedule Ver, not at the first header of schedule Init as this project reads the clause (Readings below). If the SE completes Ver late, the EV can declare Init failed less than 5 s after Init began. | The scenarios check only an upper bound on the EV's Init timeout. |
 | J3068 10.1 | The SE never runs the go-to-sleep schedule: the state machine has its states, but nothing selects them. | LIN sleep was not carried over; no scenario puts the SE to sleep. |
-| J3068 9.5.2.2 | With `PWM_CHARGE_ENABLE` (off by default), the SE falls back to PWM 2.0 s after it starts LIN (`LIN_DETECT_TIMEOUT`); the clause asks for 1.3 to 1.5 s. | The option is not in any tested build. |
 | J3068/1 7.3, 7.4; J3068/2 8.2, 8.3 | No CRC page is sent or read in the identification, data and certification exchanges: every CrcStatus says no CRC was sent or read. The rows on the CRC page (J3068/1 7.3.1.2, 7.4.1.2; J3068/2 8.2.2.2, 8.3.2.2) hold only because no CRC page is ever sent. | Not implemented. |
 <!-- END GENERATED non-conformances -->
 
@@ -251,6 +252,7 @@ behaviour.
 | J3068 10.3, 10.4 | From when do Tver and Tinit run? | Each runs from the first header of its own schedule (project decision, 2026-12-06) | `ver_outcome`, `init_outcome` |
 | J3068 9.7.3.4, 9.7.3.5, Tables 10 and 11 | When may the 32 A and 63 A codings be exceeded, and what is the fallback? | Only when the connection types rule out an EV cable assembly and an adapter without coding (J1772 pairs with CCS1, J3068 AC6 with CCS2). Otherwise the coding applies: 63 A with more than two wires, 70 A with two (project decision, 2026-12-02) | `current_coding`, `coding_tracks`, `plug_codings` |
 | J3068/1 6.2.3, Table 5 | Page 109 puts the three status fields at byte F, which the 16-bit field before them already uses | Read as byte G (project decision, 2026-11-25) | `data_pages_on_wire` |
+| J3068/2 7.3.2, 7.3.16, 7.3.49, Tables 7 and 10 | In which order do the seven bytes of a 56-bit time travel? J3068/2 states no order for these pages | Byte A is the least significant, as J3068/1 has it for the multi-byte fields of the ID pages that are not text, and as LIN 2.2A encodes signals (project decision, 2026-12-23) | `j3072_times` |
 | J3068/2 7.4.2, Table 7 | Table 7 gives EvInverterSMN characters "21-28" on page 11 | Read as 22-28 (project decision, 2026-11-25) | `j3072_pages_on_wire` |
 
 Still open, with no reading yet: how a CP sample taken during LIN traffic is read (J3068 6.3.3.1 with 9.7.2.6). The bench's pilot model

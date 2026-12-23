@@ -5,7 +5,7 @@
 
 Firmware for both ends of an SAE J3068 AC charging connection: the **supply equipment (SE)**, which is the LIN commander, and the **electric vehicle
 (EV)**, which is a responder. It implements the J3068 control sequence over LIN-CP (Protocol Version 2), the J3068/1 identification and data pages
-(version 3), and the J3068/2 frames, Op252 schedule and J3072 certification pages (version 252). It does **not** implement J3068/2 power control or
+(version 3), and, as a build option, the J3068/2 frames, Op252 schedule and J3072 certification pages (version 252). It does **not** implement J3068/2 power control or
 grid codes ([Known limitations](#known-limitations)).
 
 This is the `v2` branch of [udv2g/saej3068-ref](https://github.com/udv2g/saej3068-ref), a pre-release. The default branch,
@@ -14,7 +14,7 @@ commit [`83b9ff0`](https://github.com/udv2g/saej3068-ref/tree/83b9ff0) and makes
 says what changed and which of main's later fixes version 2 does not have yet. Version 2 is not product firmware and has no safety approval
 ([ARCHITECTURE: safety scope](docs/ARCHITECTURE.md#safety-scope)).
 
-* **`lincp/`**: the J3068 application, the same source for both roles, written against a small hardware seam (`lincp/include/hal.h`, 22 functions).
+* **`lincp/`**: the J3068 application, the same source for both roles, written against a small hardware seam (`lincp/include/hal.h`, 23 functions).
 * **`ports/`**: one directory per microcontroller. `ports/s12g96/` is the NXP MC9S12G96 of the reference board; `ports/s12xet256/` is an NXP MC9S12XET256 board started by a resident serial loader; `ports/host/` is a stub for the host tests.
 * **The open LIN stack** ([udv2g/open-lincp-stack](https://github.com/udv2g/open-lincp-stack), BSD-3-Clause): the LIN core, the S12 SCI driver and the
   LIN configuration generator. It is not copied into this tree: a tool fetches the one commit this tree is pinned to and checks it.
@@ -24,13 +24,13 @@ says what changed and which of main's later fixes version 2 does not have yet. V
 ## Status
 
 <!-- BEGIN GENERATED status (tools/gen_docs.py): do not edit by hand -->
-| | Status on 2026-12-22 |
+| | Status on 2026-12-23 |
 |---|---|
-| On hardware | **XET256:** ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle). The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet. **S12G96:** never run on a board. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs |
-| Host tests | 364 tests. With the manuals' text and the standards' PDFs in `std/` they pass; on a fresh clone 22 skip ([why](docs/TESTING.md#inputs-that-are-not-in-the-tree)). Run on macOS only so far (Apple clang, Python 3.14); not yet on Linux or Windows |
-| Pair bench | 67 scenarios: 57 run on all three builds (the bus model's driver; the open S12 SCI driver on register-level models, with the S12G96 port's glue and with the XET256 port's), 5 only through variants of the layer, 3 as watchdog resets (macOS), 1 tick-phase sweep, 1 diagnostic printout; 66 variants of the layer. The bench shows 1 deviation from the standard ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)); 5 known non-conformances it cannot show are listed there too ([list](docs/CONFORMANCE.md#known-non-conformances)) |
-| Requirements | 142 rows in `oracle/requirements.py` (109 shall, 2 may, 31 table facts), each with at least one test. They cover 109 of the 333 requirements the three standards number (J3068 93 of 204; J3068/1 8 of 50; J3068/2 8 of 79); the other 33 rows are tables and clauses without a number. Each row's evidence is in [CONFORMANCE](docs/CONFORMANCE.md) |
-| Firmware builds | CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker. XET256: both roles on 2026-12-19, and again on 2026-12-22 with the fixes the first bench run found: 0 errors, build gate and loader-image check passed. S12G96: both roles on 2026-11-25: 0 errors, no initialised data, build gate passed. The application has changed since (the fixes of December 2026) and has not been through the compiler again |
+| On hardware | **XET256:** ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle) of the firmware sources as they are at commit `3c370c6`. The changes of 2026-12-23 have not run on a board. Protocol version 252 was the default then and is a build option now, which `--bench` sets. The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet. **S12G96:** never run on a board. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs |
+| Host tests | 379 tests. With the manuals' text and the standards' PDFs in `std/` they pass; on a fresh clone 22 skip ([why](docs/TESTING.md#inputs-that-are-not-in-the-tree)). Run on macOS only so far (Apple clang, Python 3.14); not yet on Linux or Windows |
+| Pair bench | 71 scenarios: 60 run on all three builds (the bus model's driver; the open S12 SCI driver on register-level models, with the S12G96 port's glue and with the XET256 port's), 6 only through variants of the layer, 3 as watchdog resets (macOS), 1 tick-phase sweep, 1 diagnostic printout; 76 variants of the layer. The bench shows 1 deviation from the standard ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)); 2 known non-conformances it cannot show are listed there too ([list](docs/CONFORMANCE.md#known-non-conformances)) |
+| Requirements | 147 rows in `oracle/requirements.py` (111 shall, 2 may, 34 table facts), each with at least one test. They cover 111 of the 333 requirements the three standards number (J3068 94 of 204; J3068/1 8 of 50; J3068/2 9 of 79); the other 36 rows are tables and clauses without a number. Each row's evidence is in [CONFORMANCE](docs/CONFORMANCE.md) |
+| Firmware builds | CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker. XET256: both roles on 2026-12-19, and again on 2026-12-22 with the fixes the first bench run found: 0 errors, build gate and loader-image check passed. The changes of 2026-12-23 have not been through the compiler. S12G96: both roles on 2026-11-25: 0 errors, no initialised data, build gate passed. The application has changed since (the fixes of December 2026) and has not been through the compiler again |
 <!-- END GENERATED status -->
 
 The first reference implementation has the longer record on hardware. Version 2 has run on one bench so far; it is for porting, review and further bench work.
@@ -39,10 +39,10 @@ The first reference implementation has the longer record on hardware. Version 2 
 
 <!-- BEGIN GENERATED limitations (tools/gen_docs.py): do not edit by hand -->
 * One channel only (`CH_A_ONLY`): channel B's code compiles, but the generated LIN configuration's second interface is inert, so channel B cannot run LIN-CP ([CONFIGURATION](docs/CONFIGURATION.md)).
-* J3068/2: no power control, no grid codes, no SunSpec tunnel; the EV still advertises two power-control modes ([non-conformances](docs/CONFORMANCE.md#known-non-conformances)).
+* J3068/2: no power control, no grid codes, no SunSpec tunnel. The EV offers no power-control mode, and Protocol Version 252 is off by default ([CONFIGURATION](docs/CONFIGURATION.md#protocol-versions)).
 * No CRC pages in the paged exchanges.
 * The SE never sends the go-to-sleep command; LIN sleep and wake-up are not implemented.
-* No PWM-only charging by default (`PWM_CHARGE_ENABLE` is off and untested).
+* No PWM-only charging by default (`PWM_CHARGE_ENABLE` is off; the tests cover the time of the fallback, not a PWM charging session).
 * No load-current input: the EV's ramp-down before it interrupts the supply is the known deviation ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)).
 * No temperature input, no inlet lock in the default EV, no cable assembly as a LIN node.
 * The S12G96 port has never run on a board; the XET256 port has run on one bench pair, with proximity checking off.

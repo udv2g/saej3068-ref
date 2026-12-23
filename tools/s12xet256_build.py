@@ -4,7 +4,8 @@
 """Build helper of the XET256 firmware: the inputs a build needs, the gate its result must pass, and the image the board's loader takes.
 
     python3 -I tools/s12xet256_build.py prepare se|ev OUTDIR [--pilot-detect pp1|pp2] [--pe3-high] [--charge-led N] [--prox-pullup on|off]
-                                            [--analog-raw] [--disable-prox-checking] [--no-start-guard] [--bench] [--open-stack DIR] [--stack 0x400]
+                                            [--analog-raw] [--disable-prox-checking] [--no-start-guard] [--version-252] [--bench]
+                                            [--open-stack DIR] [--stack 0x400]
     python3 -I tools/s12xet256_build.py gate --log BUILD.log --map PROJECT.map [--manifest OUTDIR/manifest.json]
     python3 -I tools/s12xet256_build.py image LINKER.s19 OUT.s19          (tools/s12x_loader_image.py make, with its checks)
 
@@ -20,9 +21,10 @@ prepare  writes, for the role (one LIN interface, CH_A_ONLY, on SCI2):
          --charge-led N lights LED N (1-4, port K bit 4 - N) while charging (default: none); --prox-pullup overrides the role's default (EV on, SE off);
          --analog-raw hands the layer the converter's readings unscaled; --disable-prox-checking builds the EV to ignore proximity (a bench with nothing on PP).
          --no-start-guard leaves out the start guard (the port's README: after 3 failed starts in a row the next start goes back to the loader).
+         --version-252 also offers Protocol Version 252 (SUPPORT_PVERSION_252 in lincp/include/config.h; default: 3 and 2 only).
          --bench is the configuration of the first two-board bench (project decision, 2026-12-19): prox checking off in both roles (only the EV checks
          prox; nothing is on either board's PP pad), and the pilot detector of that bench's boards (SE board PP1, EV board PP2) unless --pilot-detect says
-         otherwise. Everything else stays at its default: PE3 as the loader set it, no charge LED, the start guard on.
+         otherwise, and Protocol Version 252, as --version-252. Everything else stays at its default: PE3 as the loader set it, no charge LED, the start guard on.
 gate     judges a finished build: as the S12G96's gate (no error, no initialised writable data, no unexplained warning, no diagnostic from the port's own files,
          the budget) and this board's placement: every section inside its segment, the marker word at 0xE7DE, every vector of the table 0x7F10-0x7FFE where
          the list puts it and pointing into unpaged ROM, the entry at 0x7FFE, the hardware's reset vectors untouched.
@@ -85,9 +87,10 @@ def lin_toml(role, outdir):
 
 
 def prepare(role, outdir, stack_src, stack, pilot_detect=None, pe3_high=False, charge_led=None, prox_pullup=None, analog_raw=False, disable_prox_checking=False,
-            bench=False, no_start_guard=False):
+            bench=False, no_start_guard=False, version_252=False):
     if bench:
         disable_prox_checking = True
+        version_252 = True
         pilot_detect = pilot_detect or ("pp2" if role == "ev" else "pp1")
     pilot_detect = pilot_detect or "pp1"
     outdir = os.path.abspath(outdir)
@@ -121,7 +124,8 @@ def prepare(role, outdir, stack_src, stack, pilot_detect=None, pe3_high=False, c
     defines = ["CH_A_ONLY"] + (["EV_CONFIG"] if role == "ev" else []) + (["BOARD_PILOT_DETECT_PP2"] if pilot_detect == "pp2" else []) + \
               (["BOARD_PE3_DRIVE_HIGH"] if pe3_high else []) + (["BOARD_CHARGE_LED=%d" % (4 - charge_led)] if charge_led else []) + \
               (["BOARD_PROX_PULLUP_%s" % prox_pullup.upper()] if prox_pullup else []) + (["BOARD_ANALOG_RAW"] if analog_raw else []) + \
-              (["DISABLE_PROX_CHECKING"] if disable_prox_checking else []) + (["BOARD_START_GUARD_OFF"] if no_start_guard else [])
+              (["DISABLE_PROX_CHECKING"] if disable_prox_checking else []) + (["BOARD_START_GUARD_OFF"] if no_start_guard else []) + \
+              (["SUPPORT_PVERSION_252"] if version_252 else [])
     table = full_vector_table()
     manifest = {
         "role": role, "channels": 1, "stack": int(stack, 0), "entry": "lincp_reset", "pilot_detect": pilot_detect, "pe3_high": pe3_high,
@@ -229,6 +233,7 @@ def main(argv):
     p.add_argument("--analog-raw", action="store_true")
     p.add_argument("--disable-prox-checking", action="store_true")
     p.add_argument("--no-start-guard", action="store_true")
+    p.add_argument("--version-252", action="store_true")
     p.add_argument("--bench", action="store_true", help="the first two-board bench's configuration")
     p.add_argument("--open-stack", default=None)
     p.add_argument("--stack", default="0x400")
@@ -245,7 +250,7 @@ def main(argv):
     a = ap.parse_args(argv)
     if a.cmd == "prepare":
         return prepare(a.role, a.outdir, a.open_stack, a.stack, a.pilot_detect, a.pe3_high, a.charge_led, a.prox_pullup, a.analog_raw, a.disable_prox_checking,
-                       a.bench, a.no_start_guard)
+                       a.bench, a.no_start_guard, a.version_252)
     if a.cmd == "image":
         return s12x_loader_image.main(["make", a.input, a.output])
     if a.cmd == "extract-map":

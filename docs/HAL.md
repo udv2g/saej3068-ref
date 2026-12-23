@@ -13,13 +13,13 @@ same microcontroller keeps its `hal_core.h` half and writes the other again.
 
 * **`hal_core.h`, the machine:** the interrupt mask and atomic helpers, the tick period, a busy-wait, the console, and the LIN driver's counters.
 * **`hal_j3068.h`, the board and the product:** the control pilot (drive, the EV's state pins, samples, edge capture), proximity, the contactor,
-  the charge LED, the vehicle wake line, the inlet lock, and the identity texts.
+  the charge LED, the vehicle wake line, the inlet lock, the identity texts and the certification times.
 
 `lincp/` includes `hal.h` and never a half; `tests/test_seam_structure.py` checks that, that each function is in exactly one half, that the core
 half needs nothing of the other, and that no file of `lincp/` touches a register or includes a device header.
 
 <!-- BEGIN GENERATED hal (tools/gen_docs.py): do not edit by hand -->
-22 functions: 8 in `hal_core.h` (the machine), 14 in `hal_j3068.h` (the board's J3068 hardware and the product). A port implements every one.
+23 functions: 8 in `hal_core.h` (the machine), 15 in `hal_j3068.h` (the board's J3068 hardware and the product). A port implements every one.
 
 | Half | Declaration |
 |---|---|
@@ -45,6 +45,7 @@ half needs nothing of the other, and that no file of `lincp/` touches a register
 | J3068 | [`void hal_lock_drive(uint8_t ch, hal_lock_drive_t what)`](#hal_lock_drive) |
 | J3068 | [`bool hal_lock_sense_locked(uint8_t ch)`](#hal_lock_sense_locked) |
 | J3068 | [`const char * hal_identity_string(hal_identity_t which)`](#hal_identity_string) |
+| J3068 | [`void hal_certification_time(hal_cert_time_t which, uint8_t seconds[HAL_CERT_TIME_BYTES])`](#hal_certification_time) |
 <!-- END GENERATED hal -->
 
 ## Rules that hold for every function
@@ -55,8 +56,7 @@ half needs nothing of the other, and that no file of `lincp/` touches a register
   S12G96 port lets the watchdog end a wait that never completes.
 * **Start-up state.** Before `lincp_init()` the port brings every output to its safe state: the pilot driven to its positive level (SE), the
   EV's state pins at state A, the contactor open, the lock coasting, the wake line low. `lincp_init()` drives the pilot again. An EV does not drive
-  the pilot. As the code is today, the S12G96 port sets up its pilot outputs (PP4, PP5 and the pilot switches) in the EV role too; the XET256 EV
-  leaves its pilot pin an input ([ports/s12g96/README.md](../ports/s12g96/README.md)).
+  the pilot: in both ports the EV's pilot pins stay inputs with their PWM channels off, and `hal_pilot_drive()` does nothing.
 * **Polarity is the port's.** The application passes logical states (closed, locked, asserted); the port applies its board's pin polarity.
 
 ## The machine (`hal_core.h`)
@@ -123,7 +123,7 @@ field by field (`ports/s12g96/src/lin_driver/hal_lin_diag.c`).
 | `HAL_PILOT_OFF` | PWM stopped, pin left as it was | a duty outside 6 to 97 %, as the reference did |
 
 The port maps the duty to its compare value. Called from the SE's pilot state machine (the tick). S12G96: PWM channel 5 (A) or 4 (B) with the pilot
-switch enabled by a low on port AD.
+switch enabled by a low on port AD; in an EV build the switches are off (high).
 
 ### hal_ev_state_set
 
@@ -139,7 +139,7 @@ XET256 port does. Called from the edge routine and the window routine: 6 µs (`E
 converter's sample must be taken before the pilot's next edge. The shortest phases are 40 µs low at the SE's highest duty (96 %, 80 A) and, for an
 EV measuring another SE, 30 µs low at 97 % and 50 µs high at 5 %: keep the call's sample phase within about 20 µs, plus whatever time the edge
 routine waits behind other interrupts. S12G96: 10-bit converter read at 8 bits (left-justified, high byte), longest sample time, discharge before
-sampling, bounded wait.
+sampling, bounded wait; at its 6 MHz conversion clock the sample is held 4 to 5 µs after the call and the result is there within about 6.5 µs.
 
 ### hal_prox_sample
 
@@ -196,11 +196,19 @@ switch **break before make** (what goes off goes off first) so the bridge never 
 ### hal_identity_string
 
 `const char *hal_identity_string(hal_identity_t which)`: the product's own text for one identification or certification field (VIN, serial,
-vehicle name, firmware, manufacturer; EVSE ID, SECC ID, public name; the inverter's SMN, certification date, update times). Return a
+vehicle name, firmware, manufacturer; EVSE ID, SECC ID, public name; the inverter's SMN). Return a
 NUL-terminated string, or NULL for none. Called from `lincp_init()` once per string of the node's own role; the application copies what it needs
 and does not keep the pointer. A string longer than its field is cut (the fields are the standard's maxima); a missing one leaves the field empty.
 **The pointer must be readable as a plain data pointer**: on a banked part, in unpaged ROM or EEPROM, not on a banked page. S12G96:
 `ports/s12g96/src/identity_ref.c` holds placeholders that a product replaces.
+
+### hal_certification_time
+
+`void hal_certification_time(hal_cert_time_t which, uint8_t seconds[HAL_CERT_TIME_BYTES])`: one of the three times of the J3072 certification
+pages (J3068/2 7.3.2, 7.3.16, 7.3.49): the EV's certification time, the EV's update time, the SE's update time. Write a 56-bit number of seconds
+since midnight, 1 January 1970, **least significant byte first**, into the seven bytes. All FF means Not Available; FE in the last byte means Error.
+Called from `lincp_init()`, once per time of the node's own role; the layer sends the seven bytes as they are. Both reference ports return Not
+Available (`identity_ref.c`); a product writes its own.
 
 ## What the port calls (`lincp.h`)
 

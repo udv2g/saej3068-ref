@@ -96,8 +96,12 @@ static void test_clock_and_timebase(void) {
 static void test_io_safe_state(void) {
     after_init();
     CHECK(R(PTT) == 0 && R(DDRT) == 0xFFU, "port T: all low outputs (EV state A / contactors open): PTT %02x DDRT %02x", R(PTT), R(DDRT));
-    CHECK((R(PTP) & (BIT(5) | BIT(4))) == (BIT(5) | BIT(4)), "pilot pins not driven high");
-    CHECK((R(DDRP) & (BIT(5) | BIT(4))) == (BIT(5) | BIT(4)), "pilot pins not outputs");
+#ifdef EV_CONFIG
+    CHECK((R(DDRP) & (BIT(5) | BIT(4))) == 0, "EV: the pilot pins must be inputs, DDRP %02x", R(DDRP));
+#else
+    CHECK((R(PTP) & (BIT(5) | BIT(4))) == (BIT(5) | BIT(4)), "SE: pilot pins not driven high");
+    CHECK((R(DDRP) & (BIT(5) | BIT(4))) == (BIT(5) | BIT(4)), "SE: pilot pins not outputs");
+#endif
     CHECK((R(DDRP) & (BIT(2) | BIT(3) | BIT(7))) == 0, "pilot detect / over-temperature pins not inputs");
     CHECK((R(PTJ) & 0x0FU) == (BIT(0) | BIT(1)), "port J: LIN enables on, wake and shutdown off: PTJ %02x", R(PTJ));
 #ifdef EV_CONFIG
@@ -105,7 +109,11 @@ static void test_io_safe_state(void) {
 #else
     CHECK(R(DDRJ) == 0xFFU, "SE: port J all outputs, DDRJ %02x", R(DDRJ));
 #endif
-    CHECK(R(PT0AD) == 0 && R(DDR0AD) == 0xFFU, "port 0AD: lock coasting, PWM switches enabled");
+#ifdef EV_CONFIG
+    CHECK(R(PT0AD) == (BIT(1) | BIT(2)) && R(DDR0AD) == 0xFFU, "EV: port 0AD: lock coasting, both pilot switches off (enables high): PT0AD %02x", R(PT0AD));
+#else
+    CHECK(R(PT0AD) == 0 && R(DDR0AD) == 0xFFU, "SE: port 0AD: lock coasting, PWM switches enabled: PT0AD %02x", R(PT0AD));
+#endif
     CHECK((R(DDR1AD) & 0x0FU) == 0 && (R(ATDDIENL) & 0x0FU) == 0, "analog pins AN0..AN3: inputs with the digital buffers off");
     CHECK(R(PWME) == 0, "PWM running at start");
     CHECK((R(PERS) & (BIT(0) | BIT(2))) == (BIT(0) | BIT(2)), "LIN receive pull-ups missing");
@@ -119,7 +127,11 @@ static void test_adc_pwm_timer_configuration(void) {
     CHECK((R(ATDCTL1) & S12G_ATDCTL1_SMP_DIS) != 0, "no discharge before sampling");
     CHECK(R(ATDCTL3) == S12G_ATDCTL3_S1C, "ATDCTL3 %02x: one conversion per sequence, left justified, no FIFO expected", R(ATDCTL3));
     CHECK(((R(ATDCTL4) & S12G_ATDCTL4_SMP_MASK) >> S12G_ATDCTL4_SMP_SHIFT) == 7, "sample time not the longest");
-    CHECK(bus / (2UL * ((R(ATDCTL4) & S12G_ATDCTL4_PRS_MASK) + 1UL)) == 12000000UL, "ADC clock is not 12 MHz");   /* bus / (2 * (PRS + 1)) */
+    CHECK(bus / (2UL * ((R(ATDCTL4) & S12G_ATDCTL4_PRS_MASK) + 1UL)) == 6000000UL, "ADC clock is not 6 MHz (the converter takes at most 8 MHz)");   /* bus / (2 * (PRS + 1)) */
+#ifdef EV_CONFIG
+    (void)a; (void)sa;
+    CHECK(R(PWME) == 0, "EV: a PWM channel is on");
+#else
     /* PWM: clock A = bus / 2^PCKA; scaled clock SA = A / (2 * SCLA); channel period = PER steps of SA */
     a = bus >> ((R(PWMPRCLK) & S12G_PWMPRCLK_PCKA_MASK) >> S12G_PWMPRCLK_PCKA_SHIFT);
     CHECK(R(PWMSCLA) != 0, "scale register zero");
@@ -129,6 +141,7 @@ static void test_adc_pwm_timer_configuration(void) {
     CHECK((R(PWMCLK) & (BIT(4) | BIT(5))) == (BIT(4) | BIT(5)), "channels 4 and 5 not on the scaled clock");
     CHECK((R(PWMPOL) & (BIT(4) | BIT(5))) == (BIT(4) | BIT(5)), "pilot pulse not high first");
     CHECK((R(PWMCAE) & (BIT(4) | BIT(5))) == 0, "not left aligned");
+#endif
     CHECK((R(TSCR1) & S12G_TSCR1_TEN) != 0 && (R(TSCR2) & S12G_TSCR2_PR_MASK) == 0, "timer counter not running at the bus clock");
     CHECK((R(TIOS) & BIT(1)) != 0 && (R(TIE) & BIT(1)) == 0, "window channel not an idle output compare");
     CHECK(R(SCI2BDL) == 13 && R(SCI2BDH) == 0, "console baud divisor %d: bus / (16 * 115200) is 13.02", R(SCI2BDL));
@@ -137,6 +150,19 @@ static void test_adc_pwm_timer_configuration(void) {
 
 static void test_pilot_drive(void) {
     uint8_t ch;
+#ifdef EV_CONFIG
+    static const hal_pilot_mode_t modes[] = { HAL_PILOT_LOW, HAL_PILOT_HIGH, HAL_PILOT_PWM, HAL_PILOT_OFF };
+    unsigned i;
+    for (ch = 0; ch < 2; ch++) {
+        for (i = 0; i < sizeof modes / sizeof modes[0]; i++) {
+            uint8_t ptp, ddrp;
+            after_init();
+            ptp = R(PTP); ddrp = R(DDRP);
+            hal_pilot_drive(ch, modes[i], 30);
+            CHECK(R(PTP) == ptp && R(DDRP) == ddrp && R(PWME) == 0, "EV ch %u mode %u: the pilot output changed (PTP %02x DDRP %02x PWME %02x)", ch, i, R(PTP), R(DDRP), R(PWME));
+        }
+    }
+#else
     for (ch = 0; ch < 2; ch++) {
         uint8_t pin = ch ? BIT(4) : BIT(5);              /* channel A is PP5 = PWM5, channel B is PP4 = PWM4 */
         volatile uint8_t *dty = ch ? &R(PWMDTY4) : &R(PWMDTY5);
@@ -155,6 +181,7 @@ static void test_pilot_drive(void) {
         CHECK(*dty == 30, "OFF changed the duty");
         CHECK(s12g96_host_i_masked == 0, "interrupt mask left unbalanced");
     }
+#endif
 }
 
 static void test_ev_state_and_contactor(void) {
@@ -177,7 +204,11 @@ static void test_ev_state_and_contactor(void) {
         hal_contactor_set(ch, false);
         CHECK(R(PTT) == 0, "ch %u contactor open: %02x", ch, R(PTT));
         hal_charge_led_set(ch, true);
+#ifdef EV_CONFIG
+        CHECK(R(PTT) == 0 && R(PTP) == 0, "the charge LED has no pin on this board");
+#else
         CHECK(R(PTT) == 0 && R(PTP) == (BIT(4) | BIT(5)), "the charge LED has no pin on this board");
+#endif
     }
 }
 
@@ -350,10 +381,22 @@ static void test_identity(void) {
         CHECK(s != 0 && s[0] != 0, "identity string %d missing", i);
     }
     CHECK(hal_identity_string(HAL_IDENTITY_COUNT) == 0, "out of range must be none");
+    for (i = 0; i < (int)HAL_TIME_COUNT; i++) {   /* the reference identity has no times: Not Available in all seven bytes */
+        uint8_t t[HAL_CERT_TIME_BYTES + 1], k, set = 0;
+        for (k = 0; k <= HAL_CERT_TIME_BYTES; k++) t[k] = 0x5A;
+        hal_certification_time((hal_cert_time_t)i, t);
+        for (k = 0; k < HAL_CERT_TIME_BYTES; k++) if (t[k] == 0xFF) set++;
+        CHECK(set == HAL_CERT_TIME_BYTES && t[HAL_CERT_TIME_BYTES] == 0x5A, "certification time %d", i);
+    }
 }
 
 /* the trap: every output at the level a reset leaves it, then a watchdog reset requested at once */
 static void test_trap(void) {
+#ifdef EV_CONFIG
+    const uint8_t driving = 0;                             /* the EV has no pilot output */
+#else
+    const uint8_t driving = BIT(4) | BIT(5);
+#endif
     after_init();
     /* a part that is driving everything: contactors closed / state C, lock driven, both pilots in PWM */
     hal_contactor_set(0, true);
@@ -364,16 +407,20 @@ static void test_trap(void) {
     hal_lock_drive(1, HAL_LOCK_UNLOCK);
     hal_pilot_drive(0, HAL_PILOT_PWM, 50);
     hal_pilot_drive(1, HAL_PILOT_PWM, 30);
-    R(PT0AD) = (uint8_t)(R(PT0AD) | BIT(1) | BIT(2));     /* the two pilot-switch enable pins are not the trap's to change */
+#ifdef EV_CONFIG
+    R(PT0AD) = (uint8_t)(R(PT0AD) & ~(BIT(1) | BIT(2)));  /* whatever the enables are, the EV's trap switches both pilot switches off (high) */
+#else
+    R(PT0AD) = (uint8_t)(R(PT0AD) | BIT(1) | BIT(2));     /* in the SE the two pilot-switch enable pins are not the trap's to change */
+#endif
     s12g96_cop_feed();
-    CHECK(R(PTT) != 0 && (R(PT0AD) & 0xF0U) != 0 && (R(PWME) & (BIT(4) | BIT(5))) == (BIT(4) | BIT(5)), "the trap test must start from a driving part (PTT %02x PT0AD %02x PWME %02x)", R(PTT), R(PT0AD), R(PWME));
+    CHECK(R(PTT) != 0 && (R(PT0AD) & 0xF0U) != 0 && (R(PWME) & (BIT(4) | BIT(5))) == driving, "the trap test must start from a driving part (PTT %02x PT0AD %02x PWME %02x)", R(PTT), R(PT0AD), R(PWME));
     CHECK(R(CPMUARMCOP) == 0xAAU, "the watchdog was just serviced (CPMUARMCOP %02x)", R(CPMUARMCOP));
     s12g96_trap_service();
     CHECK(R(PTT) == 0, "port T not low after the trap: PTT %02x", R(PTT));
     CHECK((R(PT0AD) & 0xF0U) == 0, "the lock bridge is not coasting after the trap: PT0AD %02x", R(PT0AD));
-    CHECK((R(PT0AD) & (BIT(1) | BIT(2))) == (BIT(1) | BIT(2)), "the trap changed the pilot-switch enable pins: PT0AD %02x", R(PT0AD));
+    CHECK((R(PT0AD) & (BIT(1) | BIT(2))) == (BIT(1) | BIT(2)), "after the trap the pilot-switch enables are not high (EV: off; SE: as they were): PT0AD %02x", R(PT0AD));
     CHECK((R(PWME) & (BIT(4) | BIT(5))) == 0, "a pilot PWM still runs after the trap: PWME %02x", R(PWME));
-    CHECK((R(PTP) & (BIT(4) | BIT(5))) == (BIT(4) | BIT(5)), "the pilot pins are not high after the trap: PTP %02x", R(PTP));
+    CHECK((R(PTP) & (BIT(4) | BIT(5))) == driving && (R(DDRP) & (BIT(4) | BIT(5))) == driving, "after the trap the SE's pilot pins are high and the EV's are inputs: PTP %02x DDRP %02x", R(PTP), R(DDRP));
     CHECK(R(CPMUARMCOP) != 0x55U && R(CPMUARMCOP) != 0xAAU, "the last watchdog write is %02x: only a value other than $55 and $AA resets the part", R(CPMUARMCOP));
     CHECK(s12g96_host_i_masked == 0, "the trap must not touch the interrupt mask bookkeeping");
 }

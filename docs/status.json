@@ -1,6 +1,6 @@
 {
   "comment": "The one source of this tree's status. tools/gen_docs.py writes it into README.md (Status, Known limitations), the two port READMEs and docs/CONFORMANCE.md (coverage, known non-conformances); tests/test_docs.py fails when a generated section differs. Counts of tests, scenarios, variants and requirement rows are read from the tree itself, not from here. Edit this file, then run python3 -I tools/gen_docs.py.",
-  "date": "2026-12-22",
+  "date": "2026-12-23",
   "platforms": "Run on macOS only so far (Apple clang, Python 3.14); not yet on Linux or Windows",
   "fresh_clone_skips": [
     [11, "need the S12G manual's text in std/"],
@@ -10,33 +10,30 @@
     [4, "repeat this project's record of each change made to the layer, which is kept with the project's working files"]
   ],
   "hardware": {
-    "xet256": "ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle). The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet",
+    "xet256": "ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle) of the firmware sources as they are at commit `3c370c6`. The changes of 2026-12-23 have not run on a board. Protocol version 252 was the default then and is a build option now, which `--bench` sets. The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet",
     "s12g96": "never run on a board",
     "not_measured": "on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs"
   },
   "vendor_builds": {
     "toolchain": "CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker",
-    "xet256": "both roles on 2026-12-19, and again on 2026-12-22 with the fixes the first bench run found: 0 errors, build gate and loader-image check passed",
+    "xet256": "both roles on 2026-12-19, and again on 2026-12-22 with the fixes the first bench run found: 0 errors, build gate and loader-image check passed. The changes of 2026-12-23 have not been through the compiler",
     "s12g96": "both roles on 2026-11-25: 0 errors, no initialised data, build gate passed. The application has changed since (the fixes of December 2026) and has not been through the compiler again"
   },
   "numbered_requirements": {
     "comment": "[numbered requirements in the standard, of them with a row in oracle/requirements.py], as tools/req_gaps.py counts them from the standards' text (std/, not distributed).",
-    "counts": {"J3068": [204, 93], "J3068/1": [50, 8], "J3068/2": [79, 8]},
+    "counts": {"J3068": [204, 94], "J3068/1": [50, 8], "J3068/2": [79, 9]},
     "note": "J3068/1's own index lists 47: it leaves out 5.1.2.1, 5.1.6.1 and 7.2.3.1, which its body numbers."
   },
   "non_conformances": [
-    ["J3068/2 9.5.2.1, 9.5.2.4", "Once its identification and certification stages are done, the EV advertises two power-control modes (EvPwrCtrlModesAvail = TGC and TGC with reactive power) with no grid code configured, and it never acknowledges SePwrCtrlMode (EvPwrCtrlModeAck stays FF).", "J3068/2 power control is not implemented. No scenario has an SE request a mode, so the bench cannot show it."],
-    ["J3068 10.4; reading of 2026-12-06", "The EV arms Tinit when it writes EvStatusVer = Complete, inside schedule Ver, not at the first header of schedule Init as this project reads the clause (Readings below). If the SE completes Ver late, the EV can declare Init failed less than 5 s after Init began.", "The scenarios check only an upper bound on the EV's Init timeout."],
     ["J3068 10.1", "The SE never runs the go-to-sleep schedule: the state machine has its states, but nothing selects them.", "LIN sleep was not carried over; no scenario puts the SE to sleep."],
-    ["J3068 9.5.2.2", "With `PWM_CHARGE_ENABLE` (off by default), the SE falls back to PWM 2.0 s after it starts LIN (`LIN_DETECT_TIMEOUT`); the clause asks for 1.3 to 1.5 s.", "The option is not in any tested build."],
     ["J3068/1 7.3, 7.4; J3068/2 8.2, 8.3", "No CRC page is sent or read in the identification, data and certification exchanges: every CrcStatus says no CRC was sent or read. The rows on the CRC page (J3068/1 7.3.1.2, 7.4.1.2; J3068/2 8.2.2.2, 8.3.2.2) hold only because no CRC page is ever sent.", "Not implemented."]
   ],
   "limitations": [
     "One channel only (`CH_A_ONLY`): channel B's code compiles, but the generated LIN configuration's second interface is inert, so channel B cannot run LIN-CP ([CONFIGURATION](docs/CONFIGURATION.md)).",
-    "J3068/2: no power control, no grid codes, no SunSpec tunnel; the EV still advertises two power-control modes ([non-conformances](docs/CONFORMANCE.md#known-non-conformances)).",
+    "J3068/2: no power control, no grid codes, no SunSpec tunnel. The EV offers no power-control mode, and Protocol Version 252 is off by default ([CONFIGURATION](docs/CONFIGURATION.md#protocol-versions)).",
     "No CRC pages in the paged exchanges.",
     "The SE never sends the go-to-sleep command; LIN sleep and wake-up are not implemented.",
-    "No PWM-only charging by default (`PWM_CHARGE_ENABLE` is off and untested).",
+    "No PWM-only charging by default (`PWM_CHARGE_ENABLE` is off; the tests cover the time of the fallback, not a PWM charging session).",
     "No load-current input: the EV's ramp-down before it interrupts the supply is the known deviation ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)).",
     "No temperature input, no inlet lock in the default EV, no cable assembly as a LIN node.",
     "The S12G96 port has never run on a board; the XET256 port has run on one bench pair, with proximity checking off.",

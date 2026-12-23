@@ -178,7 +178,7 @@ class Prepare(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="xetprep-")
-        builds = {"se": ("se", ["--charge-led", "1"]), "ev": ("ev", ["--pilot-detect", "pp2", "--disable-prox-checking", "--no-start-guard"]),
+        builds = {"se": ("se", ["--charge-led", "1"]), "ev": ("ev", ["--pilot-detect", "pp2", "--disable-prox-checking", "--no-start-guard", "--version-252"]),
                   "bench_se": ("se", ["--bench"]), "bench_ev": ("ev", ["--bench"])}
         for name, (role, extra) in builds.items():
             r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "s12xet256_build.py"), "prepare", role, os.path.join(cls.tmp, name)] + extra,
@@ -192,13 +192,15 @@ class Prepare(unittest.TestCase):
 
     def test_defines_follow_the_role_and_the_board(self):
         self.assertEqual(self.m["se"]["defines"], ["CH_A_ONLY", "BOARD_CHARGE_LED=3"])     # LED1 is PK3
-        self.assertEqual(self.m["ev"]["defines"], ["CH_A_ONLY", "EV_CONFIG", "BOARD_PILOT_DETECT_PP2", "DISABLE_PROX_CHECKING", "BOARD_START_GUARD_OFF"])
+        self.assertEqual(self.m["ev"]["defines"], ["CH_A_ONLY", "EV_CONFIG", "BOARD_PILOT_DETECT_PP2", "DISABLE_PROX_CHECKING", "BOARD_START_GUARD_OFF",
+                                                   "SUPPORT_PVERSION_252"])
         self.assertEqual((self.m["se"]["cpu"], self.m["se"]["memory_model"]), ("HCS12XE", "banked"))
 
     def test_the_bench_configuration_is_the_owner_s(self):
-        """2026-12-19: prox checking off; PE3 as the loader set it, no charge LED and the start guard on (the defaults); the bench's SE board on PP1, its EV board on PP2."""
-        self.assertEqual(self.m["bench_se"]["defines"], ["CH_A_ONLY", "DISABLE_PROX_CHECKING"])
-        self.assertEqual(self.m["bench_ev"]["defines"], ["CH_A_ONLY", "EV_CONFIG", "BOARD_PILOT_DETECT_PP2", "DISABLE_PROX_CHECKING"])
+        """2026-12-19: prox checking off; PE3 as the loader set it, no charge LED and the start guard on (the defaults); the bench's SE board on PP1, its EV board on PP2;
+        and Protocol Version 252, which the layer offered by default until 2026-12-23."""
+        self.assertEqual(self.m["bench_se"]["defines"], ["CH_A_ONLY", "DISABLE_PROX_CHECKING", "SUPPORT_PVERSION_252"])
+        self.assertEqual(self.m["bench_ev"]["defines"], ["CH_A_ONLY", "EV_CONFIG", "BOARD_PILOT_DETECT_PP2", "DISABLE_PROX_CHECKING", "SUPPORT_PVERSION_252"])
         self.assertEqual((self.m["bench_se"]["configuration"], self.m["se"]["configuration"]), ("bench", "custom"))
 
     def test_every_source_of_ours_is_in_the_manifest_and_everything_listed_exists(self):

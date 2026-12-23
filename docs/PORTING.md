@@ -16,10 +16,10 @@ contract of each function.
 |---|---|
 | the reset entry and the start-up | `lincp/` (the application, both roles) |
 | `main`: hardware set-up, `lincp_init()`, interrupts on, the loop | the generated LIN configuration (`lingen` from `lin/`) |
-| the 22 functions of `hal.h` | the open LIN core and its patches |
+| the 23 functions of `hal.h` | the open LIN core and its patches |
 | the interrupt routines that call `lincp.h` | a LIN driver for your UART: the open LIN stack's, if it has a port for your part, or your own |
 | the linker inputs and the vector table | |
-| the identity strings of the product | |
+| the identity strings and certification times of the product | |
 
 `lincp/` must not need a change for a new port. If it does, the seam is missing something: say so in an issue rather than adding an `#ifdef` for
 your part in `lincp/`.
@@ -148,7 +148,7 @@ directory under `ports/`. Then run your LIN glue in the pair bench (step 5).
 3. Pilot: on an SE, the PWM duty on a scope; on an EV, the state pins against the resistor network.
 4. LIN: an SE whose pilot reads CP level 12 (nothing connected) runs the null schedule and sends no headers. Put CP level 9 on the pilot (an EV,
    or the EV's state-B network) and within 0.5 s (J3068 9.4.1.2) the SE sends schedule Ver. With an EV the version selection completes, and the EV's
-   console prints `Version Negotiation successful.  Chose Version: FC` (FC = 252); the SE prints nothing for it.
+   console prints `Version Negotiation successful.  Chose Version: 03` (FC, which is 252, if both were built with it); the SE prints nothing for it.
 5. A full session, then the soak: the driver's overrun (`ovr`) and merged-tick (`mg`) counters must stay at zero.
 6. The failure cases the pair bench runs (unplug, silence, pilot at 12 V or 0 V while charging, a watchdog reset) on the real pair.
 

@@ -3,7 +3,8 @@
 """The conversion of the reference port's static initialisers to code (lincp_data_init()) keeps every value, byte for byte.
 
 tests/data/initial_values_<role>.json holds the bytes of each object as the reference port's initialisers left them (made with
-`tools/dump_initial_values.py <role> --no-init` from the port before it was converted). The S12G96 start-up clears RAM and has no
+`tools/dump_initial_values.py <role> --no-init` from the port before it was converted), except the two that changed on 2026-12-23:
+the version list (252 is a build option) and the certification buffers (the times are numbers of 7 bytes, and the host port's). The S12G96 start-up clears RAM and has no
 copy-down, so here: zeroed data, then lincp_data_init(), then compare. A second test shows the start state really comes from the
 code: without lincp_data_init() only the four constant tables hold their values.
 Skipped where there is no C compiler, no `patch` or no export of the open LIN stack (tools/open_stack.py fetch); the patched core is made here.
@@ -65,10 +66,12 @@ class InitialValues(unittest.TestCase):
                 self.assertEqual(set(bare[k]), {"0"}, "%s: %s is not zero before lincp_data_init()" % (role, k))
 
 
-# field layout of the identification strings (ids_handler.h) and certification strings (j3072_handler.c): name -> size in bytes, last is the NUL
+# field layout of the identification strings (ids_handler.h) and the certification string (j3072_handler.c): name -> size in bytes, last is the NUL
 IDS_FIELDS = {"ev": [("EV_VIN", 18), ("EV_SERIAL", 43), ("EV_VEHICLE_NAME", 22), ("EV_FIRMWARE", 29), ("EV_MANUFACTURER", 43)],
               "se": [("SE_EVSE_ID", 41), ("SE_SECC_ID", 71), ("SE_SERIAL", 43), ("SE_FIRMWARE", 29), ("SE_MANUFACTURER", 43), ("SE_PUBLIC_NAME", 43)]}
-CERT_FIELDS = {"ev": [("CERT_EV_INVERTER_SMN", 33), ("CERT_EV_CERT_DATE", 8), ("CERT_EV_UPDATE_TIME", 8)], "se": [("CERT_SE_UPDATE_TIME", 8)]}
+CERT_FIELDS = {"ev": [("CERT_EV_INVERTER_SMN", 33)], "se": []}
+# the certification times that follow it: 7 bytes each, least significant first, no terminator (hal_certification_time())
+TIME_FIELDS = {"ev": ["TIME_EV_CERTIFICATION", "TIME_EV_UPDATE"], "se": ["TIME_SE_UPDATE"]}
 IDS_BUFFERS = ["ids_handler.c:ids_xmit_buff_%s" % n for n in ("1_A", "2_A", "1_B", "2_B")]
 CERT_BUFFERS = ["j3072_handler.c:cert_xmit_buff_%s" % n for n in ("1_A", "2_A", "1_B", "2_B")]
 
@@ -95,6 +98,9 @@ class IdentityStrings(unittest.TestCase):
         for name, n in table:
             out[name] = raw[o:o + n]
             o += n
+        for name in TIME_FIELDS[role] if kind == "cert" else []:
+            out[name] = raw[o:o + 7]
+            o += 7
         return out
 
     def run_case(self, role, identity):
@@ -108,6 +114,8 @@ class IdentityStrings(unittest.TestCase):
     def test_short_exact_long_and_missing(self):
         for role in ("se", "ev"):
             for kind, table, pad in (("ids", IDS_FIELDS, b"\xff"), ("cert", CERT_FIELDS, b"\x00")):
+                if not table[role]:
+                    continue        # the SE's certification pages carry no text
                 name, n = table[role][0]
                 cases = {"short": ("X", b"X" + pad * (n - 2) + b"\x00"),
                          "exact fit": ("A" * (n - 1), b"A" * (n - 1) + b"\x00"),
@@ -142,6 +150,18 @@ class IdentityStrings(unittest.TestCase):
             for name, size in CERT_FIELDS[role]:
                 want = ("<%s>" % name)[:size - 1].encode()
                 self.assertTrue(cert[name].startswith(want), "%s %s" % (role, name))
+
+
+    def test_times_are_seven_bytes_as_the_port_gives_them(self):
+        """Every byte value a text copy would change or stop at goes through: 00, FF, and the standard's Not Available (all FF) and Error (FE in the last byte)."""
+        for role in ("se", "ev"):
+            base_ids, base_cert = self.run_case(role, {})
+            for name in TIME_FIELDS[role]:
+                for value in ("01020304050607", "00ff00ff00ff00", "ffffffffffffff", "000000000000fe"):
+                    ids, cert = self.run_case(role, {name: value})
+                    self.assertEqual(cert[name], bytes.fromhex(value), "%s %s" % (role, name))
+                    self.assertEqual({k: v for k, v in cert.items() if k != name}, {k: v for k, v in base_cert.items() if k != name}, "%s %s" % (role, name))
+                    self.assertEqual(ids, base_ids)
 
 
 class SplitInit(unittest.TestCase):

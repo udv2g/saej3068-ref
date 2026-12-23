@@ -179,9 +179,10 @@ for _set, _pages in (("A", (4, 5, 6, 7, 8, 9)), ("B", (10, 11, 12, 13, 14, 15)))
     J3072_PAGES["Se"][_pages[3]] = [_f("SeLV2Time" + _set, "A", "B"), _f("SeLV1hNL" + _set, "C", "D"), _f("SeLV1Time" + _set, "E", "F")]
     J3072_PAGES["Se"][_pages[4]] = [_f("SeHV1lLN" + _set, "A", "B"), _f("SeHV1Time" + _set, "C", "D")]
     J3072_PAGES["Se"][_pages[5]] = [_f("SeHV1hHV2lLN" + _set, "A", "B"), _f("SeHV2Time" + _set, "C", "D")]
-# the first character (0-based) of a string field that a page carries, by page
-J3072_STRINGS = {"Ev": {8: ("EvInverterSMN", 0), 9: ("EvInverterSMN", 7), 10: ("EvInverterSMN", 14), 11: ("EvInverterSMN", 21), 12: ("EvInverterSMN", 28), 13: ("EvCertificationDate", 0), 14: ("EvUpdateTime", 0)},
-                 "Se": {3: ("SeUpdateTimeEVSE", 0)}}
+# the first character (0-based) of a string field that a page carries, by page. The times (EvCertificationDate, EvUpdateTime, SeUpdateTimeEVSE) are no strings: J3068/2 7.3.2, 7.3.16 and 7.3.49
+# make each a 56-bit number of seconds. J3068/2 states no byte order for them; byte A is taken as the least significant, as J3068/1 has it for the ID pages and LIN 2.2A for signals.
+J3072_STRINGS = {"Ev": {8: ("EvInverterSMN", 0), 9: ("EvInverterSMN", 7), 10: ("EvInverterSMN", 14), 11: ("EvInverterSMN", 21), 12: ("EvInverterSMN", 28)},
+                 "Se": {}}
 
 
 FRAME_PUBLISHERS = {fid: row[1] for fid, row in _F.FRAMES.items()}

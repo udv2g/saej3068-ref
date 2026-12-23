@@ -886,7 +886,7 @@ void SetEvseState(uint8_t ch, EVSE_STATE newState) {
     case EVSE_LT:
       //LIN_CONTROL_A_DIR = INPUT;
 #ifdef PWM_CHARGE_ENABLE
-      schedule_and_reset(LIN_DETECT_TIMEOUT, DigitalSolicitationFailed(ch), NULL);
+      schedule_and_reset(T_PWM, DigitalSolicitationFailed(ch), NULL);   /* 9.5.2.2, from the first header: startLIN, below, starts schedule Ver at once */
 #endif
       DetermineLINCPState(ch, startLIN);
       break;

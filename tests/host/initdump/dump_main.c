@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
 #include <stdio.h>
 #include <string.h>
 #include "dump_common.h"
@@ -30,9 +31,23 @@ static const struct { const char *name; hal_identity_t which; } identity_names[]
   {"EV_VIN", HAL_ID_EV_VIN}, {"EV_SERIAL", HAL_ID_EV_SERIAL}, {"EV_VEHICLE_NAME", HAL_ID_EV_VEHICLE_NAME}, {"EV_FIRMWARE", HAL_ID_EV_FIRMWARE},
   {"EV_MANUFACTURER", HAL_ID_EV_MANUFACTURER}, {"SE_EVSE_ID", HAL_ID_SE_EVSE_ID}, {"SE_SECC_ID", HAL_ID_SE_SECC_ID}, {"SE_SERIAL", HAL_ID_SE_SERIAL},
   {"SE_FIRMWARE", HAL_ID_SE_FIRMWARE}, {"SE_MANUFACTURER", HAL_ID_SE_MANUFACTURER}, {"SE_PUBLIC_NAME", HAL_ID_SE_PUBLIC_NAME},
-  {"CERT_EV_INVERTER_SMN", HAL_CERT_EV_INVERTER_SMN}, {"CERT_EV_CERT_DATE", HAL_CERT_EV_CERT_DATE}, {"CERT_EV_UPDATE_TIME", HAL_CERT_EV_UPDATE_TIME},
-  {"CERT_SE_UPDATE_TIME", HAL_CERT_SE_UPDATE_TIME},
+  {"CERT_EV_INVERTER_SMN", HAL_CERT_EV_INVERTER_SMN}, 
 };
+static const struct { const char *name; hal_cert_time_t which; } time_names[] = {   /* NAME=14 hexadecimal digits: the seven bytes in the order the seam gives them */
+  {"TIME_EV_CERTIFICATION", HAL_TIME_EV_CERTIFICATION}, {"TIME_EV_UPDATE", HAL_TIME_EV_UPDATE}, {"TIME_SE_UPDATE", HAL_TIME_SE_UPDATE},
+};
+static int set_time(const char *name, const char *hex) {
+  unsigned i, k, byte;
+  for (i = 0; i < sizeof time_names / sizeof time_names[0]; i++) {
+    if (strcmp(time_names[i].name, name) != 0) continue;
+    for (k = 0; k < HAL_CERT_TIME_BYTES; k++) {
+      if (sscanf(hex + 2 * k, "%2x", &byte) != 1) return 0;
+      hal_host.cert_time[time_names[i].which][k] = (uint8_t)byte;
+    }
+    return 1;
+  }
+  return 0;
+}
 #endif
 
 int main(int argc, char **argv) {
@@ -50,7 +65,7 @@ int main(int argc, char **argv) {
         break;
       }
     }
-    if (i == sizeof identity_names / sizeof identity_names[0]) return 2;
+    if (i == sizeof identity_names / sizeof identity_names[0] && !set_time(argv[a], eq + 1)) return 2;
   }
   lincp_data_init(); /* what the start-up does first, over RAM that reset has cleared (a host process starts with zeroed data) */
 #endif

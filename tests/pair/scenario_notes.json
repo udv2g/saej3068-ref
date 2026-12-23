@@ -67,6 +67,10 @@
     "cp_level_9_stays": "Charges, then forces the pilot to 9 V and keeps it there, and checks the SE opens the contactor within Tglitch plus TSEopen (4 s).",
     "bringup": "Starts both nodes at time 0 and prints 20 half-second status lines (pilot mode, duty, contactor, schedule picker, EV state, frame count) with the change log and consoles; it makes no checks of its own.",
     "tick_phases": "Run with two numbers, the EV's and the SE's tick phase in microseconds (pair_bench tick_phases EV SE); checks that the session reaches charging within 8 s whatever the phase of the two ticks.",
-    "se_silent_ev_from_plug_in": "Keeps the EV silent from plug-in for 10 s and checks SeStatusVer = Error goes out when Tver runs out (4.9 to 5.2 s after the first header), with no restart before it and the contactor never closed, then that the SE restarts 2 s after its Error and that the pair reaches charging once the EV answers."
+    "se_silent_ev_from_plug_in": "Keeps the EV silent from plug-in for 10 s and checks SeStatusVer = Error goes out when Tver runs out (4.9 to 5.2 s after the first header), with no restart before it and the contactor never closed, then that the SE restarts 2 s after its Error and that the pair reaches charging once the EV answers.",
+    "j3072_times": "Checks that the three times of the certification pages go out as 56-bit numbers, least significant byte in byte A, with the value the host port was given, and that the other side holds the same number.",
+    "no_power_control_offered": "In a Protocol Version 252 session through the identification and certification exchanges, checks that every EvModeCtrl response offers no power-control mode (0) and no unit scheme (FFFF) and acknowledges none (FF).",
+    "info_code_pages": "Has each side in turn send an information-code list one page longer than the other's receive buffer and checks it is dropped and charging goes on, then a list of one code followed by an empty one, and checks the console reports the code set and cleared.",
+    "pwm_fallback": "Uses a layer variant with PWM_CHARGE_ENABLE and an EV that never answers, and checks the SE offers PWM between 1.3 s and 1.5 s after its first header and sends headers until then."
   }
 }

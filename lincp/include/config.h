@@ -57,7 +57,13 @@
 #define PVER_SLASH_1P  103
 #define PVER_SLASH_2   252
 
+//Version 252 (J3068/2) is only partly implemented (no power control), so it is offered only by a build with -DSUPPORT_PVERSION_252 (or the line below)
+//#define SUPPORT_PVERSION_252
+#ifdef SUPPORT_PVERSION_252
 #define SUPPORTED_PVERSIONS  PVER_SLASH_2, PVER_SLASH_1,
+#else
+#define SUPPORTED_PVERSIONS  PVER_SLASH_1,
+#endif
 //#define SUPPORTED_PVERSIONS   //3068/null only
 /*Protocol Versions>*/
 
@@ -211,7 +217,6 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
 /*
 defines to consider moving here
 hardware.h:       STATE_CB_TRANSITION_DELAY
-lin-cp.h:         LIN_DETECT_TIMEOUT
 lock.h:           DRIVE_TIME
                   RETRY_DELAY
                   UNVERIFIED_UNLOCK_DELAY

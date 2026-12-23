@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
 /*
  * Host tests of the seam: lincp (the ported LIN-CP layer, one role per build) driven through the stub HAL (ports/host/hal_host.c).
  * Built per role by tools/build_host.sh; ROLE_EV selects the EV checks, otherwise the SE ones. Exit status 0 = all passed.
@@ -280,11 +281,15 @@ static void set_peer_version_page(uint8_t page, uint8_t v1, uint8_t v2, uint8_t 
 static void test_protocol_version_page(void) {
     uint8_t got;
     hal_host_reset(); lincp_init();
-    /* the peer lists versions 2 and 252, last entry not available: one complete page */
-    set_peer_version_page(0, 2, 252, 0xFF, 0xFF, 0xFF);
+    /* the peer lists versions 2, 3 and 252, last entry not available: one complete page */
+    set_peer_version_page(0, 2, 252, 3, 0xFF, 0xFF);
     got = rcv_protocol_version_page(A);
 #ifdef ROLE_EV
-    CHECK(got == 252, "EV: peer offers 2 and 252, the EV prefers 252 (got %u)", got);
+#ifdef SUPPORT_PVERSION_252
+    CHECK(got == 252, "EV: peer offers 2, 252 and 3, the EV prefers 252 (got %u)", got);
+#else
+    CHECK(got == 3, "EV: peer offers 2, 252 and 3, the EV, which does not offer 252, prefers 3 (got %u)", got);
+#endif
 #else
     CHECK(got == 0, "SE: a complete page of the EV's list is recognised (got %u)", got);
 #endif

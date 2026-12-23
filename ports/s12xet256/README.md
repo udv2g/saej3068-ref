@@ -8,7 +8,7 @@ roles: a link on the add-on joins LIN to the +12 V pilot source on the supply eq
 no separate wire, and there is one charging channel.
 
 <!-- BEGIN GENERATED xe-status (tools/gen_docs.py): do not edit by hand -->
-**Status on 2026-12-22.** Ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle). The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet. Host-tested as well: its HAL on a register file, its LIN glue through the whole pair bench on the part's model, its device data and pins against the manual. Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-12-19, and again on 2026-12-22 with the fixes the first bench run found: 0 errors, build gate and loader-image check passed. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
+**Status on 2026-12-23.** Ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle) of the firmware sources as they are at commit `3c370c6`. The changes of 2026-12-23 have not run on a board. Protocol version 252 was the default then and is a build option now, which `--bench` sets. The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet. Host-tested as well: its HAL on a register file, its LIN glue through the whole pair bench on the part's model, its device data and pins against the manual. Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-12-19, and again on 2026-12-22 with the fixes the first bench run found: 0 errors, build gate and loader-image check passed. The changes of 2026-12-23 have not been through the compiler. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
 <!-- END GENERATED xe-status -->
 
 - The HAL runs on a register file in both roles and every build option.
@@ -29,7 +29,7 @@ PP1 and the EV board reworked to PP2; what that run did and did not show is unde
 | `include/s12xet256_lin_config.h` | the open S12 SCI port's configuration: the part, 48 MHz, LIN on SCI2, every LIN vector at level 1, the 14-bit commander break |
 | `include/s12xet256_port.h` | what `main.c` and the interrupt wrappers call |
 | `include/s12xet256_device.h`, `s12xet256_regs.h`, `s12xet256_bits.h` | generated from the manual by `tools/gen_s12xet256_device.py`, `gen_s12xet256_regs.py`, `gen_s12xet256_bits.py` |
-| `src/hal_s12xet256.c` | the 22 functions of `hal.h`, the start-up (`s12xet256_hw_init`), the interrupt services, the trap |
+| `src/hal_s12xet256.c` | 20 of the 23 functions of `hal.h` (two are in `src/identity_ref.c`, one in `src/lin_driver/hal_lin_diag.c`), the start-up (`s12xet256_hw_init`), the interrupt services, the trap |
 | `src/s12xet256_reset.c` | the entry: masks interrupts, loads the stack, clears RAM around the start guard and the loader's handshake bytes, calls `main` |
 | `src/s12xet256_marker.c` | the loader's marker word, 0xABCD at 0xE7DE |
 | `src/s12xet256_isr.c` | thin interrupt wrappers |
@@ -240,6 +240,7 @@ python3 -I tools/s12xet256_build.py prepare ev OUTDIR --bench --pe3-high    # th
   takes every proximity sample as a connector coded 63 A (70 A on two wires) and never sees a connector removed: **a bench setting, never for a
   vehicle** ([CONFIGURATION.md](../../docs/CONFIGURATION.md)).
 - `--bench` also sets the pilot detector of that bench's boards: the SE board on PP1, the EV board on PP2.
+- `--bench` also offers Protocol Version 252, as `--version-252` does alone. Without either, the firmware offers 3 and 2.
 - `--pe3-high` (EV only, on that bench) drives PE3 high: the 5 V rail of the companion computer on the EV board, which otherwise loses power
   when the loader hands over.
 - Everything else is at its default: no charge LED, the contactor command kept in a variable.

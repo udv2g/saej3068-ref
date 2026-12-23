@@ -108,7 +108,7 @@ SCENARIOS = [(n, n, ()) for n in ("session", "se_starts_ver_in_time", "ev_ready_
                                   "schedule_frames", "ev_no_headers_s2_closed", "se_no_responses_contactor_closed", "se_no_responses_contactor_open", "se_silent_ev_from_plug_in",
                                   "ev_no_headers_s2_open", "cp_level_12_while_charging", "cp_level_0_while_charging", "identity_arrives", "checksum_faults",
                                   "se_restarts_on_ev_not_available", "se_init_restart_storm", "ev_restarts_on_se_not_available", "closing_times", "ev_stops_and_resumes", "se_stops",
-                                  "cp_glitch_is_ignored", "cp_level_9_stays", "schedule_repetition", "id_protocol", "id_content", "data_values", "data_pages_on_wire", "current_signals", "current_adaptation", "se_ramp_down", "se_resumes_during_ramp_down", "se_fault_stop", "se_keeps_ev_minimum", "ev_ramp_down", "session_end_by_user", "j3068_2_values", "j3072_pages_on_wire", "j3072_protocol", "se_power_outage", "replug", "signal_values", "init_handshake", "op_frames_by_version", "init_values_are_valid",
+                                  "j3072_times", "no_power_control_offered", "info_code_pages", "cp_glitch_is_ignored", "cp_level_9_stays", "schedule_repetition", "id_protocol", "id_content", "data_values", "data_pages_on_wire", "current_signals", "current_adaptation", "se_ramp_down", "se_resumes_during_ramp_down", "se_fault_stop", "se_keeps_ev_minimum", "ev_ramp_down", "session_end_by_user", "j3068_2_values", "j3072_pages_on_wire", "j3072_protocol", "se_power_outage", "replug", "signal_values", "init_handshake", "op_frames_by_version", "init_values_are_valid",
                                   "driver_counters", "console_commands")]
 SCENARIOS += [("current_coding_types_match", "current_coding", (48,)), ("coding_tracks_types_match", "coding_tracks", (48,)), ("plug_codings_reference", "plug_codings", (48,)), ("pwm_duty_cap_reference", "pwm_duty_cap", (32,)), ("ver_outcome_nominal", "ver_outcome", (0,)), ("init_outcome_nominal", "init_outcome", (0,)),
               ("rti_pass_0", "rti_pass_budget", (0,)), ("rti_pass_200", "rti_pass_budget", (200,)), ("rti_pass_400", "rti_pass_budget", (400,)),
@@ -209,11 +209,14 @@ OUTLET_63 = [("include/config.h", "#define SE_MAX_CURRENT_L 48", "#define SE_MAX
 CASE_C_63 = [e for e in OUTLET_63 if "SE_CONNTP" not in e[1]]   # the same ratings and coding, with the SE's J3068 AC6 connector (case C) and matching types
 SE_CONTACT_1_ONLY = ("src/lin-cp.c", "SeMaxAmpsL2[ch] = SP(SE_MAX_CURRENT_L,0); SeMaxAmpsL3[ch] = SP(SE_MAX_CURRENT_L,0);", "SeMaxAmpsL2[ch] = 0; SeMaxAmpsL3[ch] = 0;")
 # a fault of the EV for the Q3 variants: EvStatusInit = Complete written with the version choice, in schedule Ver
-EV_INIT_COMPLETE_IN_VER = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);",
-                           "        EvStatusVer[ch] = Complete;\n        LW(ch, l_u8, EvStatusInit, Complete);\n        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);")
+EV_INIT_COMPLETE_IN_VER = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        LW(ch, l_u8, EvConnectionType, EV_CONNTP);",
+                           "        EvStatusVer[ch] = Complete;\n        LW(ch, l_u8, EvStatusInit, Complete);\n        LW(ch, l_u8, EvConnectionType, EV_CONNTP);")
 # a fault of the EV for a Q3 variant: EvStatusVer = Error written with a valid choice
-EV_VER_ERROR_WITH_CHOICE = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);",
-                            "        EvStatusVer[ch] = Error2bit;\n        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);")
+EV_VER_ERROR_WITH_CHOICE = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        LW(ch, l_u8, EvConnectionType, EV_CONNTP);",
+                            "        EvStatusVer[ch] = Error2bit;\n        LW(ch, l_u8, EvConnectionType, EV_CONNTP);")
+# an SE that takes until 4 s after the start (3.8 s after the plug-in, Tver is 5 s) to complete the version selection; the EV made its choice at once. The EV's limits cannot be met
+SE_COMPLETES_VER_LATE = [("src/lin-cp.c", "              } else if (EvStatusVer[ch] == Complete) {\n", "              } else if (GetCurrentRTITime() < 4000U) {\n              } else if (EvStatusVer[ch] == Complete) {\n"),
+                         ("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 60")]
 VARIANTS = [
     # (name, [(file under lincp/, old text, new text)], scenario, args, ("fail", text of the failing check) or ("pass", None) or ("known", [texts]))
     ("tnolin_4_s", [("include/lin-cp.h", "#define  T_NOLIN       2*RTI_TICKS_PER_SECOND", "#define  T_NOLIN       4*RTI_TICKS_PER_SECOND")],
@@ -363,7 +366,7 @@ VARIANTS = [
                                                   "  if (v > hard) v = hard;                     /* safety: never above the limit */\n  if ((v > 0U) && (v < ev_min)) v = ev_min;\n")],
      "se_limits_below_ev_minimum", (0,), ("fail", "a safety limit of 10 A (a cable running hot): SeAvailableCurrentL1 should settle at 10 A")),
     ("se_ignores_the_fixed_load", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16"),
-                                   ("src/lin-cp.c", "  bool stop = check_remote_code(EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX) &&", "  bool stop = FALSE &&")],
+                                   ("src/lin-cp.c", "  bool stop = check_remote_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX) &&", "  bool stop = FALSE &&")],
      "se_limits_below_ev_minimum", (1,), ("fail", "with a fixed load (0x25) the SE did not write SeAvailableCurrentL1 = 0")),
     # the SE's PWM duty: at most the coding, at most 80 A (project decision, 2026-12-02); without the 80 A cap a 100 A request gave 100 % (no current)
     ("pwm_duty_100_a_no_coding", [("include/config.h", "#define SE_MAX_CURRENT_L 48", "#define SE_MAX_CURRENT_L 100"), ("include/config.h", "#define SE_MAX_CURRENT_N 48", "#define SE_MAX_CURRENT_N 100"), ("include/config.h", "#define SE_CONNECTOR_CODING_A 32", "#define SE_CONNECTOR_CODING_A 0")], "pwm_duty_cap", (80,), ("pass", None)),
@@ -398,6 +401,31 @@ VARIANTS = [
      "init_outcome", (3,), ("pass", None)),
     ("ev_needs_more_voltage_than_the_se_has", [("include/config.h", "#define EV_MIN_VOLTAGE_LL 2080", "#define EV_MIN_VOLTAGE_LL 2500"), ("include/config.h", "#define EV_MIN_VOLTAGE_LN 1200", "#define EV_MIN_VOLTAGE_LN 1500")],
      "init_outcome", (3,), ("pass", None)),
+    # 10.4.1.1 (project decision, 2026-12-06): the EV's Tinit runs from the first header of schedule Init, however long the SE took over Ver; and with Tinit armed at the EV's
+    # choice, as before 2026-12-23, the EV writes its Error too soon
+    ("ev_tinit_from_the_first_header_of_init", SE_COMPLETES_VER_LATE, "init_outcome", (3,), ("pass", None)),
+    ("ev_tinit_from_the_choice", SE_COMPLETES_VER_LATE + [("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        LW(ch, l_u8, EvConnectionType, EV_CONNTP);",
+      "        EvStatusVer[ch] = Complete;\n        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);\n        LW(ch, l_u8, EvConnectionType, EV_CONNTP);")],
+     "init_outcome", (3,), ("fail", "before Tinit (5 s) ran out")),
+    # the layer as config.h has it (the bench's build adds SUPPORT_PVERSION_252): both sides offer 3 and 2, and the session runs at 3
+    ("default_versions", [("include/config.h", "//#define SUPPORT_PVERSION_252", "#undef SUPPORT_PVERSION_252")], "op_frames_by_version", (3,), ("pass", None)),
+    # J3068/2 9.5.2.1: an EV that offers modes it cannot operate
+    ("ev_offers_power_modes", [("src/lin-cp.c", "  LW(ch, l_u16, EvPwrCtrlModesAvail, 0x0000); ", "  LW(ch, l_u16, EvPwrCtrlModesAvail, 0x0008); ")],
+     "no_power_control_offered", (), ("fail", "offer a mode or a unit scheme")),
+    # J3068/2 7.3.2, 7.3.16, 7.3.49: the certification times are numbers; copied as text on the way out or on the way in, a byte FF becomes 00
+    ("ev_update_time_sent_as_text", [("src/j3072_handler.c", "      source_ptr = (act_cert_xmit[ch]->t).EvUpdateTime;\n      is_string = FALSE;\n", "      source_ptr = (act_cert_xmit[ch]->t).EvUpdateTime;\n")],
+     "j3072_times", (), ("fail", "do not carry the port's time")),
+    ("se_update_time_received_as_text", [("src/j3072_handler.c", "      dest_ptr = (act_cert_rcv[ch]->t).SeUpdateTimeEVSE;\n      is_string = FALSE;\n", "      dest_ptr = (act_cert_rcv[ch]->t).SeUpdateTimeEVSE;\n")],
+     "j3072_times", (), ("fail", "SeUpdateTimeEVSE: the other side holds")),
+    # the receiver of the information codes: a page past its buffer is refused, and an empty list clears the codes of the one before
+    ("info_code_page_one_past_the_buffer", [("src/info_code_handler.c", "rcv_page >= RCV_BUFFER_SIZE / 6", "rcv_page > RCV_BUFFER_SIZE / 6")],
+     "info_code_pages", (), ("fail", "is past its buffer for complete")),
+    ("info_code_empty_list_not_compared", [("src/info_code_handler.c", "  /* an empty list too: the other side has cleared its last code */\n", "  if (info_codes_rcv_buff[ch][0] == RCV_INFOENTRY_EMPTY) return;\n")],
+     "info_code_pages", (), ("fail", "cleared its last code")),
+    # J3068 9.5.2.2: PWM after Tpwm_min to Tpwm_max (1.3 s to 1.5 s) without a LIN response; and with the 2 s of before 2026-12-23
+    ("pwm_fallback_time", [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#define PWM_CHARGE_ENABLE")], "pwm_fallback", (), ("pass", None)),
+    ("pwm_fallback_after_2_s", [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#define PWM_CHARGE_ENABLE"), ("src/pilot.c", "schedule_and_reset(T_PWM, ", "schedule_and_reset(2*RTI_TICKS_PER_SECOND, ")],
+     "pwm_fallback", (), ("fail", "not 1.3 to 1.5 s")),
 ]
 
 

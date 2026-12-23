@@ -147,6 +147,11 @@ void hal_delay_us(uint16_t us) {
 /* ---- pilot ---------------------------------------------------------------------------------------------------------------------------- */
 
 void hal_pilot_drive(uint8_t ch, hal_pilot_mode_t mode, uint8_t duty_percent) {
+#ifdef EV_CONFIG
+    (void)ch;            /* an EV never sources the pilot: PP4 and PP5 stay inputs and their PWM channels off */
+    (void)mode;
+    (void)duty_percent;
+#else
     uint8_t pin = BIT8(ch == CH_B ? BOARD_PTP_PWM_B : BOARD_PTP_PWM_A);   /* the PWM channel number is the pin number */
     switch (mode) {
         case HAL_PILOT_LOW:
@@ -169,6 +174,7 @@ void hal_pilot_drive(uint8_t ch, hal_pilot_mode_t mode, uint8_t duty_percent) {
             reg_clear(&S12G_PWME, pin);
             break;
     }
+#endif
 }
 
 void hal_ev_state_set(uint8_t ch, char state) {
@@ -327,16 +333,22 @@ void s12g96_cop_feed(void) {
 
 /* Every interrupt vector the port does not use leads here (s12g96_trap_isr; tools/gen_s12g96_prm.py --default-vector), and so do the unimplemented-opcode trap, SWI and
    XIRQ: the part has taken an interrupt nothing enabled or nothing can be assumed about, so the program's state is not to be trusted. Nothing here reads RAM or calls
-   anything. The outputs go to the levels the reset leaves them at (port T low: EV state pins at A, SE contactors open; the lock bridge coasting; the pilot pins
-   high with the PWM stopped: state A), and the part is reset at once: a value other than $55 and $AA written to CPMUARMCOP is a COP reset (S12CPMU 10.3.2.12), whose vector,
+   anything. The outputs go to the levels the reset leaves them at (port T low: EV state pins at A, SE contactors open; the lock bridge coasting; the SE's pilot pins
+   high with the PWM stopped: state A; an EV's are inputs and stay so, with its pilot switches off), and the part is reset at once: a value other than $55 and $AA written to CPMUARMCOP is a COP reset (S12CPMU 10.3.2.12), whose vector,
    like the clock monitor's, is the reset entry. The watchdog is on from the first thing hw_init does; if it were not, the part waits here for ever with its outputs safe. */
 void s12g96_trap_service(void) {
+#ifndef EV_CONFIG
     uint8_t pilot = (uint8_t)(BIT8(BOARD_PTP_PWM_A) | BIT8(BOARD_PTP_PWM_B));
+#endif
     uint8_t lock = (uint8_t)(BIT8(BOARD_PT0AD_RELAY_A_PLUS) | BIT8(BOARD_PT0AD_RELAY_A_MINUS) | BIT8(BOARD_PT0AD_RELAY_B_PLUS) | BIT8(BOARD_PT0AD_RELAY_B_MINUS));
     S12G_PTT = 0U;
     S12G_PT0AD = (uint8_t)(S12G_PT0AD & (uint8_t)~lock);
+#ifdef EV_CONFIG
+    S12G_PT0AD = (uint8_t)(S12G_PT0AD | (uint8_t)(BIT8(BOARD_PT0AD_PWM_ENABLE_A) | BIT8(BOARD_PT0AD_PWM_ENABLE_B)));   /* the pilot switches off */
+#else
     S12G_PTP = (uint8_t)(S12G_PTP | pilot);
     S12G_PWME = (uint8_t)(S12G_PWME & (uint8_t)~pilot);
+#endif
     S12G_CPMUARMCOP = 0x00U;
 #ifndef S12G96_HOST_REGFILE
     for (;;) {
@@ -379,10 +391,15 @@ static void io_init(void) {
     S12G_PTS = 0;
     S12G_DDRS = 0xF0U;
 
-    /* port P: pilot outputs high (so LIN is possible), the two detect inputs and the over-temperature input, the rest low */
+    /* port P: the SE's pilot outputs high (so LIN is possible); the EV sources no pilot, its two pins stay inputs. The two detect inputs and the over-temperature input, the rest low */
     unused_p = (uint8_t)(BIT8(6) | BIT8(1) | BIT8(0));
+#ifdef EV_CONFIG
+    S12G_PTP = 0;
+    S12G_DDRP = unused_p;
+#else
     S12G_PTP = (uint8_t)(BIT8(BOARD_PTP_PWM_A) | BIT8(BOARD_PTP_PWM_B));
     S12G_DDRP = (uint8_t)(BIT8(BOARD_PTP_PWM_A) | BIT8(BOARD_PTP_PWM_B) | unused_p);
+#endif
 
     /* port J: LIN enables on, wake and shutdown lines low; the sense pins are inputs in the EV, low outputs in the SE */
     S12G_PERJ = 0;
@@ -393,9 +410,13 @@ static void io_init(void) {
     S12G_DDRJ = 0xFFU;
 #endif
 
-    /* port AD: the 0AD half drives the lock H-bridge and the pilot switch enables (all low = lock coasting, switches enabled), the unused
-       1AD pins are outputs low, the four analog inputs (1AD0..3) have their digital input buffers off */
+    /* port AD: the 0AD half drives the lock H-bridge (low = coasting) and the enables of the two pilot switches: low = enabled in the SE; high in the EV, so
+       that no switch, if the board has them, connects the pilot to the +/-12 V supply. The unused 1AD pins are outputs low, the four analog inputs (1AD0..3) have their digital input buffers off */
+#ifdef EV_CONFIG
+    S12G_PT0AD = (uint8_t)(BIT8(BOARD_PT0AD_PWM_ENABLE_A) | BIT8(BOARD_PT0AD_PWM_ENABLE_B));
+#else
     S12G_PT0AD = 0;
+#endif
     S12G_DDR0AD = 0xFFU;
     S12G_PT1AD = 0;
     S12G_DDR1AD = 0xF0U;
@@ -405,10 +426,13 @@ static void io_init(void) {
 static void adc_init(void) {
     S12G_ATDCTL1 = (uint8_t)((0U << S12G_ATDCTL1_SRES_SHIFT) | S12G_ATDCTL1_SMP_DIS | 0x0FU);   /* 8-bit results, discharge before sampling, trigger channel at its reset value */
     S12G_ATDCTL3 = S12G_ATDCTL3_S1C;                                                             /* one conversion per sequence, left justified, no FIFO */
-    S12G_ATDCTL4 = (uint8_t)((7U << S12G_ATDCTL4_SMP_SHIFT) | (0U << S12G_ATDCTL4_PRS_SHIFT));   /* longest sample time (24 clocks), ATD clock = bus / 2 */
+    S12G_ATDCTL4 = (uint8_t)((7U << S12G_ATDCTL4_SMP_SHIFT) | (1U << S12G_ATDCTL4_PRS_SHIFT));   /* longest sample time (24 clocks), ATD clock = bus / 4 = 6 MHz (at most 8 MHz) */
 }
 
 static void pwm_init(void) {
+#ifdef EV_CONFIG
+    S12G_PWME = 0;                                                 /* no pilot output: every channel stays off */
+#else
     uint8_t both = (uint8_t)(BIT8(BOARD_PTP_PWM_A) | BIT8(BOARD_PTP_PWM_B));
     S12G_PWMPRCLK = (uint8_t)(3U << S12G_PWMPRCLK_PCKA_SHIFT);   /* clock A = bus / 8 */
     S12G_PWMSCLA = 15U;                                            /* scaled clock A = A / (2 * 15) */
@@ -420,6 +444,7 @@ static void pwm_init(void) {
     S12G_PWMDTY5 = 50U;
     S12G_PWMPOL = both;                                            /* the pin is high for the first part of the period */
     S12G_PWME = 0;                                                 /* stopped: the pilot pins are driven by the port until hal_pilot_drive() says otherwise */
+#endif
 }
 
 static void timer_init(void) {

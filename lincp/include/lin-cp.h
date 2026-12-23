@@ -11,8 +11,6 @@
 #include "lin_app_names.h" /* the generated names and the l_* API (l_sch_tick etc.); lin_cfg.h comes with it */
 #include "lincp_frame_ids.h" /* compile-time guard: generated frame identifiers against the standard's (J3068/1 5.2: EvID 0x0F, SeID 0x10) */
 
-#define LIN_DETECT_TIMEOUT 2000
-
 typedef enum {StartNull, RunNull, StartVer, RunVer, StartInit, RunInit, StartOp, RunOp, 
       StartErr, RunErr, StartSleep, RunSleep} SCHEDULE_PICKER;
 
@@ -54,7 +52,7 @@ void PrintLinCPStatus(uint8_t ch);
 #define  T_SESTART     RTI_TICKS_PER_SECOND/2     //  R#:9.4.1.2                 SE max time to start LIN Schedule
 #define  T_EVSTART     1*RTI_TICKS_PER_SECOND     //  R#:9.4.1.3                 EV max time to start responding
 #define  T_PWM         (1*RTI_TICKS_PER_SECOND\
-                       +RTI_TICKS_PER_SECOND/10)  //  R#:9.5.4.1                 SE max time to establish LIN-CP
+                       +4*RTI_TICKS_PER_SECOND/10) // R#:9.5.2.2                 SE time to attempt LIN-CP before switching to PWM-CP (Tpwm_min 1.3 s, Tpwm_max 1.5 s; PWM_CHARGE_ENABLE only)
 #define  T_EVCLOSE     3*RTI_TICKS_PER_SECOND     //  R#:9.7.2.4                 EV max time to close S2
 #define  T_SECLOSE     3*RTI_TICKS_PER_SECOND     //  R#:9.7.2.5                 SE max time to close the Contactor
 #define  T_GLITCH      1*RTI_TICKS_PER_SECOND     //  R#:9.7.2.6   R#:9.7.2.7    SE or EV time to ignore CP level glitch

@@ -413,6 +413,13 @@ static void test_atomics_and_identity(void) {
     CHECK(flags == 0x84 && s12xet256_host_i_masked == 0, "set bits");
     for (i = 0; i < (int)HAL_IDENTITY_COUNT; i++) CHECK(hal_identity_string((hal_identity_t)i) != 0, "identity %d", i);
     CHECK(hal_identity_string(HAL_IDENTITY_COUNT) == 0, "out of range");
+    for (i = 0; i < (int)HAL_TIME_COUNT; i++) {   /* the reference identity has no times: Not Available in all seven bytes */
+        uint8_t t[HAL_CERT_TIME_BYTES + 1], k, set = 0;
+        for (k = 0; k <= HAL_CERT_TIME_BYTES; k++) t[k] = 0x5A;
+        hal_certification_time((hal_cert_time_t)i, t);
+        for (k = 0; k < HAL_CERT_TIME_BYTES; k++) if (t[k] == 0xFF) set++;
+        CHECK(set == HAL_CERT_TIME_BYTES && t[HAL_CERT_TIME_BYTES] == 0x5A, "certification time %d", i);
+    }
 }
 
 static void test_trap(void) {

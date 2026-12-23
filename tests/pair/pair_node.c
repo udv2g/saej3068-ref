@@ -45,6 +45,17 @@ static void n_poke_selected_version(uint8_t v) {
     l_u8_wr_LI0_SeSelectedVersion(v);
 #endif
 }
+static void n_poke_info_page(unsigned page, const unsigned char e[6]) {
+#ifdef ROLE_EV
+    l_u8_wr_LI0_EvInfoPageNumber(page);
+    l_u8_wr_LI0_EvInfoEntry1(e[0]); l_u8_wr_LI0_EvInfoEntry2(e[1]); l_u8_wr_LI0_EvInfoEntry3(e[2]);
+    l_u8_wr_LI0_EvInfoEntry4(e[3]); l_u8_wr_LI0_EvInfoEntry5(e[4]); l_u8_wr_LI0_EvInfoEntry6(e[5]);
+#else
+    l_u8_wr_LI0_SeInfoPageNumber(page);
+    l_u8_wr_LI0_SeInfoEntry1(e[0]); l_u8_wr_LI0_SeInfoEntry2(e[1]); l_u8_wr_LI0_SeInfoEntry3(e[2]);
+    l_u8_wr_LI0_SeInfoEntry4(e[3]); l_u8_wr_LI0_SeInfoEntry5(e[4]); l_u8_wr_LI0_SeInfoEntry6(e[5]);
+#endif
+}
 static void n_cpu_busy_us(unsigned us) {
 #ifdef PAIR_REAL_DRIVER
     sim_cpu_busy_until(vb_now_ns() + (vb_time_t)us * 1000ULL);
@@ -162,18 +173,20 @@ static unsigned n_data_rx(unsigned seed, char *bad, unsigned bad_size, unsigned 
 /* ---- the J3072 certification values -----------------------------------------------------------------------------------------------------------------------------------
    The structures of the layer's j3072_handler.c are not in a header; these are copies (the layer's types must be laid out exactly like them: a difference shows as values that do not arrive in pair_main.c). */
 typedef struct { uint16_t EvPwrCtrlModesSpt, EvSupGridCode1, EvVRefL1N, EvVRefLL, EvWMaxRtg, EvVAMaxRtg, EvIvarMaxRtg, EvAvarMaxRtg, EvChaWMaxRtg, EvChaVAMaxRtg; } t_ev_cert_vars;
-typedef struct { uint8_t EvInverterSMN[33], EvCertificationDate[8], EvUpdateTime[8]; } t_ev_cert_strings;
+typedef struct { uint8_t EvInverterSMN[33]; } t_ev_cert_strings;
+typedef struct { uint8_t EvCertificationDate[7], EvUpdateTime[7]; } t_ev_cert_times;
 typedef struct {
     uint16_t SePwrCtrlModesSpt, SeWMaxEVSE, SeChaWMaxEVSE, SeIvarMaxEVSE, SeAvarMaxEVSE;
     uint8_t SeFreqOver1FreqA; uint16_t SeFreqOver1TimeA; uint8_t SeFreqOver2FreqA; uint16_t SeFreqOver2TimeA;
     uint8_t SeFreqUnder1FreqA; uint16_t SeFreqUnder1TimeA; uint8_t SeFreqUnder2FreqA; uint16_t SeFreqUnder2TimeA;
     uint16_t SeLV3hLV2lLNA, SeLV3TimeA, SeLV2hLV1lLNA, SeLV2TimeA, SeLV1hLNA, SeLV1TimeA, SeHV1lLNA, SeHV1TimeA, SeHV1hHV2lLNA, SeHV2TimeA;
 } t_se_cert_vars;
-typedef struct { uint8_t SeUpdateTimeEVSE[8]; } t_se_cert_strings;
-typedef struct { t_ev_cert_strings s; t_ev_cert_vars v; } t_ev_cert;
-typedef struct { t_se_cert_strings s; t_se_cert_vars v; } t_se_cert;
+typedef struct { uint8_t SeUpdateTimeEVSE[7]; } t_se_cert_times;
+typedef struct { t_ev_cert_strings s; t_ev_cert_times t; t_ev_cert_vars v; } t_ev_cert;
+typedef struct { t_se_cert_times t; t_se_cert_vars v; } t_se_cert;
 #ifdef ROLE_EV
 typedef t_ev_cert t_own_cert;
+extern t_se_cert *inact_cert_rcv[2];
 extern t_ev_cert *act_cert_xmit[2], *inact_cert_xmit[2];
 #define CERT_VARS(T, f, std) { #f, std, (unsigned)offsetof(T, v.f), (unsigned)sizeof(((T *)0)->v.f), 0 }
 #define CERT_STR(T, f, std) { #f, std, (unsigned)offsetof(T, s.f), (unsigned)sizeof(((T *)0)->s.f), 1 }
@@ -181,10 +194,11 @@ static const struct { const char *name, *std; unsigned off, size; int is_string;
     CERT_VARS(t_ev_cert, EvPwrCtrlModesSpt, "EvPwrCtrlModesSpt"), CERT_VARS(t_ev_cert, EvSupGridCode1, "EvSupGridCode1"), CERT_VARS(t_ev_cert, EvVRefL1N, "EvVRefL1N"), CERT_VARS(t_ev_cert, EvVRefLL, "EvVRefLL"),
     CERT_VARS(t_ev_cert, EvWMaxRtg, "EvWMaxRtg"), CERT_VARS(t_ev_cert, EvVAMaxRtg, "EvVAMaxRtg"), CERT_VARS(t_ev_cert, EvIvarMaxRtg, "EvIvarMaxRtg"), CERT_VARS(t_ev_cert, EvAvarMaxRtg, "EvAvarMaxRtg"),
     CERT_VARS(t_ev_cert, EvChaWMaxRtg, "EvChaWMaxRtg"), CERT_VARS(t_ev_cert, EvChaVAMaxRtg, "EvChaVAMaxRtg"),
-    CERT_STR(t_ev_cert, EvInverterSMN, "EvInverterSMN"), CERT_STR(t_ev_cert, EvCertificationDate, "EvCertificationDate"), CERT_STR(t_ev_cert, EvUpdateTime, "EvUpdateTime"),
+    CERT_STR(t_ev_cert, EvInverterSMN, "EvInverterSMN"),
 };
 #else
 typedef t_se_cert t_own_cert;
+extern t_ev_cert *inact_cert_rcv[2];
 extern t_se_cert *act_cert_xmit[2], *inact_cert_xmit[2];
 #define CERT_VARS(T, f, std) { #f, std, (unsigned)offsetof(T, v.f), (unsigned)sizeof(((T *)0)->v.f), 0 }
 #define CERT_STR(T, f, std) { #f, std, (unsigned)offsetof(T, s.f), (unsigned)sizeof(((T *)0)->s.f), 1 }
@@ -195,7 +209,7 @@ static const struct { const char *name, *std; unsigned off, size; int is_string;
     CERT_VARS(t_se_cert, SeFreqUnder1TimeA, "SeFreqUnder1TimeA"), CERT_VARS(t_se_cert, SeFreqUnder2FreqA, "SeFreqUnder2FreqA"), CERT_VARS(t_se_cert, SeFreqUnder2TimeA, "SeFreqUnder2TimeA"),
     CERT_VARS(t_se_cert, SeLV3hLV2lLNA, "SeLV3hLV2lNLA"), CERT_VARS(t_se_cert, SeLV3TimeA, "SeLV3TimeA"), CERT_VARS(t_se_cert, SeLV2hLV1lLNA, "SeLV2hLV1lNLA"), CERT_VARS(t_se_cert, SeLV2TimeA, "SeLV2TimeA"),
     CERT_VARS(t_se_cert, SeLV1hLNA, "SeLV1hNLA"), CERT_VARS(t_se_cert, SeLV1TimeA, "SeLV1TimeA"), CERT_VARS(t_se_cert, SeHV1lLNA, "SeHV1lLNA"), CERT_VARS(t_se_cert, SeHV1TimeA, "SeHV1TimeA"),
-    CERT_VARS(t_se_cert, SeHV1hHV2lLNA, "SeHV1hHV2lLNA"), CERT_VARS(t_se_cert, SeHV2TimeA, "SeHV2TimeA"), CERT_STR(t_se_cert, SeUpdateTimeEVSE, "SeUpdateTimeEVSE"),
+    CERT_VARS(t_se_cert, SeHV1hHV2lLNA, "SeHV1hHV2lLNA"), CERT_VARS(t_se_cert, SeHV2TimeA, "SeHV2TimeA"),
 };
 #endif
 #define N_CERT_FIELDS (sizeof CERT_FIELDS / sizeof CERT_FIELDS[0])
@@ -221,8 +235,37 @@ static void n_cert_tx(unsigned seed) {
         if (inact_cert_xmit[ch]) cert_fill(inact_cert_xmit[ch], seed);
     }
 }
+/* the three times are the port's (hal_certification_time()), not the application's: cert_tx() leaves them alone, and what must be on the wire is the number the
+   host port was given (ports/host/hal_host.h) */
+static int n_cert_time(const char *std_name, unsigned long long *v) {
+#ifdef ROLE_EV
+    if (strcmp(std_name, "EvCertificationDate") == 0) { *v = HAL_HOST_EV_CERTIFICATION_TIME; return 1; }
+    if (strcmp(std_name, "EvUpdateTime") == 0) { *v = HAL_HOST_EV_UPDATE_TIME; return 1; }
+#else
+    if (strcmp(std_name, "SeUpdateTimeEVSE") == 0) { *v = HAL_HOST_SE_UPDATE_TIME; return 1; }
+#endif
+    return 0;
+}
+/* what the layer holds of the peer's times, read least significant byte first */
+static int n_cert_time_rx(const char *std_name, unsigned long long *v) {
+    const uint8_t *p = NULL;
+    unsigned i;
+    if (!inact_cert_rcv[0]) return 0;
+#ifdef ROLE_EV
+    if (strcmp(std_name, "SeUpdateTimeEVSE") == 0) p = inact_cert_rcv[0]->t.SeUpdateTimeEVSE;
+#else
+    if (strcmp(std_name, "EvCertificationDate") == 0) p = inact_cert_rcv[0]->t.EvCertificationDate;
+    if (strcmp(std_name, "EvUpdateTime") == 0) p = inact_cert_rcv[0]->t.EvUpdateTime;
+#endif
+    if (!p) return 0;
+    *v = 0;
+    for (i = 0; i < 7U; i++) *v |= (unsigned long long)p[i] << (8U * i);
+    return 1;
+}
 static int n_cert_expect(const char *std_name, unsigned seed, unsigned long *v) {
     unsigned i;
+    unsigned long long t;
+    if (n_cert_time(std_name, &t)) { *v = (unsigned long)t; return 1; }
     for (i = 0; i < N_CERT_FIELDS; i++) {
         if (strcmp(CERT_FIELDS[i].std, std_name) != 0) continue;
         if (CERT_FIELDS[i].is_string) return 2;
@@ -320,6 +363,6 @@ static int n_pwm_duty_for(unsigned amps) {
 #endif
 
 const pair_node_t *PAIR_NODE_GETTER(void) {
-    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_pwm_duty_for };
+    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_pwm_duty_for };
     return &node;
 }

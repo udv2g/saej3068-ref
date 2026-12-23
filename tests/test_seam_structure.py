@@ -42,7 +42,7 @@ HAL_CORE = {"hal_irq_save", "hal_irq_restore", "hal_test_and_set", "hal_set_bits
             "hal_lin_diag_get"}
 HAL_J3068 = {"hal_pilot_drive", "hal_ev_state_set", "hal_pilot_sample", "hal_prox_sample", "hal_counter_hz", "hal_pilot_edge_arm",
              "hal_pilot_edge_disarm", "hal_pilot_window_restart", "hal_contactor_set", "hal_charge_led_set", "hal_vmu_wakeup_set",
-             "hal_lock_drive", "hal_lock_sense_locked", "hal_identity_string"}
+             "hal_lock_drive", "hal_lock_sense_locked", "hal_identity_string", "hal_certification_time"}
 
 
 def hal_declarations(name=None):

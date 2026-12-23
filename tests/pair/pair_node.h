@@ -30,7 +30,7 @@ typedef struct {
     void (*data_tx)(unsigned seed);          /* the application writes the data-stage values of the next cycle (a pattern per seed, every byte different) into the layer's inactive transmit buffer */
     unsigned (*data_rx)(unsigned seed, char *bad, unsigned bad_size, unsigned *total);  /* how many fields of the peer's data the layer holds as the peer's data_tx(seed) wrote them; the others by name, got/wanted */
     void (*cert_tx)(unsigned seed);          /* the application writes the J3072 certification values (a pattern per seed) into both of the layer's transmit buffers */
-    int (*cert_expect)(const char *std_name, unsigned seed, unsigned long *v);   /* 1: a number the layer holds and cert_tx(seed) gave this value; 2: a string it holds (pair_cert_char gives its characters); 0: the layer has no such field */
+    int (*cert_expect)(const char *std_name, unsigned seed, unsigned long *v);   /* 1: a number the layer holds: the value cert_tx(seed) gave it, or for a time the one the host port reports (HAL_HOST_*_TIME); 2: a string it holds (pair_cert_char gives its characters); 0: the layer has no such field */
     int (*data_expect)(const char *std_name, unsigned seed, unsigned long *v);
     int (*avail_amps)(unsigned contact);
     unsigned long (*ram_clear)(void);
@@ -38,6 +38,8 @@ typedef struct {
     int (*set_coding)(unsigned amps);         /* SE: lincp_se_set_connector_coding(0, amps), 1 if taken; EV: -1 */
     int (*set_safety_limit)(unsigned amps);   /* SE: lincp_se_set_safety_limit(0, amps), 1 if taken (255 removes it); EV, or a layer without it: 0 / -1 */
     int (*set_fixed_load)(int needs);         /* EV: lincp_ev_set_fixed_load(0, needs), 1 if taken; SE, or a layer without it: 0 / -1 */
+    void (*poke_info_page)(unsigned page, const unsigned char entry[6]);   /* write the node's own information-code page signals (EvInfoList or SeInfoList), as a peer with a list of its own would */
+    int (*cert_time_rx)(const char *std_name, unsigned long long *v);      /* 1: the certification time the layer holds as received from the peer; 0: not a time of the peer's */
     int (*pwm_duty_for)(unsigned amps);       /* SE: the PWM duty (%) evse_set_c() gives a request of `amps` on a copy of channel 0's state (nothing of the node changes); EV: -1 */
 } pair_node_t;
 

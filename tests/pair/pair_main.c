@@ -528,7 +528,7 @@ static void sc_ev_ready_in_time(void) {
         CHECK((sig(f1, "EvStatusVer") == 0 || (sig(f1, "EvStatusVer") == 1 && sig(f1, "EvSelectedVersion") != 0xFFU)) && sig(f1, "EvStatusInit") == 0 && sig(f1, "EvStatusOp") == 0,
               "first EvVersionList: statuses %u %u %u, start values are 0 0 0 (or Complete 0 0 with the choice)", sig(f1, "EvStatusVer"), sig(f1, "EvStatusInit"), sig(f1, "EvStatusOp"));
         CHECK(sig(f1, "EvResponseError") == 0, "first EvVersionList: EvResponseError %u, its start value is 0", sig(f1, "EvResponseError"));
-        CHECK(sig(f1, "EvSelectedVersion") == 0xFFU || sig(f1, "EvSelectedVersion") == 0x02U || sig(f1, "EvSelectedVersion") == 0xFCU, "first EvVersionList: EvSelectedVersion %02X", sig(f1, "EvSelectedVersion"));
+        CHECK(sig(f1, "EvSelectedVersion") == 0xFFU || sig(f1, "EvSelectedVersion") == 0x02U || sig(f1, "EvSelectedVersion") == 0x03U || sig(f1, "EvSelectedVersion") == 0xFCU, "first EvVersionList: EvSelectedVersion %02X", sig(f1, "EvSelectedVersion"));
     }
 }
 
@@ -980,7 +980,8 @@ static void sc_ev_waits_for_tver(void) {
 /* REQ: J3068 10.4.1.1, J3068 10.4.2.1, J3068 9.6.2.3, J3068 9.6.3.1 */
 static void sc_init_outcome(void) {
     /* argument as above, for SeStatusInit and EvStatusInit within Tinit (5 s) of the start of the Init schedule */
-    unsigned long t_init, t_se_err, t_ev_err, t_se_ok, t_ev_ok;
+    unsigned long t_init, t_header, t_se_err, t_ev_err, t_se_ok, t_ev_ok;
+    const vb_frame_t *f_init;
     bench_start(200);
     run_ms(12000);
     t_init = when('P', 5, 0);   /* RunInit */
@@ -993,7 +994,13 @@ static void sc_init_outcome(void) {
     INFO("Init started %.3f s; SeStatusInit Error at %.3f s, EvStatusInit Error at %.3f s, SeStatusInit Complete at %.3f s, EvStatusInit Complete at %.3f s", t_init / 1e6, t_se_err / 1e6, t_ev_err / 1e6, t_se_ok / 1e6, t_ev_ok / 1e6);
     if (g_param & 1U) CHECK(t_se_err != 0 && t_se_err <= t_init + 5100000UL, "the SE did not write SeStatusInit = Error within Tinit (5 s) of the start of Init (%.3f s)", t_se_err / 1e6);
     else CHECK(t_se_err == 0, "the SE wrote SeStatusInit = Error at %.3f s", t_se_err / 1e6);
-    if (g_param & 2U) CHECK(t_ev_err != 0 && t_ev_err <= t_init + 5100000UL, "the EV did not write EvStatusInit = Error within Tinit (5 s) of the start of Init (%.3f s)", t_ev_err / 1e6);
+    f_init = first_frame(2, 0, 0);      /* SeStatus opens schedule Init (Table 13) */
+    t_header = f_init ? frame_start_us(f_init) : 0;
+    /* the EV's Tinit runs from the first header of Init (project decision, 2026-12-06); on the wire the Error comes up to one Init cycle (94 ms) and one pass of the layer after it */
+    if (g_param & 2U) {
+        CHECK(t_ev_err != 0 && t_ev_err <= t_header + 5200000UL, "the EV did not write EvStatusInit = Error within Tinit (5 s) of the start of Init (%.3f s)", t_ev_err / 1e6);
+        CHECK(t_ev_err == 0 || t_ev_err >= t_header + 5000000UL, "10.4.1.1: the EV wrote EvStatusInit = Error %.3f s after the first header of Init, before Tinit (5 s) ran out", (t_ev_err - t_header) / 1e6);
+    }
     else CHECK(t_ev_err == 0, "the EV wrote EvStatusInit = Error at %.3f s", t_ev_err / 1e6);
     if (g_param) CHECK(t_se_ok == 0, "the SE wrote SeStatusInit = Complete although initialisation failed (9.6.2.3)");
     else CHECK(t_se_ok != 0, "the SE never wrote SeStatusInit = Complete");
@@ -1024,7 +1031,7 @@ static void sc_se_restarts_on_ev_not_available(void) {
     }
 }
 
-/* REQ: J3068 9.4.1.2, 10.4.2.1 */
+/* REQ: J3068 9.4.1.2, J3068 10.4.2.1 */
 static void sc_se_init_restart_storm(void) {
     /* An EV that sends the SE back from Initialization to Ver over and over (here its EvSelectedVersion goes to Not Available each time the SE reaches
        Init), for longer than Tinit (5 s) after the first Init. Each restart is a new control sequence (9.4.1.2), so a Tinit of an earlier sequence must not
@@ -2337,8 +2344,8 @@ static void sc_j3072_pages_on_wire(void) {
                     for (k = 0; k < nchar; k++) {
                         unsigned ci = (unsigned)d->str_first + k;
                         unsigned char c = f->bytes[1U + d->byte + k];
-                        /* the SMN has 32 characters, the date and the time 7 (the 8th byte of their buffers is the terminator); past the end of the string a byte is 00 (8.4.1.2) or Not Available */
-                        unsigned maxc = strcmp(d->name, "EvInverterSMN") == 0 ? 32U : 7U;
+                        /* the SMN, the one string of these pages, has 32 characters; past the end of the string a byte is 00 (8.4.1.2) or Not Available */
+                        unsigned maxc = 32U;
                         if (ci < maxc ? c != pair_cert_char(ci, 7) : (c != 0x00 && c != 0xFF)) bad = 1;
                     }
                     if (bad) { bad_text[role]++; if (strlen(first_bad[role]) < 300U) { char one[100]; snprintf(one, sizeof one, "%spage %u %s: characters differ", first_bad[role][0] ? "; " : "", pg, d->name); strcat(first_bad[role], one); } }
@@ -2365,6 +2372,148 @@ static void sc_j3072_pages_on_wire(void) {
         CHECK(bad_value[role] + bad_text[role] == 0, "%s: %u certification field values differ from what the application wrote, at the table's position: %s", who, bad_value[role] + bad_text[role], first_bad[role]);
         CHECK(bad_unused[role] == 0, "%s: %u bytes of certification pages that no field of the table covers are not Not Available (FF)", who, bad_unused[role]);
     }
+}
+
+/* The three times of the certification pages are 56-bit numbers (J3068/2 7.3.2, 7.3.16, 7.3.49): page and position from the oracle's table, the number from the host port, whose times have no two
+   bytes alike, so another byte order, a lost byte or a copy that stops at a zero shows. Byte A is the least significant (docs/CONFORMANCE.md, Readings). And the peer holds the same number. */
+/* REQ: J3068/2 7.3.2, J3068/2 7.3.16, J3068/2 7.3.49 */
+static void sc_j3072_times(void) {
+    static const struct { const char *name; unsigned sender; unsigned long long value; } T[] = {
+        { "EvCertificationDate", EV_N, HAL_HOST_EV_CERTIFICATION_TIME }, { "EvUpdateTime", EV_N, HAL_HOST_EV_UPDATE_TIME }, { "SeUpdateTimeEVSE", SE_N, HAL_HOST_SE_UPDATE_TIME } };
+    unsigned k, i, b;
+    unsigned long n, j;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(8000);
+    CHECK(strstr(nodes[SE_N]->hal->console, "CERT COMPLETE") != NULL && strstr(nodes[EV_N]->hal->console, "CERT COMPLETE") != NULL, "the certification exchange did not complete");
+    n = vb_frame_count(0);
+    for (k = 0; k < sizeof T / sizeof T[0]; k++) {
+        const oracle_certfield_t *d = NULL;
+        unsigned long long held = 0;
+        unsigned pages = 0, bad = 0;
+        for (i = 0; i < ORACLE_CERT_FIELD_COUNT; i++) if (strcmp(ORACLE_CERT_FIELDS[i].name, T[k].name) == 0) d = &ORACLE_CERT_FIELDS[i];
+        CHECK(d != NULL && d->width == 56U && d->byte == 0U && d->str_first < 0, "%s is not a 56-bit number in bytes A to G in the oracle", T[k].name);
+        if (!d) continue;
+        for (j = 0; j < n; j++) {
+            const vb_frame_t *f = vb_frame(0, j);
+            unsigned long long v = 0;
+            if (f->id != (T[k].sender == EV_N ? 23 : 24) || !f->nbytes || f->bytes[0] != d->page) continue;
+            pages++;
+            for (b = 0; b < 7U; b++) v |= (unsigned long long)f->bytes[1U + b] << (8U * b);
+            if (v != T[k].value) { if (!bad) INFO("%s: page %u carries %014llX", T[k].name, d->page, v); bad++; }
+        }
+        CHECK(pages > 0, "page %u (%s) was never sent", d->page, T[k].name);
+        CHECK(bad == 0, "%s: %u of %u pages do not carry the port's time %014llX, least significant byte in byte A", T[k].name, bad, pages, T[k].value);
+        CHECK(nodes[T[k].sender == EV_N ? SE_N : EV_N]->cert_time_rx(T[k].name, &held) == 1 && held == T[k].value, "%s: the other side holds %014llX, sent was %014llX", T[k].name, held, T[k].value);
+    }
+}
+
+/* Neither role implements power control, so the EV offers none: no mode (J3068/2 9.5.2.1), no unit scheme (6.1.8: with a Target mode only), and it acknowledges no mode, from
+   its first EvModeCtrl to the end, the identification and certification exchanges completed in between. */
+/* REQ: J3068/2 9.5.2.1 */
+static void sc_no_power_control_offered(void) {
+    unsigned long n, i, frames = 0, bad = 0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(12000);
+    CHECK(strstr(nodes[EV_N]->hal->console, "ID COMPLETE") != NULL && strstr(nodes[EV_N]->hal->console, "CERT COMPLETE") != NULL, "the EV did not complete the identification and certification exchanges");
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned modes, units, ack;
+        if (f->id != 21 || !f->nbytes) continue;
+        frames++;
+        modes = sig(f, "EvPwrCtrlModesAvail"); units = sig(f, "EvPwrCtrlUnitsAvail"); ack = sig(f, "EvPwrCtrlModeAck");
+        if (modes != 0U || units != 0xFFFFU || ack != 0xFFU) { if (!bad) INFO("at %.3f s: EvPwrCtrlModesAvail %04X, EvPwrCtrlUnitsAvail %04X, EvPwrCtrlModeAck %02X", frame_start_us(f) / 1e6, modes, units, ack); bad++; }
+    }
+    INFO("%lu EvModeCtrl responses", frames);
+    CHECK(frames > 20, "too few EvModeCtrl responses (%lu)", frames);
+    CHECK(bad == 0, "9.5.2.1: %lu of %lu EvModeCtrl responses offer a mode or a unit scheme, or acknowledge a mode, that the EV cannot operate", bad, frames);
+}
+
+/* The information-code list is the other side's: it chooses the page numbers. `from` sends its list as given here until `count` pages have gone out, one after the other. */
+static void send_info_pages(unsigned from, unsigned count, unsigned code, unsigned last_code) {
+    unsigned p, id = from == EV_N ? 12U : 11U;
+    for (p = 0; p < count; p++) {
+        unsigned char e[6];
+        unsigned long before = vb_frame_count(0), limit = t_us + 1000000UL, i;
+        int sent = 0;
+        memset(e, (int)code, sizeof e);
+        if (p + 1U == count) { memset(e, 0xFF, sizeof e); e[0] = (unsigned char)last_code; }
+        while (!sent && t_us < limit) {
+            nodes[from]->poke_info_page(p, e);   /* at every step: the layer writes its own page to the signals after each transmission */
+            step();
+            if (t_us % 1000UL) continue;         /* the log of frames is read once a millisecond */
+            for (i = vb_frame_count(0); i > before && i + 2U > vb_frame_count(0) && !sent; i--) {
+                const vb_frame_t *f = vb_frame(0, i - 1U);
+                if (f->id == id && f->nbytes == 9 && f->bytes[1] == p && f->bytes[2] == e[0]) sent = 1;
+            }
+        }
+        CHECK(sent, "information-code page %u of the %s did not go out", p, nodes[from]->name);
+    }
+}
+static unsigned count_of(const char *text, const char *what) {
+    unsigned n = 0;
+    const char *p;
+    for (p = strstr(text, what); p; p = strstr(p + 1, what)) n++;
+    return n;
+}
+
+/* what the ported layer does: a list one page longer than the receiver's buffer (18 pages in an EV, 12 in an SE) is not stored past its end, does not complete, and
+   leaves the session as it was; and a peer that clears its last code is reported as doing so */
+static void sc_info_code_pages(void) {
+    unsigned from;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(1000);
+    for (from = 0; from < 2; from++) {
+        unsigned to = from == EV_N ? SE_N : EV_N, room = to == SE_N ? 12U : 18U;
+        const char *who = from == EV_N ? "E" : "S";
+        hal_host_t *h = nodes[to]->hal;
+        char set1[20], set2[20], clear2[20];
+        snprintf(set1, sizeof set1, ">IA:%s:26:S#", who);
+        snprintf(set2, sizeof set2, ">IA:%s:2A:S#", who);
+        snprintf(clear2, sizeof clear2, ">IA:%s:2A:C#", who);
+        /* the page numbers 0 to `room`: the last is one past the buffer and its last entry is Empty, which ends a list */
+        h->console_len = 0; h->console[0] = '\0';
+        send_info_pages(from, room + 1U, 0x26, 0x2A);
+        run_ms(100);
+        CHECK(count_of(h->console, set1) == 0 && count_of(h->console, set2) == 0, "the %s took a list whose last page (%u) is past its buffer for complete: \"%.60s\"", nodes[to]->name, room, h->console);
+        run_ms(500);                                   /* the sender's own list again */
+        CHECK(count_of(h->console, ">IA:") == 0, "the %s reported codes after the list it had to drop: \"%.60s\"", nodes[to]->name, h->console);
+        /* a list of one code, then the sender's own list, which is empty: the code is reported set, then cleared */
+        h->console_len = 0; h->console[0] = '\0';
+        send_info_pages(from, 1U, 0x26, 0x2A);
+        run_ms(100);
+        CHECK(count_of(h->console, set2) == 1, "the %s did not report the code 2A of the %s: \"%.60s\"", nodes[to]->name, nodes[from]->name, h->console);
+        run_ms(1000);
+        CHECK(count_of(h->console, clear2) == 1, "the %s did not report that the %s cleared its last code: \"%.60s\"", nodes[to]->name, nodes[from]->name, h->console);
+        CHECK(count_of(h->console, ">IA:") == 2, "the %s reported more than one code set and cleared: \"%.120s\"", nodes[to]->name, h->console);
+    }
+    CHECK(nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C' && nodes[SE_N]->schedule_picker(0) == PICKER_RUN_OP, "charging did not go on");
+}
+
+/* An SE built with PWM_CHARGE_ENABLE and an EV that never answers on LIN: the SE goes on with version selection for Tpwm_min (1.3 s) to Tpwm_max (1.5 s) after its first
+   header, then offers PWM (tests/test_pair_bench.py, the variant "pwm_fallback_time"). */
+/* REQ: J3068 9.5.2.2 */
+static void sc_pwm_fallback(void) {
+    unsigned long t_first, t_pwm, n, i, t_last = 0;
+    const vb_frame_t *f0;
+    bench_start(200);
+    vb_set_mute(1, 1);        /* the EV never answers */
+    run_ms(5000);
+    f0 = first_frame(0, 0, 0);
+    CHECK(f0 != NULL, "no header from the SE");
+    if (!f0) return;
+    t_first = frame_start_us(f0);
+    t_pwm = when('M', HAL_PILOT_PWM, t_first);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) t_last = frame_start_us(vb_frame(0, i));
+    CHECK(t_pwm != 0, "9.5.2.2: the SE did not offer PWM");
+    if (!t_pwm) return;
+    INFO("first header %.3f s, last header %.3f s after it, PWM %.3f s after it", t_first / 1e6, (t_last - t_first) / 1e6, (t_pwm - t_first) / 1e6);
+    CHECK(t_pwm >= t_first + 1300000UL && t_pwm <= t_first + 1500000UL, "9.5.2.2: the SE switched to PWM %.3f s after its first header, not 1.3 to 1.5 s", (t_pwm - t_first) / 1e6);
+    CHECK(t_last >= t_first + 1300000UL - 100000UL && t_last <= t_pwm, "the SE's last header came %.3f s after its first: version selection goes on until the switch and stops there", (t_last - t_first) / 1e6);
 }
 
 /* the distinct values a signal takes in the responses of its frame from `first` on (up to 8 are kept), and whether the frame was ever answered */
@@ -2880,6 +3029,7 @@ static void sc_op_frames_by_version(void) {
     }
     for (k = 0; k < sizeof base / sizeof base[0]; k++) CHECK(seen[base[k]] > 0, "frame %u of Table 13's Op schedule never came", base[k]);
     CHECK(version == 2U || version == 3U || version == 252U, "the EV selected version %u", version);
+    if (g_param) CHECK(version == (unsigned)g_param, "the EV selected version %u, expected %u", version, (unsigned)g_param);
     CHECK(extra == 0, "%u frames outside the Op schedule of Protocol Version %u were on the wire", extra, version);
     if (version == 3U) CHECK(seen[15] > 0 && seen[16] > 0, "version 3 selected and the ID frames did not come");
     if (version == 252U) CHECK(seen[15] > 0 && seen[16] > 0 && seen[21] > 0 && seen[22] > 0 && seen[23] > 0 && seen[24] > 0 && seen[25] > 0, "version 252 selected and one of the frames 15, 16, 21 to 25 did not come");
@@ -2944,7 +3094,8 @@ static const scenario_t SCENARIOS[] = {
     { "identity_arrives", sc_identity_arrives }, { "checksum_faults", sc_checksum_faults }, { "ver_outcome", sc_ver_outcome }, { "init_outcome", sc_init_outcome },
     { "se_restarts_on_ev_not_available", sc_se_restarts_on_ev_not_available }, { "se_init_restart_storm", sc_se_init_restart_storm }, { "ev_restarts_on_se_not_available", sc_ev_restarts_on_se_not_available },
     { "schedule_repetition", sc_schedule_repetition }, { "id_protocol", sc_id_protocol }, { "id_content", sc_id_content }, { "data_values", sc_data_values }, { "current_signals", sc_current_signals }, { "j3068_2_values", sc_j3068_2_values }, { "j3072_pages_on_wire", sc_j3072_pages_on_wire }, { "data_pages_on_wire", sc_data_pages_on_wire }, { "j3072_protocol", sc_j3072_protocol }, { "se_power_outage", sc_se_power_outage }, { "driver_counters", sc_driver_counters }, { "console_commands", sc_console_commands }, { "replug", sc_replug }, { "signal_values", sc_signal_values }, { "op_frames_by_version", sc_op_frames_by_version }, { "init_values_are_valid", sc_init_values_are_valid }, { "init_handshake", sc_init_handshake }, { "bus_fuzz", sc_bus_fuzz }, { "rti_pass_budget", sc_rti_pass_budget }, { "ev_follows_deny_v", sc_ev_follows_deny_v }, { "closing_times", sc_closing_times }, { "ev_stops_and_resumes", sc_ev_stops_and_resumes }, { "se_stops", sc_se_stops }, { "current_adaptation", sc_current_adaptation }, { "se_ramp_down", sc_se_ramp_down }, { "se_resumes_during_ramp_down", sc_se_resumes_during_ramp_down }, { "se_fault_stop", sc_se_fault_stop }, { "se_keeps_ev_minimum", sc_se_keeps_ev_minimum }, { "current_coding", sc_current_coding }, { "coding_tracks", sc_coding_tracks }, { "plug_codings", sc_plug_codings }, { "se_limits_below_ev_minimum", sc_se_limits_below_ev_minimum }, { "pwm_duty_cap", sc_pwm_duty_cap }, { "j1772_proximity", sc_j1772_proximity }, { "ev_init_failure_retries", sc_ev_init_failure_retries }, { "ev_waits_for_tver", sc_ev_waits_for_tver }, { "ev_ramp_down", sc_ev_ramp_down }, { "session_end_by_user", sc_session_end_by_user }, { "watchdog_reset_se", sc_watchdog_reset_se }, { "watchdog_reset_se_nothing_connected", sc_watchdog_reset_se_nothing_connected }, { "watchdog_reset_ev", sc_watchdog_reset_ev },
-    { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "bringup", sc_bringup },
+    { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
+    { "bringup", sc_bringup },
 };
 
 int main(int argc, char **argv) {

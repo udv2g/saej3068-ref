@@ -11,8 +11,7 @@ static const char *const placeholder_identity[HAL_IDENTITY_COUNT] = {
     [HAL_ID_EV_FIRMWARE] = "Firmware", [HAL_ID_EV_MANUFACTURER] = "ManufacturerGoesHere",
     [HAL_ID_SE_EVSE_ID] = "EVSEID", [HAL_ID_SE_SECC_ID] = "SECCIDgoesHere", [HAL_ID_SE_SERIAL] = "A1234567B8901234",
     [HAL_ID_SE_FIRMWARE] = "Firmware", [HAL_ID_SE_MANUFACTURER] = "Manufacturer", [HAL_ID_SE_PUBLIC_NAME] = "MyAwesomeChargingStation",
-    [HAL_CERT_EV_INVERTER_SMN] = "D24XXXUDBMPUR2x4-000000000000001", [HAL_CERT_EV_CERT_DATE] = "abcdefg", [HAL_CERT_EV_UPDATE_TIME] = "abcdefg",
-    [HAL_CERT_SE_UPDATE_TIME] = "abcd123",
+    [HAL_CERT_EV_INVERTER_SMN] = "D24XXXUDBMPUR2x4-000000000000001",
 };
 
 #ifndef PAIR_REAL_DRIVER   /* with the real LIN driver (the pair bench's second build) the counters come from the driver: ports/s12g96/src/lin_driver/hal_lin_diag.c */
@@ -27,9 +26,21 @@ const char *hal_identity_string(hal_identity_t which) {
     return (unsigned)which < (unsigned)HAL_IDENTITY_COUNT ? hal_host.identity[which] : NULL;
 }
 
+void hal_certification_time(hal_cert_time_t which, uint8_t seconds[HAL_CERT_TIME_BYTES]) {
+    memcpy(seconds, hal_host.cert_time[which], HAL_CERT_TIME_BYTES);
+}
+
+static void set_cert_time(hal_cert_time_t which, unsigned long long seconds) {
+    unsigned i;
+    for (i = 0; i < HAL_CERT_TIME_BYTES; i++) hal_host.cert_time[which][i] = (uint8_t)(seconds >> (8U * i));
+}
+
 void hal_host_reset(void) {
     memset(&hal_host, 0, sizeof hal_host);
     memcpy(hal_host.identity, placeholder_identity, sizeof hal_host.identity);
+    set_cert_time(HAL_TIME_EV_CERTIFICATION, HAL_HOST_EV_CERTIFICATION_TIME);
+    set_cert_time(HAL_TIME_EV_UPDATE, HAL_HOST_EV_UPDATE_TIME);
+    set_cert_time(HAL_TIME_SE_UPDATE, HAL_HOST_SE_UPDATE_TIME);
     hal_host.tick_period_us = 1000;
     hal_host.counter_hz = 24000000UL;
     hal_host.pilot_sample[0] = hal_host.pilot_sample[1] = 0;

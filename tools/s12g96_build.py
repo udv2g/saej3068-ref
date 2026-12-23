@@ -3,7 +3,7 @@
 # Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware
 """Build helper of the S12G96 firmware: the inputs a build needs, and the gate its result must pass.
 
-    python3 -I tools/s12g96_build.py prepare se|ev OUTDIR [--open-stack DIR] [--stack 0x400]
+    python3 -I tools/s12g96_build.py prepare se|ev OUTDIR [--version-252] [--open-stack DIR] [--stack 0x400]
     python3 -I tools/s12g96_build.py gate --log BUILD.log --map PROJECT.map [--manifest OUTDIR/manifest.json] [--own-names a.c,b.c]
     python3 -I tools/s12g96_build.py extract-map PROJECT.map OUT.txt          (the three parts of a map a test or a review needs, no paths)
 
@@ -14,6 +14,7 @@ prepare  writes, for the role (the build is one LIN interface, CH_A_ONLY):
            fw.prm       the linker parameter file: placement, stack, the reset entry, every interrupt vector of ports/s12g96/link/vectors.json
            s12g96_layout.h   the stack's size and top, from the same numbers as the parameter file (the reset entry includes it)
            manifest.json    compiler-neutral: the sources in order, include directories in order, defines, the parameter file, the expectations
+         --version-252 also offers Protocol Version 252 (SUPPORT_PVERSION_252 in lincp/include/config.h; default: 3 and 2 only).
          The compiler and project are the integrator's: nothing here names one. The manifest is what a project file is made from.
 gate     judges a finished build: no error, no initialised writable data (L1981, an empty copy-down), no warning that is not understood, no
          diagnostic at all from the port's own files, every vector where the manual puts it and pointing into unpaged ROM, the reset entry in
@@ -96,7 +97,7 @@ def full_vector_table(channels=1):
 
 # ---- prepare ------------------------------------------------------------------------------------------------------------------------------------
 
-def prepare(role, outdir, stack_src, stack):
+def prepare(role, outdir, stack_src, stack, version_252=False):
     outdir = os.path.abspath(outdir)
     stack_src = open_stack.require(stack_src)
     gen = os.path.join(outdir, "gen")
@@ -129,7 +130,7 @@ def prepare(role, outdir, stack_src, stack):
                 core_srcs.append(os.path.join("LIN_Open", "core", d, f))
     manifest = {
         "role": role, "channels": 1, "stack": int(stack, 0), "entry": "lincp_reset",
-        "defines": ["CH_A_ONLY"] + (["EV_CONFIG"] if role == "ev" else []),
+        "defines": ["CH_A_ONLY"] + (["EV_CONFIG"] if role == "ev" else []) + (["SUPPORT_PVERSION_252"] if version_252 else []),
         "sources_repo": srcs("lincp/src") + srcs("ports/s12g96/src") + srcs("ports/s12g96/src/lin_driver"),
         "sources_outdir": [os.path.join("gen", "lin_cfg.c")] + core_srcs,
         "include_repo": ["lincp/include", "ports/s12g96/include"],
@@ -260,6 +261,7 @@ def main(argv):
     p.add_argument("outdir")
     p.add_argument("--open-stack", default=None, help="the export of the open LIN stack (default open-lincp-stack/; tools/open_stack.py fetch)")
     p.add_argument("--stack", default="0x400")
+    p.add_argument("--version-252", action="store_true")
     g = sub.add_parser("gate")
     g.add_argument("--log", required=True)
     g.add_argument("--map", required=True)
@@ -270,7 +272,7 @@ def main(argv):
     e.add_argument("out")
     a = ap.parse_args(argv)
     if a.cmd == "prepare":
-        return prepare(a.role, a.outdir, a.open_stack, a.stack)
+        return prepare(a.role, a.outdir, a.open_stack, a.stack, a.version_252)
     if a.cmd == "extract-map":
         write(a.out, extract_map(slurp(a.map)))
         return 0

@@ -11,7 +11,7 @@
 
 #ifdef EV_CONFIG
 #define XMIT_BUFFER_SIZE     MAX_EVINFOENTRIES
-#define RCV_BUFFER_SIZE      MAX_SEINFOENTRIES * 2 //We know exactly how many codes we can possibly send, but can't know what we might receive
+#define RCV_BUFFER_SIZE      (MAX_SEINFOENTRIES * 2) //We know exactly how many codes we can possibly send, but can't know what we might receive
 #define XMIT_INFOENTRY_EMPTY EVINFOENTRY_EMPTY
 #define RCV_INFOENTRY_EMPTY  SEINFOENTRY_EMPTY
 #define XMIT_INFO(x)         EvInfo##x
@@ -21,7 +21,7 @@
 #define MY_ID_BOOL           FALSE
 #else
 #define XMIT_BUFFER_SIZE     MAX_SEINFOENTRIES
-#define RCV_BUFFER_SIZE      MAX_EVINFOENTRIES * 2
+#define RCV_BUFFER_SIZE      (MAX_EVINFOENTRIES * 2)
 #define XMIT_INFOENTRY_EMPTY SEINFOENTRY_EMPTY
 #define RCV_INFOENTRY_EMPTY  EVINFOENTRY_EMPTY
 #define XMIT_INFO(x)         SeInfo##x
@@ -58,7 +58,7 @@ void info_code_data_init(void) {
 static uint8_t xmit_page[2]  = {0,0};
 static uint8_t rcvd_pages[2] = {0,0};
 
-uint8_t current_rcvd_codes[32] = {0};
+static uint8_t current_rcvd_codes[2][32] = {0};   /* per channel: the codes of the last complete list received, one bit each */
 
 void copy_buffer(uint8_t source[], uint8_t destination[], uint8_t size) {
   uint8_t i, j;
@@ -189,7 +189,6 @@ void parse_info_codes(uint8_t ch) {
   uint8_t i, j;
   uint8_t index;
   uint8_t size     = RCV_BUFFER_SIZE / 6; //we know size is evenly divisible by 6
-  bool valid_codes = FALSE;
   uint8_t new_rcvd_codes[32] = {0};
   uint8_t partial, check_bit;
 
@@ -199,31 +198,29 @@ void parse_info_codes(uint8_t ch) {
     for (j = 0; j < 6; j++) {
       index = i * 6 + j;
       if (info_codes_rcv_buff[ch][index] != RCV_INFOENTRY_EMPTY) {
-        valid_codes = TRUE;
         set_rcvd_code(info_codes_rcv_buff[ch][index]);
       }
     }
     if (info_codes_rcv_buff[ch][index] == RCV_INFOENTRY_EMPTY) break;
   }
 
-  if (valid_codes) {
-    for (i = 0; i < 32; i++)	{
-      if ((partial = (new_rcvd_codes[i] ^ current_rcvd_codes[i])))	{
-        for (j = 0; j < 8; j++)	{
-          check_bit = (1 << j);
-          if (partial & check_bit)	{
-            if (partial & check_bit & current_rcvd_codes[i])	{
-              print_info_code_change(ch, !MY_ID_BOOL, ((i << 3) | j), FALSE);
-            }	else{
-              print_info_code_change(ch, !MY_ID_BOOL, ((i << 3) | j), TRUE);
-            }
+  /* an empty list too: the other side has cleared its last code */
+  for (i = 0; i < 32; i++)	{
+    if ((partial = (new_rcvd_codes[i] ^ current_rcvd_codes[ch][i])))	{
+      for (j = 0; j < 8; j++)	{
+        check_bit = (1 << j);
+        if (partial & check_bit)	{
+          if (partial & check_bit & current_rcvd_codes[ch][i])	{
+            print_info_code_change(ch, !MY_ID_BOOL, ((i << 3) | j), FALSE);
+          }	else{
+            print_info_code_change(ch, !MY_ID_BOOL, ((i << 3) | j), TRUE);
           }
         }
       }
     }
   }
 
-  mem_copy(new_rcvd_codes, current_rcvd_codes, 32);
+  mem_copy(new_rcvd_codes, current_rcvd_codes[ch], 32);
 }
 
 void xmit_info_code_page(uint8_t ch) {
@@ -282,17 +279,20 @@ void xmit_info_code_page(uint8_t ch) {
 void rcv_info_code_page(uint8_t ch) {
   uint8_t rcv_page = LR(ch, l_u8, RCV_INFO(PageNumber));
 
+  if (rcv_page >= RCV_BUFFER_SIZE / 6) {   /* the other side chooses the number: a page the buffer has no room for is dropped, and cannot complete the list */
+    LFC(ch, RCV_INFO(List));
+    return;
+  }
+
   rcvd_pages[ch]++;
   if (rcv_page == 0) rcvd_pages[ch] = 1; //make sure we can resynchronize
 
-  if (!(rcv_page * 6 > RCV_BUFFER_SIZE)) { //don't overflow the buffer
-    info_codes_rcv_buff[ch][rcv_page * 6]     = LR(ch, l_u8, RCV_INFO(Entry1));
-    info_codes_rcv_buff[ch][rcv_page * 6 + 1] = LR(ch, l_u8, RCV_INFO(Entry2));
-    info_codes_rcv_buff[ch][rcv_page * 6 + 2] = LR(ch, l_u8, RCV_INFO(Entry3));
-    info_codes_rcv_buff[ch][rcv_page * 6 + 3] = LR(ch, l_u8, RCV_INFO(Entry4));
-    info_codes_rcv_buff[ch][rcv_page * 6 + 4] = LR(ch, l_u8, RCV_INFO(Entry5));
-    info_codes_rcv_buff[ch][rcv_page * 6 + 5] = LR(ch, l_u8, RCV_INFO(Entry6));
-  }
+  info_codes_rcv_buff[ch][rcv_page * 6]     = LR(ch, l_u8, RCV_INFO(Entry1));
+  info_codes_rcv_buff[ch][rcv_page * 6 + 1] = LR(ch, l_u8, RCV_INFO(Entry2));
+  info_codes_rcv_buff[ch][rcv_page * 6 + 2] = LR(ch, l_u8, RCV_INFO(Entry3));
+  info_codes_rcv_buff[ch][rcv_page * 6 + 3] = LR(ch, l_u8, RCV_INFO(Entry4));
+  info_codes_rcv_buff[ch][rcv_page * 6 + 4] = LR(ch, l_u8, RCV_INFO(Entry5));
+  info_codes_rcv_buff[ch][rcv_page * 6 + 5] = LR(ch, l_u8, RCV_INFO(Entry6));
 
   if ((rcv_page + 1 == rcvd_pages[ch]) && (info_codes_rcv_buff[ch][rcv_page * 6 + 5] == RCV_INFOENTRY_EMPTY)) {
     parse_info_codes(ch);
@@ -381,6 +381,6 @@ void print_all_info_codes(uint8_t ch) {
 #ifdef __HIWARE__
 #pragma INLINE
 #endif
-bool check_remote_code(uint8_t code)  {
-  return !!(current_rcvd_codes[code >> 3] & (1 << (code & 0b00000111)));
+bool check_remote_code(uint8_t ch, uint8_t code)  {
+  return !!(current_rcvd_codes[ch][code >> 3] & (1 << (code & 0b00000111)));
 }

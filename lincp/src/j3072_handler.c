@@ -29,9 +29,13 @@ typedef struct  {
 
 typedef struct  {
   uint8_t EvInverterSMN[33];
-  uint8_t EvCertificationDate[8];
-  uint8_t EvUpdateTime[8];
 } ev_cert_strings_t;
+
+/* J3068/2 7.3.2, 7.3.16, 7.3.49: 56-bit numbers (seconds since 1 January 1970), least significant byte first, as on the wire; all FF is Not Available */
+typedef struct  {
+  uint8_t EvCertificationDate[HAL_CERT_TIME_BYTES];
+  uint8_t EvUpdateTime[HAL_CERT_TIME_BYTES];
+} ev_cert_times_t;
 
 typedef struct  {
   uint16_t SePwrCtrlModesSpt;
@@ -60,16 +64,17 @@ typedef struct  {
 } se_cert_vars_t;
 
 typedef struct  {
-  uint8_t SeUpdateTimeEVSE[8];
-} se_cert_strings_t;
+  uint8_t SeUpdateTimeEVSE[HAL_CERT_TIME_BYTES];
+} se_cert_times_t;
 
 typedef struct  {
   ev_cert_strings_t  s;
+  ev_cert_times_t    t;
   ev_cert_vars_t     v;
 } ev_cert_t;
 
 typedef struct  {
-  se_cert_strings_t  s;
+  se_cert_times_t    t;
   se_cert_vars_t     v;
 } se_cert_t;
 
@@ -110,23 +115,21 @@ static uint8_t xmit_pgs_indx[2] = {0, 0};
 static uint8_t cert_pgs_to_read[2], cert_last_pg[2];
 
 /* The start-up clears RAM and has no copy-down (ports/s12g96/src/s12g96_reset.c): what the reference port gave these objects as
-   initialisers is set here, once, by lincp_data_init(). The certification strings are the port's (hal_identity_string()), padded
-   with zeros as the reference's placeholders were. */
+   initialisers is set here, once, by lincp_data_init(). The inverter's text is the port's (hal_identity_string()), padded with zeros
+   as the reference's placeholders were; the times are the port's numbers (hal_certification_time()). */
 void j3072_data_init(void) {
   uint8_t ch;
   for (ch = 0; ch < 2; ch++) {
     cert_pgs_to_read[ch] = 255;
     cert_last_pg[ch]     = 255;
   }
-#define CERT_FIELD(member, which) mem_fill_string(cert_xmit_buff_1_A.s.member, (uint8_t)sizeof(cert_xmit_buff_1_A.s.member), hal_identity_string(which), 0x00)
 #ifdef EV_CONFIG
-  CERT_FIELD(EvInverterSMN, HAL_CERT_EV_INVERTER_SMN);
-  CERT_FIELD(EvCertificationDate, HAL_CERT_EV_CERT_DATE);
-  CERT_FIELD(EvUpdateTime, HAL_CERT_EV_UPDATE_TIME);
+  mem_fill_string(cert_xmit_buff_1_A.s.EvInverterSMN, (uint8_t)sizeof(cert_xmit_buff_1_A.s.EvInverterSMN), hal_identity_string(HAL_CERT_EV_INVERTER_SMN), 0x00);
+  hal_certification_time(HAL_TIME_EV_CERTIFICATION, cert_xmit_buff_1_A.t.EvCertificationDate);
+  hal_certification_time(HAL_TIME_EV_UPDATE, cert_xmit_buff_1_A.t.EvUpdateTime);
 #else
-  CERT_FIELD(SeUpdateTimeEVSE, HAL_CERT_SE_UPDATE_TIME);
+  hal_certification_time(HAL_TIME_SE_UPDATE, cert_xmit_buff_1_A.t.SeUpdateTimeEVSE);
 #endif
-#undef CERT_FIELD
   mem_copy(&cert_xmit_buff_1_A, &cert_xmit_buff_2_A, (uint16_t)sizeof(cert_xmit_buff_1_A));
   mem_copy(&cert_xmit_buff_1_A, &cert_xmit_buff_1_B, (uint16_t)sizeof(cert_xmit_buff_1_A));
   mem_copy(&cert_xmit_buff_1_A, &cert_xmit_buff_2_B, (uint16_t)sizeof(cert_xmit_buff_1_A));
@@ -140,7 +143,7 @@ void clear_cert_xmit_buff(ev_cert_t *cert_xmit_buff)  {
 }
 void clear_cert_rcv_buff(se_cert_t *cert_rcv_buff)  {
   mem_init(&(cert_rcv_buff->v), (uint16_t)sizeof(se_cert_vars_t), 0xFF);
-  mem_init(&(cert_rcv_buff->s), (uint16_t)sizeof(se_cert_strings_t), 0x00);
+  mem_init(&(cert_rcv_buff->t), (uint16_t)sizeof(se_cert_times_t), 0xFF);
 }
 #else
 void clear_cert_xmit_buff(se_cert_t *cert_xmit_buff)  {
@@ -149,6 +152,7 @@ void clear_cert_xmit_buff(se_cert_t *cert_xmit_buff)  {
 void clear_cert_rcv_buff(ev_cert_t *cert_rcv_buff)  {
   mem_init(&(cert_rcv_buff->v), (uint16_t)sizeof(ev_cert_vars_t), 0xFF);
   mem_init(&(cert_rcv_buff->s), (uint16_t)sizeof(ev_cert_strings_t), 0x00);
+  mem_init(&(cert_rcv_buff->t), (uint16_t)sizeof(ev_cert_times_t), 0xFF);
 }
 #endif
 
@@ -312,7 +316,8 @@ bool cert_parse(uint8_t ch) {
       //printf("SeAvarMaxEVSE %d VA\n", ((act_cert_rcv[ch]->v).SeAvarMaxEVSE * 16) - 500000);
       break;
     case 3:
-      dest_ptr = (uint8_t *) (act_cert_rcv[ch]->s).SeUpdateTimeEVSE;
+      dest_ptr = (act_cert_rcv[ch]->t).SeUpdateTimeEVSE;
+      is_string = FALSE;
       break;
     case 4:
       (act_cert_rcv[ch]->v).SeFreqOver1FreqA = ((uint8_t)buffer[0]);
@@ -391,6 +396,7 @@ void cert_xmit(uint8_t ch, uint8_t page){
   uint8_t copy_size = 7;
   uint8_t * dest_ptr = buffer;
   uint8_t * source_ptr = NULL;
+  bool is_string = TRUE;
 
   ///>ev_cert_xmit
   switch(page) {
@@ -452,17 +458,19 @@ void cert_xmit(uint8_t ch, uint8_t page){
       mask = 0b0000111;
       break;
     case 13:
-      source_ptr = (uint8_t *) (act_cert_xmit[ch]->s).EvCertificationDate;
+      source_ptr = (act_cert_xmit[ch]->t).EvCertificationDate;
+      is_string = FALSE;
       break;
     case 14:
-      source_ptr = (uint8_t *) (act_cert_xmit[ch]->s).EvUpdateTime;
+      source_ptr = (act_cert_xmit[ch]->t).EvUpdateTime;
+      is_string = FALSE;
       break;
   }
   ///<ev_cert_xmit
 
 
   if (source_ptr != NULL) {
-    copy_buffer_data(source_ptr, dest_ptr, copy_size, TRUE);
+    copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
   invalidate_bytes_page(buffer, mask);
@@ -557,10 +565,12 @@ bool cert_parse(uint8_t ch) {
       copy_size = 4;
       break;
     case 13:
-      dest_ptr = (uint8_t *) (act_cert_rcv[ch]->s).EvCertificationDate;
+      dest_ptr = (act_cert_rcv[ch]->t).EvCertificationDate;
+      is_string = FALSE;
       break;
     case 14:
-      dest_ptr = (uint8_t *) (act_cert_rcv[ch]->s).EvUpdateTime;
+      dest_ptr = (act_cert_rcv[ch]->t).EvUpdateTime;
+      is_string = FALSE;
       break;
   }
   ///<se_cert_parse
@@ -591,6 +601,7 @@ void cert_xmit(uint8_t ch, uint8_t page){
   uint8_t copy_size = 7;
   uint8_t * dest_ptr = buffer;
   uint8_t * source_ptr = NULL;
+  bool is_string = TRUE;
 
   ///>se_cert_xmit
   switch(page) {
@@ -619,7 +630,8 @@ void cert_xmit(uint8_t ch, uint8_t page){
       mask = 0b0000111;
       break;
     case 3:
-      source_ptr = (uint8_t *) (act_cert_xmit[ch]->s).SeUpdateTimeEVSE;
+      source_ptr = (act_cert_xmit[ch]->t).SeUpdateTimeEVSE;
+      is_string = FALSE;
       break;
     case 4:
       buffer[0] = ((act_cert_xmit[ch]->v).SeFreqOver1FreqA) & 0xFF;
@@ -676,7 +688,7 @@ void cert_xmit(uint8_t ch, uint8_t page){
 
 
   if (source_ptr != NULL) {
-    copy_buffer_data(source_ptr, dest_ptr, copy_size, TRUE);
+    copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
   invalidate_bytes_page(buffer, mask);

@@ -65,7 +65,7 @@ bool hal_lock_sense_locked(uint8_t ch);              /* true while the lock's ow
 typedef enum {
   HAL_ID_EV_VIN = 0, HAL_ID_EV_SERIAL, HAL_ID_EV_VEHICLE_NAME, HAL_ID_EV_FIRMWARE, HAL_ID_EV_MANUFACTURER,
   HAL_ID_SE_EVSE_ID, HAL_ID_SE_SECC_ID, HAL_ID_SE_SERIAL, HAL_ID_SE_FIRMWARE, HAL_ID_SE_MANUFACTURER, HAL_ID_SE_PUBLIC_NAME,
-  HAL_CERT_EV_INVERTER_SMN, HAL_CERT_EV_CERT_DATE, HAL_CERT_EV_UPDATE_TIME, HAL_CERT_SE_UPDATE_TIME,
+  HAL_CERT_EV_INVERTER_SMN,
   HAL_IDENTITY_COUNT
 } hal_identity_t;
 
@@ -74,5 +74,14 @@ typedef enum {
    (the fields are the standard's maxima); a missing one leaves the field empty. The pointer must be readable as a plain data pointer: ROM
    in the unpaged region or the EEPROM, not a banked page. Only the strings of the layer's own role are asked for. */
 const char *hal_identity_string(hal_identity_t which);
+
+/* The three times of the J3072 certification pages: which one is meant. */
+typedef enum { HAL_TIME_EV_CERTIFICATION = 0, HAL_TIME_EV_UPDATE, HAL_TIME_SE_UPDATE, HAL_TIME_COUNT } hal_cert_time_t;
+#define HAL_CERT_TIME_BYTES 7
+
+/* One of them as J3068/2 7.3.2, 7.3.16 and 7.3.49 define it: a 56-bit number of seconds since midnight, 1 January 1970, written to `seconds` with the
+   least significant byte first. All FF: not available. FE in the last (most significant) byte: error. Called from lincp_init(), once per time of the
+   layer's own role. */
+void hal_certification_time(hal_cert_time_t which, uint8_t seconds[HAL_CERT_TIME_BYTES]);
 
 #endif /* LINCP_HAL_J3068_H */

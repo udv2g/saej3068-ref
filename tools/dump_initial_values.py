@@ -9,7 +9,8 @@ Compiles the host build of the role with the data-holding source files replaced 
 the source, so its static objects are visible), runs it and prints {"file.c:object": "hex bytes"}.
 
   --no-init   report the bytes as the program starts (the reference port's initialised data: how tests/data/initial_values_<role>.json
-              was made, from the source before the conversion to explicit initialisation)
+              was made, from the source before the conversion to explicit initialisation; the objects changed since then are
+              re-made with the default form, tests/test_init_values.py names them)
   default     call lincp_data_init() first, over zeroed data (what the S12G96 start-up does: it clears RAM and has no copy-down), and
               report what the objects then hold
 
@@ -39,8 +40,8 @@ def run(cmd, **kw):
 
 
 class Dumper:
-    """The host build of one role, compiled once; run() reports the objects for a given set of identity strings.
-    identity: {NAME: text} replaces identity strings of the host port (tests/host/initdump/dump_main.c has the names; "@null" = none)."""
+    """The host build of one role, compiled once; run() reports the objects for a given set of identity strings and certification times.
+    identity: {NAME: text} replaces those of the host port (tests/host/initdump/dump_main.c has the names; "@null" = no string; a time is 14 hexadecimal digits)."""
 
     def __init__(self, role, init):
         core = os.path.join(ROOT, "host", "core")

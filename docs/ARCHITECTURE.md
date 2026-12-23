@@ -37,7 +37,7 @@ flowchart TB
 * **`lincp/`** is the J3068 application. Both roles are the same source: `lincp/include/config.h` selects the role (`EV_CONFIG`, otherwise the
   SE) and the options ([CONFIGURATION.md](CONFIGURATION.md)). It includes no device or compiler header: `lincp_platform.h` gives it C90 with
   `<stdint.h>` and `<stdbool.h>`.
-* **The seam** is `lincp/include/hal.h`: 22 functions a port implements (what the application asks of the machine and of the board), and
+* **The seam** is `lincp/include/hal.h`: 23 functions a port implements (what the application asks of the machine and of the board), and
   `lincp/include/lincp.h`: the functions the port calls. Nothing else crosses between `lincp/` and a port. `tests/test_seam_structure.py` checks
   that no file of `lincp/` reaches past it.
 * **The LIN core** is the open LIN stack's patched copy of the BSD-3-Clause LIN 2.2A core of NXP's MCUXpresso SDK. The application uses its
@@ -207,13 +207,13 @@ flowchart LR
 The reference board has two charging channels, A and B, each with its own pilot, LIN interface and contactor. This version is built and tested
 **single-channel** (`CH_A_ONLY`): the pair bench, the host tests and the S12G96 and XET256 builds all use one channel. The channel B paths are kept
 and compile, but the generated LIN configuration's second interface is inert (`inert = true` for `LI1` in `lin/ref-se.toml` and
-`lin/ref-ev.toml`), so channel B cannot run LIN-CP. Some received lists are also still kept once for both channels
-([CHANGES-FROM-V1.md](CHANGES-FROM-V1.md#version-1-after-83b9ff0)).
+`lin/ref-ev.toml`), so channel B cannot run LIN-CP. A host test runs the information-code and version-list handlers on channel B
+(`tests/test_two_channels.py`); nothing else of channel B is run.
 
 ## What is not here
 
 * The vehicle-side J1939 (CAN) interface of the reference is not carried over: its options remain in `config.h`, switched off.
-* The PWM-only charging mode (`PWM_CHARGE_ENABLE`) is compiled out; the tests cover LIN-CP.
+* The PWM-only charging mode (`PWM_CHARGE_ENABLE`) is compiled out; the tests cover LIN-CP, and of PWM only the time of the fallback (J3068 9.5.2.2).
 * No load-current measurement reaches the application (the seam has none), which is why one deviation stays open
   ([CONFORMANCE.md](CONFORMANCE.md)).
 * J3068/2 power control and grid codes, the SunSpec tunnel, the CRC pages of the paged exchanges, and LIN sleep and wake-up are not implemented

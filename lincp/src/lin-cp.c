@@ -66,7 +66,7 @@ static bool below_ev_min(uint8_t hard, uint8_t ev_min) {
    want to supply (the ordinary stop: zeros, Trampdown, Deny_V, as for any stop request); when either ends it wants to supply again (9.7.5.4). */
 static void se_fixed_load_check(uint8_t ch) {
   uint8_t hard = se_offer_limit(ch);
-  bool stop = check_remote_code(EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX) &&
+  bool stop = check_remote_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX) &&
               (below_ev_min(hard, EvMinAmpsL1[ch]) || SP((below_ev_min(hard, EvMinAmpsL2[ch]) || below_ev_min(hard, EvMinAmpsL3[ch])), FALSE));
   if (stop) {
     disable_desire_to_charge(ch, CHARGING_DISABLED_FIXED_LOAD);
@@ -274,6 +274,7 @@ void InitializeLINvariables(uint8_t ch) {
   two_wire_init[ch] = FALSE;
   // clang-format on
 
+  unschedule(init_timeout(ch));   /* start values: Initialization has not begun, so no Tinit runs (10.4.1.1) */
   xmit_protocol_version_page(ch);
   LW(ch, l_u8, EvSelectedVersion, NotAvail_8bit);
   LW(ch, l_u16, EvMaxVoltageL1N, EvMaxVoltsLN[ch]);
@@ -305,8 +306,8 @@ void InitializeLINvariables(uint8_t ch) {
   LW(ch, l_u16, EvGridCodeStatus, 0x7FFF);
   LW(ch, l_u8, EvInverterState, SLEEPSTATE_ON);
   LW(ch, l_u8, EvPwrCtrlModeAck, 0xFF);
-  LW(ch, l_u16, EvPwrCtrlModesAvail, 0x0000);
-  LW(ch, l_u16, EvPwrCtrlUnitsAvail, PCUNIT_BITMASK(PCUNITS_TOT_WATT) | PCUNIT_BITMASK(PCUNITS_TOT_WATT_VAR));
+  LW(ch, l_u16, EvPwrCtrlModesAvail, 0x0000);            /* J3068/2 9.5.2.1, 6.1.6: no mode is offered, because this layer operates none (it reads no SePwrCtrlMode) */
+  LW(ch, l_u16, EvPwrCtrlUnitsAvail, NotAvail_16bit);    /* J3068/2 6.1.8: units go with a Target mode only */
 
   
   /* for (i = 0; i < 5; i++) // Compiler says this is never used
@@ -449,6 +450,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
   } else if (LFT(ch, SeVersionList)) {
     //LFC(ch, SeVersionList);
     unschedule(clear_last_connection(ch));
+    unschedule(init_timeout(ch));                       /* schedule Ver: a Tinit of an earlier Init schedule does not run on into it (9.4.1.2) */
     if (EvStatusInit[ch] != Incomplete || EvStatusOp[ch] != Deny_V) {
       /* SeVersionList is in schedule Ver only (J3068 Table 13): the SE has restarted (9.4.1.2, 10.7.2) while this EV was past the version selection.
          J3068 9.4.1.3 (an exceptional situation of Section 10): every signal back to its start value, so the SE reads EvStatusInit = Incomplete and
@@ -471,7 +473,6 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 
       if (EvCommVer[ch] != NotAvail_8bit) {   /* 9.5.3.2: EvStatusVer = Complete goes out with the choice, not after the SE's echo */
         EvStatusVer[ch] = Complete;
-        schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);
         LW(ch, l_u8, EvConnectionType, EV_CONNTP);  //Edition 3 of 3068 defines connection type in protocol version 2
         DetermineEvState(ch, BSC_ESTABLISHED);
         PrintConsoleString("Version Negotiation successful.  Chose Version: ", 0); // Debug
@@ -497,6 +498,14 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 
   if (LFT(ch, EvVersionList)) {
     xmit_protocol_version_page(ch);
+  }
+
+  /* J3068 10.4.1.1: Tinit runs from the first header of schedule Init (project decision, 2026-12-06), not from the EV's choice in Ver, which the SE may
+     take up to Tver to complete. SeStatus opens that schedule; the other two are the SE's Init frames, should the first SeStatus be lost. An EV that
+     holds an Error, or has stopped, shows it in one of the two statuses. */
+  if ((LFT(ch, SeStatus) || LFT(ch, SeNomVoltages) || LFT(ch, SeMaxCurrents)) &&
+      EvStatusVer[ch] == Complete && EvStatusInit[ch] == Incomplete) {
+    schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);
   }
 
   if (LFT(ch, SeNomVoltages)) // This handles the Init schedule but is NOT FINISHED FIXME
@@ -543,10 +552,6 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
   if (LFT(ch, SeJ3072)) {
     on_j3072_frame_receipt(ch);
     LFC(ch, SeJ3072);
-  }
-
-  if (ev_id_status[ch] == DATA && ev_j3072_status[ch] == SUNSPEC) {   //all ID and certification data has been transmitted and received
-    LW(ch, l_u16, EvPwrCtrlModesAvail, PCMODES_BITMASK(PCMODES_TGC) | PCMODES_BITMASK(PCMODES_TGC_R));
   }
 
   if ((SeNomVoltagesRcvd[ch] && SeMaxCurrentsRcvd[ch]) && ((SeNomVoltsLN[ch] != NotAvail_16bit) || (SeNomVoltsLL[ch] != NotAvail_16bit)) && !fail_holding[ch] && !fail_stopped[ch])  {  // Perform initialization checks only after all information has been read to prevent unread data from bypassing checks R#:9.6.3.1

@@ -1,9 +1,16 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
+/* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
 /* The host stub of hal.h: records what lincp does to the machine and lets a test set what the machine reports. Not a simulator. */
 #ifndef HAL_HOST_H
 #define HAL_HOST_H
 
 #include "hal.h"
+
+/* The host port's certification times as numbers. No two bytes of one are alike, so that a page with its bytes in another order shows, and each
+   has a byte 00 and a byte FF, which a copy made for text would end at or change. (Test values, not dates.) */
+#define HAL_HOST_EV_CERTIFICATION_TIME 0x010200FF050607ULL
+#define HAL_HOST_EV_UPDATE_TIME        0x111200FF151617ULL
+#define HAL_HOST_SE_UPDATE_TIME        0x210023FF252627ULL
 
 typedef struct {
     /* what lincp did */
@@ -36,6 +43,8 @@ typedef struct {
     uint32_t ticks;
     /* the identity strings the host port reports (hal_host_reset() sets the reference's placeholders; a test may replace any, NULL included) */
     const char *identity[HAL_IDENTITY_COUNT];
+    /* the certification times it reports, least significant byte first (hal_host_reset() sets HAL_HOST_*_TIME) */
+    uint8_t cert_time[HAL_TIME_COUNT][HAL_CERT_TIME_BYTES];
     /* what the host port's pretend LIN driver reports (a test sets it) */
     hal_lin_diag_t lin_diag[2];
     bool lin_diag_valid[2];

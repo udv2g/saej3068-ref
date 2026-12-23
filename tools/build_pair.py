@@ -28,6 +28,8 @@ STACK = open_stack.stack_dir()
 CORE = os.path.join(ROOT, "host", "core")
 SIM = os.path.join(STACK, "tests", "ports", "s12-sci", "sim")
 # with the real driver the EV's LIN interface is on SCI1 (hardware instance 1, as bench-ev.toml says); the SE's is on SCI0, as on the S12G96 board
+# the scenarios run at Protocol Version 252, which the layer offers only when built with SUPPORT_PVERSION_252
+V252 = "-DSUPPORT_PVERSION_252"
 ROLES = {"se": {"toml": os.path.join(ROOT, "lin", "ref-se.toml"), "flags": ["-DCH_A_ONLY"]},
          "ev": {"toml": os.path.join(ROOT, "tests", "pair", "bench-ev.toml"), "flags": ["-DCH_A_ONLY", "-DEV_CONFIG", "-DROLE_EV"],
                 "real_flags": ["-DLINP_SCI0_ENABLED=0", "-DLINP_SCI1_ENABLED=1"]}}
@@ -139,6 +141,7 @@ def main():
     stubs = os.path.join(STACK, "tests", "stubs")
     bench = os.path.join(STACK, "tests", "bench")
     for role, spec in ROLES.items():
+        spec = dict(spec, flags=spec["flags"] + [V252])
         gen = os.path.join(out, role, "gen")
         generate(role, gen)
         core_inc = [os.path.join(CORE, s) for s in ("include", "coreapi", "transport")]

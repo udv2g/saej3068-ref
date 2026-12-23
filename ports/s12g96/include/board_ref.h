@@ -71,8 +71,8 @@ typedef char board_check_tick_fits[(BOARD_OSC_HZ % 1000UL == 0UL && BOARD_RTI_OS
 #define BOARD_PT0AD_RELAY_B_MINUS 6U
 #define BOARD_PT0AD_RELAY_A_PLUS  5U
 #define BOARD_PT0AD_RELAY_A_MINUS 4U
-#define BOARD_PT0AD_PWM_ENABLE_B  2U  /* low = pilot switch enabled */
-#define BOARD_PT0AD_PWM_ENABLE_A  1U
+#define BOARD_PT0AD_PWM_ENABLE_B  2U  /* SW2 (DG470, EN active low): low = the switch drives pilot B, high = both its sides open; high in EV builds */
+#define BOARD_PT0AD_PWM_ENABLE_A  1U  /* SW1, the same for pilot A */
 
 /* ---- analog inputs (port 1AD pins AN0..AN3) ------------------------------------------------------------------------------------------- */
 #define BOARD_ATD_PILOT_A 0U

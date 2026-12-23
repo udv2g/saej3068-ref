@@ -128,7 +128,7 @@ programmer. The S12G96 port has not run on a board. For the XET256, `tools/s12xe
 ### 5. A product build
 
 1. Set the ratings, connector, coding and versions in `lincp/include/config.h` ([CONFIGURATION.md](CONFIGURATION.md)).
-2. Replace the port's identity strings (`ports/<port>/src/identity_ref.c`) with the product's.
+2. Replace the port's identity strings and certification times (`ports/<port>/src/identity_ref.c`) with the product's.
 3. Leave out `DISABLE_PROX_CHECKING` and the XET256's `--bench`; keep the XET256's start guard.
 4. Run the gate, and keep its output with the image.
 
@@ -159,9 +159,9 @@ python3 -I tools/gen_s12xet256_regs.py std/MC9S12XEP100RMV1.txt ports/s12xet256
 python3 -I tools/gen_s12xet256_bits.py std/MC9S12XEP100RMV1.txt ports/s12xet256
 ```
 
-The images that ran on the two-board bench of 2026-12-22 were built with `prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`.
-`--bench` turns proximity checking off (`DISABLE_PROX_CHECKING`: a bench setting, never for a vehicle, [CONFIGURATION.md](CONFIGURATION.md)) and
-sets the bench boards' pilot detectors (SE on PP1, EV on PP2); `--pe3-high` keeps the EV board's companion computer powered. Every other board option
+The images that ran on the two-board bench of 2026-12-22 were built, from the firmware sources as they are at commit `3c370c6`, with `prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`.
+`--bench` turns proximity checking off (`DISABLE_PROX_CHECKING`: a bench setting, never for a vehicle, [CONFIGURATION.md](CONFIGURATION.md)),
+offers Protocol Version 252 (`SUPPORT_PVERSION_252`; those images had it by default) and sets the bench boards' pilot detectors (SE on PP1, EV on PP2); `--pe3-high` keeps the EV board's companion computer powered. Every other board option
 is at its default. The XET256 gate reads the log in the same form as the S12G96's (above). [The port's README](../ports/s12xet256/README.md#building)
 has the board, the loader's rules, the start-up and what remains on a part.
 

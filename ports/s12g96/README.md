@@ -8,7 +8,7 @@ S12G family reference manual and the S12 CPU reference manual; no vendor start-u
 is described in [docs/BUILDING.md](../../docs/BUILDING.md); this page is what the port does and why.
 
 <!-- BEGIN GENERATED g96-status (tools/gen_docs.py): do not edit by hand -->
-**Status on 2026-12-22.** Never run on a board; it is host-tested (its HAL on a register file, its LIN glue through the whole pair bench on the part's model). Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-11-25: 0 errors, no initialised data, build gate passed. The application has changed since (the fixes of December 2026) and has not been through the compiler again. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
+**Status on 2026-12-23.** Never run on a board; it is host-tested (its HAL on a register file, its LIN glue through the whole pair bench on the part's model). Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-11-25: 0 errors, no initialised data, build gate passed. The application has changed since (the fixes of December 2026) and has not been through the compiler again. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
 <!-- END GENERATED g96-status -->
 
 ## Files
@@ -17,9 +17,9 @@ is described in [docs/BUILDING.md](../../docs/BUILDING.md); this page is what th
 |---|---|
 | `src/s12g96_reset.c` | the reset entry `lincp_reset`: loads the stack pointer, clears all of RAM, calls `main` |
 | `src/main.c` | reset cause, hardware set-up, `lincp_init()`, interrupts on, the loop that feeds the watchdog and calls `lincp_main_step()` |
-| `src/hal_s12g96.c` | the whole of `hal.h` on this board, and the services behind the interrupt routines |
+| `src/hal_s12g96.c` | 20 of the 23 functions of `hal.h` (two are in `src/identity_ref.c`, one in `src/lin_driver/hal_lin_diag.c`), and the services behind the interrupt routines |
 | `src/s12g96_isr.c` | the interrupt routines: thin wrappers placed in unpaged memory, each calling a service |
-| `src/identity_ref.c` | placeholder identity strings (`hal_identity_string`): **a product replaces this file** |
+| `src/identity_ref.c` | placeholder identity strings (`hal_identity_string`) and the certification times, all Not Available (`hal_certification_time`): **a product replaces this file** |
 | `src/lin_driver/` | five two-line units, each including the board's LIN configuration and then the open S12 SCI port's wrapper of the same name, and `hal_lin_diag.c` (the driver's counters for the seam) |
 | `include/board_ref.h` | the board's wiring and clock; compile-time checks that the PLL codes fit the manual's tables and the bus is within its limit |
 | `include/s12g96_lin_config.h` | what the open S12 SCI port needs: the part, the bus clock, which SCIs, the tick channel and period |
@@ -36,6 +36,8 @@ is described in [docs/BUILDING.md](../../docs/BUILDING.md); this page is what th
   the set-up enables the oscillator, sets the dividers, then waits for lock (a bounded wait; if lock never comes the watchdog resets).
 * **The application's tick:** the real-time interrupt on the oscillator, decimal mode, 12 000 cycles: exactly 1 ms.
 * **The pilot timestamps:** the free-running timer at the bus clock (24 MHz). The sample window is an output compare on timer channel 1.
+* **The ADC clock:** bus / 4 = 6 MHz (the part takes 0.25 to 8 MHz). An 8-bit conversion with the longest sample time takes at most 39 clocks, 6.5 µs. The
+  layer samples the pilot 6 µs after an edge, so the sample is in well before the end of the shortest pilot phase, 30 µs ([HAL.md](../../docs/HAL.md#hal_pilot_sample)).
 * **The LIN driver's tick:** 500 µs on timer channel 0. The two channels must differ; the driver configuration refuses a clash at compile time.
 * **The watchdog** (COP) is enabled first, about 1 s, fed once per main-loop pass. The period is to be tuned on the board.
 
@@ -44,10 +46,11 @@ is described in [docs/BUILDING.md](../../docs/BUILDING.md); this page is what th
 The reference board's wiring, as `include/board_ref.h` states it. **It has not yet been checked against the board's netlist.** The EV state pins
 and the SE contactor outputs are the same port T pins: one board serves both roles.
 
-**The pilot outputs in the EV role.** As the code is today, the port sets up the pilot outputs in both roles: PP4 and PP5 high as outputs and the
-pilot switches enabled (PT0AD bits 1 and 2 low), and the trap drives them high again in either role. The seam's contract makes the pilot an SE
-output ([HAL.md](../../docs/HAL.md#rules-that-hold-for-every-function)), and the XET256 EV leaves its pilot pin an input. Whether driving them is
-harmless on the reference board's EV configuration has not been checked.
+**The pilot outputs in the EV role.** The pilot is an SE output ([HAL.md](../../docs/HAL.md#rules-that-hold-for-every-function)). In an EV build
+PP4 and PP5 stay inputs, their PWM channels stay off and `hal_pilot_drive()` does nothing. On the reference board (`Hardware/KiCad`), those pins and
+the two enables (PT0AD bits 1 and 2) go to the analog switches SW1 and SW2 (DG470), which connect the pilots to the ±12 V supply through 976 Ω. The EV
+and EVB variants do not fit the switches. An EV build drives both enables high, also in the trap, which opens both sides of each switch, so an EV
+build cannot drive the pilot on a board that has them either.
 
 <!-- BEGIN GENERATED pins (tools/gen_docs.py): do not edit by hand -->
 | Port | Bit | Name in `board_ref.h` | Note |
@@ -75,8 +78,8 @@ harmless on the reference board's EV configuration has not been checked.
 | AD (0AD half) | 6 | `BOARD_PT0AD_RELAY_B_MINUS` |  |
 | AD (0AD half) | 5 | `BOARD_PT0AD_RELAY_A_PLUS` |  |
 | AD (0AD half) | 4 | `BOARD_PT0AD_RELAY_A_MINUS` |  |
-| AD (0AD half) | 2 | `BOARD_PT0AD_PWM_ENABLE_B` | low = pilot switch enabled |
-| AD (0AD half) | 1 | `BOARD_PT0AD_PWM_ENABLE_A` |  |
+| AD (0AD half) | 2 | `BOARD_PT0AD_PWM_ENABLE_B` | SW2 (DG470, EN active low): low = the switch drives pilot B, high = both its sides open; high in EV builds |
+| AD (0AD half) | 1 | `BOARD_PT0AD_PWM_ENABLE_A` | SW1, the same for pilot A |
 | ADC input AN | 0 | `BOARD_ATD_PILOT_A` |  |
 | ADC input AN | 1 | `BOARD_ATD_PILOT_B` |  |
 | ADC input AN | 2 | `BOARD_ATD_PROX_A` |  |
@@ -130,7 +133,7 @@ window, SCI0, SCI2, and port P (the pilot edges) last. A long routine above dela
   no far data pointer exists (`_FAR_` is empty in `lincp_platform.h`). The flash configuration field (0xFF00 to 0xFF0F) and the vector table
   (0xFF80 to 0xFFFF) are kept out of every placement.
 
-Sizes of the last vendor-compiler build (2026-11-25, one LIN interface, all components real, 1 KB stack):
+Sizes of the last vendor-compiler build (2026-11-25, before the changes of December 2026, one LIN interface, all components real, 1 KB stack):
 
 | | SE | EV |
 |---|---|---|
@@ -159,4 +162,4 @@ The build gate holds an image to these limits:
 3. The real length of the application's tick (the budget is in [TIMING.md](../../docs/TIMING.md#the-interrupt-budget)) and the real stack depth:
    the console's `>D:A#` counters over a soak show the first, a high-water mark the second.
 4. That a watchdog reset, a clock-monitor reset and a stray interrupt arrive where the map says.
-5. The product's own identity strings in place of `identity_ref.c`.
+5. The product's own identity strings and certification times in place of `identity_ref.c`.
