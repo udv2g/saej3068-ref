@@ -165,7 +165,8 @@ The go-to-sleep states (`StartSleep`, `RunSleep`) exist in the code but nothing 
 ```mermaid
 stateDiagram-v2
     state "waits for SeVersionList" as Wait
-    state "version chosen, Tinit running" as Chosen
+    state "version chosen" as Chosen
+    state "Init, Tinit running" as InInit
     state "Init complete" as InitOK
     state "Op: EvStatusOp follows the wish to charge" as EvOp
     state "Error held 2 s (EV_FAIL_HOLD)" as Hold
@@ -173,17 +174,21 @@ stateDiagram-v2
     [*] --> Wait
     Wait --> Chosen: SE statuses at start values, EvSelectedVersion and EvStatusVer = Complete written together
     Wait --> Hold: Tver (5 s from the first SeVersionList) runs out, EvStatusVer = Error
-    Chosen --> InitOK: the SE's ratings suit the EV, EvStatusInit = Complete
-    Chosen --> Hold: Tver runs out before the SE completes, or Tinit runs out, Error written
+    Chosen --> InInit: the first header of schedule Init, Tinit (5 s) starts
+    Chosen --> Hold: Tver runs out before the SE completes, EvStatusVer = Error
+    InInit --> InitOK: the SE's ratings suit the EV, EvStatusInit = Complete
+    InInit --> Hold: Tinit runs out, EvStatusInit = Error
+    InInit --> Chosen: SeVersionList again (the SE restarted), Tinit cancelled, the choice kept
     InitOK --> EvOp: SeStatusInit = Complete
+    InitOK --> Wait: SeVersionList again (the SE restarted), start values
     Hold --> Wait: every signal to its start value (the restart request), at most 3 times per connection
     Hold --> Stopped: after the third restart
     Stopped --> Wait: CP level 0 ends the connection
     EvOp --> Wait: SeVersionList again (the SE restarted), or TnoLIN (2 s without a header, S2 opens), start values
 ```
 
-The EV's Tinit starts in Ver, when it writes EvStatusVer = Complete, not at the first header of schedule Init
-([CONFORMANCE.md](CONFORMANCE.md#known-non-conformances)).
+The EV's Tinit starts at the first header of schedule Init, not when the EV chooses the version in Ver, and a SeVersionList cancels it
+([CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard), the reading of 2026-12-06).
 
 ## The LIN configuration
 
