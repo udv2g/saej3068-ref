@@ -2,9 +2,6 @@
   "comment": "The one source of this tree's status. tools/gen_docs.py writes it into README.md (Status, Known limitations), the two port READMEs and docs/CONFORMANCE.md (coverage, known non-conformances); tests/test_docs.py fails when a generated section differs. Counts of tests, scenarios, variants and requirement rows are read from the tree itself, not from here. Edit this file, then run python3 -I tools/gen_docs.py.",
   "date": "2026-12-22",
   "platforms": "Run on macOS only so far (Apple clang, Python 3.14); not yet on Linux or Windows",
-  "fresh_clone_failures": [
-    [1, "on a clone of the `v2` branch: the licence-line check of `tests/test_public_tree.py` fails on `Hardware/KiCad/README.md`, a file of the board design that the branch carries from `main` and that has no licence line yet"]
-  ],
   "fresh_clone_skips": [
     [11, "need the S12G manual's text in std/"],
     [4, "need the S12XE manual's text in std/"],
