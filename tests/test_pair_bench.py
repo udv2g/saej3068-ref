@@ -575,7 +575,7 @@ finally:
 
 
 @unittest.skipUnless(os.environ.get("PAIR_BENCH_EXE") is None, "proposals build their own bench")
-@unittest.skipUnless(PROPOSAL_DATA is not None, "the workspace's record of the changes (proposals/) is not present")
+@unittest.skipUnless(PROPOSAL_DATA is not None, "this project's record of each change made to the layer is kept with its working files, not in this tree")
 class PairBenchProposals(unittest.TestCase):
     def test_patch_files_are_current(self):
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "make_proposals.py"), "--check"], cwd=ROOT, capture_output=True, text=True)
@@ -633,7 +633,7 @@ class PairBenchProposals(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("PAIR_BENCH_EXE") is None, "the applied fixes build their own bench")
-@unittest.skipUnless(PROPOSAL_DATA is not None, "the workspace's record of the changes (proposals/) is not present")
+@unittest.skipUnless(PROPOSAL_DATA is not None, "this project's record of each change made to the layer is kept with its working files, not in this tree")
 class PairBenchAppliedFixes(PairBenchProposals):
     """Each applied change taken out of the layer again (the others stay): the deviations it removed must come back. And its peer checks on the layer as it is:
     a peer that behaves as the standard says, or a configuration the change was made for."""

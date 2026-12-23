@@ -106,7 +106,7 @@ REQS = [
     ("J3068 9.5.2.3", "When the SE reads EvStatusVer = Complete and a valid EvSelectedVersion that is in its list, it sets SeSelectedVersion to it and writes SeStatusVer = Complete.", "shall"),
     ("J3068 9.5.3.2", "The EV reads the SE's supported versions in all pages, selects one, and writes EvSelectedVersion and EvStatusVer = Complete.", "shall"),
     ("J3068/1 5.3", "With Protocol Version 3 the SE's Op schedule is the base Op schedule plus the frames J3068/1 adds (EvID, SeID).", "shall"),
-    ("J3068/2 6.3", "With Protocol Version 252 the SE uses Op252, which adds the J3068/2 frames to the J3068/1 Op schedule.", "shall"),
+    ("J3068/2 6.3", "With Protocol Version 252 the SE uses Op252, which adds the J3068/2 frames to the J3068/1 Op schedule.", "fact"),
     ("J3068 8.3.3.1", "The EV provides a valid EvFrequencies value for the frequencies it is rated for.", "shall"),
     ("J3068 8.3.23.2", "The SE provides a valid SeFrequency value for the supply it offers.", "shall"),
     ("J3068 8.3.2", "EvConnectionType takes the values of its table (0 to 6, FE, FF).", "fact"),

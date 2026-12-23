@@ -112,7 +112,7 @@ sequenceDiagram
     EV->>SE: EvStatus: EvStatusOp = Permit_V while the EV wants AC (9.7.2.2)
     SE->>EV: SeStatus: SeStatusOp = Permit_V while willing and CP is at level 9 or 6, SeAvailableCurrentX
     Note over EV: both Permit_V, so S2 closes within TEVclose (3 s), CP level 6 (9.7.2.4)
-    Note over SE: EvStatusOp = Permit_V and CP level 6 in schedule Op, so the contactor closes within TSEclose (3 s) (9.7.2.5)
+    Note over SE,EV: EvStatusOp = Permit_V and CP level 6 in schedule Op, so the SE closes the contactor within TSEclose (3 s) (9.7.2.5)
     EV->>SE: EvPresentCurrents: EvPresentCurrentX
     Note over SE,EV: ID and data pages (Op3, Op252), certification pages (Op252), SeInfoList and EvInfoList in every schedule
     Note over SE,EV: TnoLIN (2 s): the EV rearms it on every header once Init is complete, the SE on every EV response after the first

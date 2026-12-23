@@ -122,7 +122,7 @@ tested on a map written in the linker's format.
 ### 4. From the gate to a board
 
 The tree has no tool to program an S12G96: program the linker's output through the part's background debug interface with the vendor's
-programmer. This port has not run on a board. For the XET256, `tools/s12xet256_build.py image` writes the image the board's resident loader takes
+programmer. The S12G96 port has not run on a board. For the XET256, `tools/s12xet256_build.py image` writes the image the board's resident loader takes
 ([its README](../ports/s12xet256/README.md#the-resident-loader)).
 
 ### 5. A product build

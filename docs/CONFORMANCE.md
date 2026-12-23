@@ -136,7 +136,7 @@ paraphrased in this project's words and cited by clause number. Read the clause.
 | J3068 9.5.2.3 | shall | When the SE reads EvStatusVer = Complete and a valid EvSelectedVersion that is in its list, it sets SeSelectedVersion to it and writes SeStatusVer = Complete. | `pair/pair_main.c:sc_signal_values` | 3 builds |
 | J3068 9.5.3.2 | shall | The EV reads the SE's supported versions in all pages, selects one, and writes EvSelectedVersion and EvStatusVer = Complete. | `pair/pair_main.c:sc_signal_values` | 3 builds |
 | J3068/1 5.3 | shall | With Protocol Version 3 the SE's Op schedule is the base Op schedule plus the frames J3068/1 adds (EvID, SeID). | `pair/pair_main.c:sc_op_frames_by_version` | 3 builds |
-| J3068/2 6.3 | shall | With Protocol Version 252 the SE uses Op252, which adds the J3068/2 frames to the J3068/1 Op schedule. | `pair/pair_main.c:sc_op_frames_by_version` | 3 builds |
+| J3068/2 6.3 | fact | With Protocol Version 252 the SE uses Op252, which adds the J3068/2 frames to the J3068/1 Op schedule. | `pair/pair_main.c:sc_op_frames_by_version` | 3 builds |
 | J3068 8.3.3.1 | shall | The EV provides a valid EvFrequencies value for the frequencies it is rated for. | `pair/pair_main.c:sc_init_values_are_valid` | 3 builds |
 | J3068 8.3.23.2 | shall | The SE provides a valid SeFrequency value for the supply it offers. | `pair/pair_main.c:sc_init_values_are_valid` | 3 builds |
 | J3068 8.3.2 | fact | EvConnectionType takes the values of its table (0 to 6, FE, FF). | `pair/pair_main.c:sc_init_values_are_valid` | 3 builds |
