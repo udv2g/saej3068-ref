@@ -12,15 +12,17 @@ Values in `config.h` marked "DO NOT MODIFY" derive from the others.
 | Symbol | Where | Effect | Tested |
 |---|---|---|---|
 | `EV_CONFIG` | command line (`-DEV_CONFIG`) | build the EV role; without it the build is the SE (`SE_CONFIG` follows) | both roles, everywhere |
-| `CH_A_ONLY` | command line | one charging channel (A). Without it both A and B are built | **only `CH_A_ONLY` is tested**; channel B compiles but does not run in any test |
+| `CH_A_ONLY` | command line | one charging channel (A). Without it both A and B are built, but channel B cannot run LIN-CP: the generated configuration's second interface is inert (`lin/ref-se.toml`, `lin/ref-ev.toml`). `config.h` leaves it off, so give it on the command line | **only `CH_A_ONLY` is built and tested**; give it always |
 | `LIN_CHARGE_ENABLE` | `config.h`, on | LIN-CP | yes |
-| `PWM_CHARGE_ENABLE` | `config.h`, off | PWM-only charging (Protocol Version 0). At least one of the two must be on | no |
+| `PWM_CHARGE_ENABLE` | `config.h`, off | PWM-only charging (Protocol Version 0). At least one of the two must be on. With it, the SE falls back to PWM 2.0 s after it starts LIN (`LIN_DETECT_TIMEOUT`); J3068 9.5.2.2 asks for 1.3 to 1.5 s ([non-conformances](CONFORMANCE.md#known-non-conformances)) | no |
 
 ## Protocol versions
 
 `SUPPORTED_PVERSIONS` lists the versions the node offers beyond version 2, which is always supported. For the EV, the order is its order of
 preference. The default is `PVER_SLASH_2, PVER_SLASH_1,`: 252 (J3068/2), then 3 (J3068/1), then 2. The pair bench runs sessions at each of 2, 3
-and 252 (`op_frames_by_version`).
+and 252 (`op_frames_by_version`). The first implementation's `main` has 252 off by default since `5655bf9`; version 2 has it on. At 252 the EV
+advertises two power-control modes that this version cannot operate ([non-conformances](CONFORMANCE.md#known-non-conformances)): a product that
+does not want that leaves 252 out of the list.
 
 ## Ratings and connector
 
@@ -51,7 +53,7 @@ bench checks six configurations of this (`current_coding`, `coding_tracks`, `plu
 | `SINGLE_PHASE` | off | the unit is wired single-phase, two wires (contacts 1 and 4). An SE supplies contact 1 only (SeMaxCurrentL2 = L3 = 0, SeAvailableCurrentL2/L3 and SeNomVoltageLL Not Available); an EV draws single-phase only (EvMaxCurrentL2/L3 and the other L2/L3 values Not Available, EvPresentCurrentL2/L3 = 0). Sets the line-to-line voltages to Not Available | yes (pair bench variants) |
 | `TYPE_I_COUPLER` | off | as `SINGLE_PHASE`, and the proximity levels of a type 1 coupler | no |
 | `INLET_LOCK_TYPE` | `NONE` | `FOUR_WIRE`: an inlet lock with an H-bridge and a sense switch (`hal_lock_drive`, `hal_lock_sense_locked`) | no |
-| `DISABLE_PROX_CHECKING` | off | the EV ignores the proximity input | no |
+| `DISABLE_PROX_CHECKING` | off | EV only, for a bench with nothing on the proximity pin: every proximity sample reads as a connector coded 63 A (70 A on two wires), or with `TYPE_I_COUPLER` as a J1772 connector with S3 closed. The cable's coding then no longer limits the current, and a removed connector is not seen (J3068 9.7.3.4, 9.8.1.2). The XET256's `--bench` sets it. **Never in a vehicle** | no host test; the XET256 bench run of 2026-12-22 ran with it |
 | `PRE_RELEASE_HARDWARE`, `WHITEBOARD_HARDWARE` | off | board variants of the reference implementation. **No effect in this version**: wiring belongs to the port | n/a |
 
 ## Board options of the XET256 port

@@ -20,7 +20,7 @@ flowchart TB
     gen["generated LIN configuration<br/>lin_cfg.c/.h, lin_app_names.h,<br/>lincp_frame_ids_gen.h"]
     core["open LIN core (patched)<br/>LIN 2.2A node API, schedule tables"]
     drv["LIN driver<br/>open S12 SCI port (firmware) or<br/>bus model / register models (tests)"]
-    hal["hal.h seam: hal_core.h + hal_j3068.h<br/>implemented by ports/s12g96 or ports/host"]
+    hal["hal.h seam: hal_core.h + hal_j3068.h<br/>implemented by ports/s12g96, ports/s12xet256 or ports/host"]
     hw["microcontroller and board<br/>pilot PWM and sense, ADC, contactor or S2 pins,<br/>lock bridge, wake line, console UART"]
 
     entry --> sm --> pages
@@ -43,9 +43,10 @@ flowchart TB
 * **The LIN core** is the open LIN stack's patched copy of the BSD-3-Clause LIN 2.2A core of NXP's MCUXpresso SDK. The application uses its
   node API: it selects schedule tables (the SE), reads and writes signals through the names the generator made, and reads frame flags. The core
   is not edited in this tree; the open LIN stack keeps the patches ([THIRD-PARTY.md](../THIRD-PARTY.md)).
-* **The LIN driver** below the core differs by build. The S12G96 firmware uses the open stack's S12 SCI port (a byte engine driven from the SCI
-  interrupt and a 500 µs timer tick). The pair bench uses either the bus model's own driver functions or the same S12 SCI port running on
-  register-level models of the SCI and timer.
+* **The LIN driver** below the core differs by build. Both firmware ports use the open stack's S12 SCI port (a byte engine driven from the SCI
+  interrupt and a 500 µs timer tick): the S12G96 on SCI0 with a timer channel-0 tick, the XET256 on SCI2 with a PIT channel-0 tick, every LIN vector
+  at interrupt level 1. The pair bench uses either the bus model's own driver functions or the same S12 SCI port on register-level models of the
+  SCI and timer, once with each port's glue.
 * **A port** (`ports/<mcu>/`) owns the reset entry, the vector table, the interrupt routines and the board's wiring, and implements the seam.
 
 ## Execution contexts
@@ -53,8 +54,8 @@ flowchart TB
 There is **one interrupt level**: every context that calls into `lincp/` runs at the same priority, so no interrupt routine preempts another, and
 the main loop is the only context that can be interrupted. The atomic helpers of the seam (`hal_irq_save`, `hal_test_and_set`, `hal_set_bits`)
 exist for sharing between the main loop and an interrupt routine, and for nothing else. A part that nests interrupts has to mask in each routine's
-prologue so that the rule holds. This is the open LIN stack's own "one level" model (its `docs/PORT-CONTRACT.md`, row I0), so the core and its
-driver need no locking of their own.
+prologue so that the rule holds. This is the open LIN stack's own "one level" model (its [docs/PORT-CONTRACT.md](https://github.com/udv2g/open-lincp-stack/blob/b88ea8807009f9c4948391d7e35798c3c8db1ce0/docs/PORT-CONTRACT.md), row I0, at the commit this tree
+is pinned to), so the core and its driver need no locking of their own.
 
 | Context | Called by the port | What `lincp/` does there |
 |---|---|---|
@@ -73,12 +74,15 @@ pulses) is a scheduled callback. [TIMING.md](TIMING.md) lists the timers.
 
 ```
 port reset entry      stack pointer, clear all of RAM, call main            (ports/s12g96/src/s12g96_reset.c)
+                      XET256: the resident loader jumps to the entry through 0x7FFE; it masks interrupts, loads the stack pointer,
+                      clears RAM except the start guard (0x37E8-0x37EF) and the loader's handshake bytes (0x37F0-0x37FF)
+                      (ports/s12xet256/src/s12xet256_reset.c)
 port main             read and clear the reset cause
                       hardware set-up: watchdog, clock, pins (every output in its safe state), ADC, PWM, timers, console; interrupts masked
                       lincp_init()
                       lincp_reset_cause(power-on | system)
                       unmask interrupts
-                      loop: feed the watchdog, lincp_main_step()
+                      loop: feed the watchdog, lincp_main_step() (the XET256 also runs s12xet256_main_service())
 ```
 
 **Nothing of the layer is initialised by the compiler.** The S12G96 start-up clears RAM and has no copy-down of initialised data, so every
@@ -96,18 +100,22 @@ J1772-style levels (12, 9, 6, 3, 0 V positive level) and, in LIN-CP, the LIN sig
 sequenceDiagram
     participant SE as SE (commander)
     participant EV as EV (responder)
-    Note over SE,EV: plug-in: CP level 12 V to 9 V
-    SE->>EV: schedule Ver within TSEstart (0.5 s): SeVersionList, the SE's versions
-    EV->>SE: EvVersionList: EvSelectedVersion, EvStatusVer = Complete
-    SE->>EV: SeStatusVer = Complete, SeSelectedVersion = the EV's choice
-    Note over SE,EV: schedule Init: the ratings (voltages, currents, frequencies, connection types)
-    EV->>SE: EvStatusInit = Complete (compatible)
-    SE->>EV: SeStatusInit = Complete
-    Note over SE,EV: schedule Op (Op, Op with J3068/1 frames for version 3, Op252 for version 252)
-    EV->>SE: EvStatusOp = Permit_V, S2 closes (CP level 6)
-    SE->>EV: SeStatusOp = Permit_V, contactor closes
-    SE->>EV: SeAvailableCurrentX; EvPresentCurrentX back
-    Note over SE,EV: J3068/1 identification and data pages, J3068/2 certification and SunSpec pages, info codes
+    Note over SE,EV: plug-in, the SE sees CP level 12 change to 9 (J3068 9.4.1.2)
+    Note over SE: schedule Ver within TSEstart (0.5 s), Tver (5 s) from its first header
+    SE->>EV: SeVersionList: SeSupportedVersionX, statuses at their start values
+    EV->>SE: EvVersionList: EvSelectedVersion and EvStatusVer = Complete together (9.5.3.2)
+    SE->>EV: SeSelectedVersion = the EV's choice, SeStatusVer = Complete (9.5.2.3)
+    Note over SE,EV: schedule Init, Tinit (5 s): ratings, frequencies, connection types
+    EV->>SE: EvStatusInit = Complete (the SE's ratings suit the EV, 9.6.3.1)
+    SE->>EV: SeStatusInit = Complete (every EV Init frame read and EvStatusInit = Complete, 9.6.2.3)
+    Note over SE,EV: schedule Op (version 2), Op3 (version 3) or Op252 (version 252)
+    EV->>SE: EvStatus: EvStatusOp = Permit_V while the EV wants AC (9.7.2.2)
+    SE->>EV: SeStatus: SeStatusOp = Permit_V while willing and CP is at level 9 or 6, SeAvailableCurrentX
+    Note over EV: both Permit_V, so S2 closes within TEVclose (3 s), CP level 6 (9.7.2.4)
+    Note over SE: EvStatusOp = Permit_V and CP level 6 in schedule Op, so the contactor closes within TSEclose (3 s) (9.7.2.5)
+    EV->>SE: EvPresentCurrents: EvPresentCurrentX
+    Note over SE,EV: ID and data pages (Op3, Op252), certification pages (Op252), SeInfoList and EvInfoList in every schedule
+    Note over SE,EV: TnoLIN (2 s): the EV rearms it on every header once Init is complete, the SE on every EV response after the first
 ```
 
 | Step | Where in `lincp/` |
@@ -124,6 +132,58 @@ sequenceDiagram
 
 Which frames each schedule carries, and which node publishes each frame, are the standard's tables; the generated configuration holds them, and
 the oracle (`oracle/j3068_frames.py`, `oracle/j3068_layouts.py`) checks them independently.
+
+### The SE's LIN-CP states
+
+`SchedulePicker` in `lin-cp.c`. Tver and Tinit running out write Error and do not change the state by themselves.
+
+```mermaid
+stateDiagram-v2
+    state "no control sequence (null schedule)" as Idle
+    state "Ver: version selection, Tver 5 s" as Ver
+    state "Init: Initialization, Tinit 5 s" as Init
+    state "Op: schedule Op, Op3 or Op252" as Op
+    [*] --> Idle: lincp_init
+    Idle --> Ver: CP level 12 to 9 (pilot.c sends startLIN)
+    Ver --> Init: the EV's choice is supported and EvStatusVer = Complete
+    Init --> Op: every EV Init frame compatible and EvStatusInit = Complete
+    Ver --> Ver: restart after SeStatusVer = Error held 2 s, or TnoLIN after the EV's first response
+    Init --> Ver: restart when EvSelectedVersion or EvStatusVer changes, when the EV completes after SeStatusInit = Error, or on TnoLIN
+    Op --> Ver: restart when EvSelectedVersion, EvStatusVer or EvStatusInit changes, or on TnoLIN (currents 0, Deny_V)
+    Ver --> Idle: stopLIN (pilot.c, SE states A0 and B1)
+    Init --> Idle: stopLIN
+    Op --> Idle: stopLIN
+```
+
+The go-to-sleep states (`StartSleep`, `RunSleep`) exist in the code but nothing selects them
+([CONFORMANCE.md](CONFORMANCE.md#known-non-conformances)).
+
+### The EV's LIN-CP progress
+
+`lin-cp.c`; whether S2 closes is the pilot state machine's (`pilot.c`), shown in the session above.
+
+```mermaid
+stateDiagram-v2
+    state "waits for SeVersionList" as Wait
+    state "version chosen, Tinit running" as Chosen
+    state "Init complete" as InitOK
+    state "Op: EvStatusOp follows the wish to charge" as EvOp
+    state "Error held 2 s (EV_FAIL_HOLD)" as Hold
+    state "stopped, EvAwake = 0" as Stopped
+    [*] --> Wait
+    Wait --> Chosen: SE statuses at start values, EvSelectedVersion and EvStatusVer = Complete written together
+    Wait --> Hold: Tver (5 s from the first SeVersionList) runs out, EvStatusVer = Error
+    Chosen --> InitOK: the SE's ratings suit the EV, EvStatusInit = Complete
+    Chosen --> Hold: Tver runs out before the SE completes, or Tinit runs out, Error written
+    InitOK --> EvOp: SeStatusInit = Complete
+    Hold --> Wait: every signal to its start value (the restart request), at most 3 times per connection
+    Hold --> Stopped: after the third restart
+    Stopped --> Wait: CP level 0 ends the connection
+    EvOp --> Wait: SeVersionList again (the SE restarted), or TnoLIN (2 s without a header, S2 opens), start values
+```
+
+The EV's Tinit starts in Ver, when it writes EvStatusVer = Complete, not at the first header of schedule Init
+([CONFORMANCE.md](CONFORMANCE.md#known-non-conformances)).
 
 ## The LIN configuration
 
@@ -145,8 +205,10 @@ flowchart LR
 ## Two channels
 
 The reference board has two charging channels, A and B, each with its own pilot, LIN interface and contactor. This version is built and tested
-**single-channel** (`CH_A_ONLY`): the pair bench, the host tests and the S12G96 build all use one channel. The channel B paths are kept and
-compile, but are not exercised.
+**single-channel** (`CH_A_ONLY`): the pair bench, the host tests and the S12G96 and XET256 builds all use one channel. The channel B paths are kept
+and compile, but the generated LIN configuration's second interface is inert (`inert = true` for `LI1` in `lin/ref-se.toml` and
+`lin/ref-ev.toml`), so channel B cannot run LIN-CP. Some received lists are also still kept once for both channels
+([CHANGES-FROM-V1.md](CHANGES-FROM-V1.md#version-1-after-83b9ff0)).
 
 ## What is not here
 
@@ -154,3 +216,22 @@ compile, but are not exercised.
 * The PWM-only charging mode (`PWM_CHARGE_ENABLE`) is compiled out; the tests cover LIN-CP.
 * No load-current measurement reaches the application (the seam has none), which is why one deviation stays open
   ([CONFORMANCE.md](CONFORMANCE.md)).
+* J3068/2 power control and grid codes, the SunSpec tunnel, the CRC pages of the paged exchanges, and LIN sleep and wake-up are not implemented
+  ([CONFORMANCE.md](CONFORMANCE.md#known-non-conformances)).
+* No product interface beyond the console and the few calls of `lincp.h` (`lincp_ev_current_limit`, `lincp_se_set_connector_coding`, ...).
+
+## Safety scope
+
+The layer commands the supply contactor (SE) and S2 (EV) from the J3068 state machines, and decides when an SE stops. What it does, as the pair
+bench shows on the host: the contactor opens within TSE_12 of CP level 12 and on the exceptional stops (an error, a residual-current trip, given to
+it as a stop cause), the SE ramps down before an ordinary stop, and an EV never closes S2 without both Permit_V. What it does not do, and a product
+must provide on its own, independently of this firmware:
+* residual-current or ground-fault protection (the layer only reacts to a trip it is told of);
+* a contactor weld check;
+* over-temperature monitoring of the connector, cable or contactor (the reference board has a temperature input; no seam function reads it);
+* metering;
+* authorisation of a session;
+* the cable assembly's own rating checks beyond the proximity coding.
+
+Coding rules applied: C90 with `<stdint.h>` and `<stdbool.h>`, host builds with `-Wall -Wextra` and the address and undefined-behaviour
+sanitizers. Not done: MISRA C, static analysis, a safety assessment. Version 2 has no safety approval and is not product firmware.

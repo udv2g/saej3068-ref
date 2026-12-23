@@ -2,8 +2,8 @@
 # Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware
 """The XET256 firmware's build helper (tools/s12xet256_build.py) and the loader image (tools/s12x_loader_image.py).
 
-No vendor-compiler build of this port exists yet: the gate is shown on a map written here in the linker's map format (the S12G96's real maps,
-tests/data/cw_p*_map.txt, show that format), and the image tool on S-records written here in the forms a banked S12X link writes."""
+The port's vendor builds (2026-12-19, 2026-12-22) are not kept as fixtures: the gate is shown on a map written here in the linker's map format (the
+S12G96's real maps, tests/data/cw_p*_map.txt, show that format), and the image tool on S-records written here in the forms a banked S12X link writes."""
 import json
 import os
 import shutil

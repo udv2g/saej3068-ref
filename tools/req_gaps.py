@@ -5,7 +5,8 @@
 
     python3 -I tools/req_gaps.py [--ids] [--json OUT]       (from the root of this tree)
 
-Each of the three standards ends with an index of its numbered requirements (J3068: 203, J3068/1: 47, J3068/2: 79). They are read from the text of the standards in
+Each of the three standards ends with an index of its numbered requirements (J3068: 204, J3068/1: 47, J3068/2: 79). J3068/1 numbers three
+more in its body that its index leaves out (5.1.2.1, 5.1.6.1, 7.2.3.1); they are counted too, so the totals are 204, 50 and 79. They are read from the text of the standards in
 std/ (the workspace; the standards are not distributed and their words are not stored in the tree), and compared with oracle/requirements.py (a requirement the bench
 or a test shows has a row there) and with the tags of the tests (tools/req_coverage.py). The report lists, per clause family, how many are covered, and with --ids the
 identifiers that are not. Only identifiers are ever written to a file (--json): the first words of a requirement are printed to the terminal when --ids is given, for the person
@@ -22,7 +23,9 @@ sys.path.insert(0, os.path.join(ROOT, "oracle"))
 import requirements  # noqa: E402
 
 DOCS = (("J3068", "J3068_202409.txt"), ("J3068/1", "J3068_1_202312.txt"), ("J3068/2", "J3068_2_202401.txt"))
-ROW = re.compile(r"^\s*(\d+(?:\.\d+){2,})\s{2,}(.*?)\s*\.{4,}\s*(\d+)\s*$")
+# numbered requirements a standard's body has and its index leaves out (clause numbers only)
+BODY_ONLY = {"J3068/1": ("5.1.2.1", "5.1.6.1", "7.2.3.1")}
+ROW = re.compile(r"^\s*(\d+(?:\.\d+){2,})\s{2,}(.*?)\s*\.{3,}\s*(\d+)\s*$")
 
 
 def index_of(path):
@@ -53,6 +56,8 @@ def main(argv):
             print("%s: %s is not in std/" % (doc, fname))
             continue
         idx = index_of(path)
+        for k in BODY_ONLY.get(doc, ()):
+            idx.setdefault(k, "(numbered in the body, not in the index)")
         have = {k for k in idx if "%s %s" % (doc, k) in tested}
         rows = {k for k in idx if "%s %s" % (doc, k) in covered_rows}
         families = {}

@@ -54,7 +54,9 @@ half needs nothing of the other, and that no file of `lincp/` touches a register
 * **No blocking.** Nothing may wait for ever. Where hardware can fail to answer (an ADC conversion, a PLL lock), the wait is bounded; the
   S12G96 port lets the watchdog end a wait that never completes.
 * **Start-up state.** Before `lincp_init()` the port brings every output to its safe state: the pilot driven to its positive level (SE), the
-  EV's state pins at state A, the contactor open, the lock coasting, the wake line low. `lincp_init()` drives the pilot again.
+  EV's state pins at state A, the contactor open, the lock coasting, the wake line low. `lincp_init()` drives the pilot again. An EV does not drive
+  the pilot. As the code is today, the S12G96 port sets up its pilot outputs (PP4, PP5 and the pilot switches) in the EV role too; the XET256 EV
+  leaves its pilot pin an input ([ports/s12g96/README.md](../ports/s12g96/README.md)).
 * **Polarity is the port's.** The application passes logical states (closed, locked, asserted); the port applies its board's pin polarity.
 
 ## The machine (`hal_core.h`)
@@ -130,20 +132,27 @@ switch enabled by a low on port AD.
 
 ### hal_pilot_sample
 
-`uint8_t hal_pilot_sample(uint8_t ch)`: one 8-bit ADC conversion of the pilot sense input, taken now. The port knows the divider and the
-reference; the application's constants (`lincp/include/adc_constants.h`) turn the 8-bit value into a CP level. Called from the edge routine and the
-window routine. It must finish well within one PWM half-period (500 µs at 50 %). S12G96: 10-bit converter read at 8 bits (left-justified,
-high byte), longest sample time, discharge before sampling, bounded wait.
+`uint8_t hal_pilot_sample(uint8_t ch)`: one 8-bit ADC conversion of the pilot sense input, taken now, on the reference board's scale:
+count = 128 + V × 95/12, kept within 0..255 (0x21 at −12 V, 0x80 at 0 V, 0xDF at +12 V). The application's constants
+(`lincp/include/adc_constants.h`, part of `lincp/` and not edited) turn it into a CP level; a board with another divider converts in its HAL, as the
+XET256 port does. Called from the edge routine and the window routine: 6 µs (`EDGE_BACKOFF_TIME_US`) after the edge routine starts, and the
+converter's sample must be taken before the pilot's next edge. The shortest phases are 40 µs low at the SE's highest duty (96 %, 80 A) and, for an
+EV measuring another SE, 30 µs low at 97 % and 50 µs high at 5 %: keep the call's sample phase within about 20 µs, plus whatever time the edge
+routine waits behind other interrupts. S12G96: 10-bit converter read at 8 bits (left-justified, high byte), longest sample time, discharge before
+sampling, bounded wait.
 
 ### hal_prox_sample
 
-`uint8_t hal_prox_sample(uint8_t ch)`: the same for the proximity input. Called from the tick every second millisecond.
+`uint8_t hal_prox_sample(uint8_t ch)`: the same for the proximity input, on the scale count = V × 255/5 (0 to 5 V). Called from the tick every
+second millisecond.
 
 ### hal_counter_hz
 
 `uint32_t hal_counter_hz(void)`: the frequency of the free-running 16-bit counter that timestamps pilot edges. `lincp_init()` derives the pilot's
-period limits from it (a 1 kHz pilot with twice the standard's tolerance: 960 to 1040 Hz). The counter must not wrap twice within one pilot
-period: at 24 MHz a 16-bit counter wraps every 2.7 ms, which is enough. S12G96: the timer at the bus clock, 24 MHz.
+period limits from it (a 1 kHz pilot with twice the standard's tolerance: 960 to 1040 Hz). The counter's low 16 bits time-stamp the edges, and
+the layer measures the period and the high time as 16-bit differences, so one pilot period must be fewer than 65 536 counts: `hal_counter_hz()` at
+most 62.9 MHz (hz / 960 < 65 536); prescale a faster timer. At least a few hundred kHz keeps the duty to 1 %. At 24 MHz a period is 24 000 counts.
+S12G96 and XET256: the timer at 24 MHz.
 
 ### hal_pilot_edge_arm
 
@@ -220,7 +229,7 @@ and does not keep the pointer. A string longer than its field is cut (the fields
 | `lincp_main_step` | the main loop, as often as it comes round | console commands, the scheduler's due callbacks, the EV's wake line |
 | `lincp_pilot_edge(ch, rising, counter)` | the edge interrupt, after `hal_pilot_edge_arm` | `counter` is the free-running counter read first in the routine |
 | `lincp_pilot_window_expired` | the window timer's interrupt | restarts the window itself |
-| `lincp_console_rx(c)` | the console's receive interrupt | one character; a line ends in `#` or CR LF |
+| `lincp_console_rx(c)` | the console's receive interrupt | one character; a line ends with CR LF, and nothing else ends it (a `#` alone does not). After a reset, send a bare CR LF before the first command ([CONSOLE.md](CONSOLE.md#command-format)) |
 | `lincp_reset_cause(cause)` | start-up, after `lincp_init`, before interrupts are unmasked | `LINCP_RESET_POWER_ON` (power-on or low voltage) or `LINCP_RESET_SYSTEM` (watchdog, clock monitor, illegal address, reset pin). An SE that restarts after a system reset reports it in schedule Ver of the session that spanned the reset (J3068 10.6.1, Table 16 value 0x15) |
 | `lincp_ev_current_limit(ch, contact)` | EV application, any time | the most load current (A) the vehicle may draw on contact 0 = L1, 1 = L2, 2 = L3, 3 = N now: SeAvailableCurrentX, capped by SeMaxCurrentX and by the coupler's current coding unless the connection types allow more (J3068 9.7.3.3, 9.7.3.4); 0 while the supply is not permitted. The SE returns 0 |
 | `lincp_se_set_connector_coding(ch, amps)` | SE application | a new reading of the current coding of its connector (13, 20, 32 or 63 A, J3068 Table 10), or for a socket-outlet SE of the plug in it (Table B1, also 48 A, and `LINCP_CODING_0_A` for 0 A). The PWM duty follows at once, SeAvailableCurrentX at its next write (J3068 9.7.3.5). Any other value, the EV, or a channel other than 0 or 1: false, nothing changed |

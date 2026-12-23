@@ -4,9 +4,13 @@
 # What changed from the first reference implementation
 
 Version 2 starts from the hand-written sources of the first reference implementation
-([udv2g/saej3068-ref](https://github.com/udv2g/saej3068-ref), commit `83b9ff0`, `Project/Sources`). `tools/port_slice.py` copied them
-mechanically, with six include and pragma rewrites it lists; everything after that step was edited by hand. Each ported file says so in its
-header. This page lists every change of behaviour, and the changes of structure a reader of the first version needs to know.
+([udv2g/saej3068-ref](https://github.com/udv2g/saej3068-ref), commit [`83b9ff0`](https://github.com/udv2g/saej3068-ref/tree/83b9ff0),
+`Project/Sources`). `tools/port_slice.py` copied them mechanically, with six include and pragma rewrites it lists; everything after that step was
+edited by hand. Each ported file says so in its header. This page lists the changes of behaviour the pair bench found up to 2026-12-02, the later
+ones in [Later changes](#later-changes), and the changes of structure a reader of the first version needs to know.
+
+The comparison is with `83b9ff0`. The default branch, `main`, holds the first implementation and has moved on since:
+[Version 1 after 83b9ff0](#version-1-after-83b9ff0) says which of its later commits version 2 has.
 
 Where a change rests on this project's reading of a clause rather than on the clause's plain words, the row says so;
 [CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard) states each reading.
@@ -29,7 +33,9 @@ Where a change rests on this project's reading of a clause rather than on the cl
 ## Behaviour
 
 Each change was made because the pair bench showed the first version doing something the clause does not allow. Each change was also
-taken out again on the bench, one at a time, to show that the old fault returns without it.
+taken out again on the bench, one at a time, and the old fault returned. For the changes below, the record that does so is kept with the project's
+working files and is not part of this tree, so the tests that repeat it (`PairBenchAppliedFixes`) skip on a clone; the later changes are taken out
+again by the public variants of `tests/test_pair_bench.py` (`VARIANTS`), which run everywhere.
 
 ### Version selection and Initialization
 
@@ -72,6 +78,41 @@ taken out again on the bench, one at a time, to show that the old fault returns 
 | J3068/1 7.2.4.1 | each role completed a received data cycle on the page it last **sent** | on the page it last received |
 | J3068/1 6.1.45, 7.2.2.4, 7.2.3.1; J3068/2 7.3.12 | the page count of the control page included the control page itself | senders announce the pages after the control page (EV 22, 12, 11; SE 38, 2, 9); receivers complete only on exactly that many. A reading of the clauses |
 | J3068/1 7.2.3.2; J3068/2 8.1.1.1 | (unchanged) | a device moves to DATA in the same pass in which it completes, so ID_COMPLETE need not appear on the wire, and every receiver accepts DATA in its place. A reading of the clause, now stated in the code |
+
+## Later changes
+
+Made after 2026-12-02, each as a project decision on how to read the clause ([CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard)), and each
+taken out again by a public variant of `tests/test_pair_bench.py`:
+
+| Clauses | Now |
+|---|---|
+| J3068 10.3, 10.4 | Tver and Tinit run from the first header of their own schedule, and the SE cancels an earlier control sequence's Tinit when it restarts (2026-12-06). The EV's Tinit does not follow this yet ([non-conformances](CONFORMANCE.md#known-non-conformances)) |
+| J3068 9.5.2.1, 10.3.2.1 | the SE waits on EV statuses other than the start values until Tver, instead of failing at once (2026-12-20) |
+| J3068 10.7.2.2 | the SE's TnoLIN is armed by the EV's first response and rearmed by every later one in Ver, Init and Op; an EV that never answers gets SeStatusVer = Error at Tver and no restart before it (2026-12-20) |
+| J3068 10.3.2.1, 9.4.1.2 | the SE holds SeStatusVer = Error for 2 s, then restarts the control sequence (2026-12-21) |
+
+## Version 1 after 83b9ff0
+
+`main` went on from `83b9ff0` with 13 commits (2026-11-29 to 2026-12-01). Version 2 was compared with them by what each commit says it does;
+version 1's code was not read for this table.
+
+| main | What it does | In version 2 |
+|---|---|---|
+| `0bf96bc` | the generated signal macros' line breaks | not applicable: version 2 generates its LIN configuration with the open stack's `lingen` |
+| `cc0cd68` | J3068/1 paged exchange: the data stage's completion and the page count | version 2 made its own change of the same behaviour (the rows above); the two were not compared line by line |
+| `3ccecc7` | version selection, restarts, time-outs and status signals | version 2 made its own changes there (the rows above); not compared line by line |
+| `14bd156` | the received version list kept per channel | **not yet**: version 2 keeps one list for both channels (matters only in a two-channel build) |
+| `2c1baa4` | the sleep check | not applicable: version 2 does not carry the old sleep check (Structure, above) |
+| `ddd1d9d` | the EV board's parts list | not applicable (hardware) |
+| `5655bf9` | version 252 off by default | **reversed**: version 2 offers 252 by default (`SUPPORTED_PVERSIONS` in `lincp/include/config.h`). While power control is not implemented, its EV then advertises modes it cannot operate ([non-conformances](CONFORMANCE.md#known-non-conformances)) |
+| `5744c94` | the README's review | not applicable |
+| `09ae9a2`, `199a470` | the board design under `Hardware/` | the `v2` branch carries `Hardware/` as `main` has it |
+| `b073ff7` | the received information codes kept per channel | **not yet** |
+| `8c7a116` | an information-code page one past the receive buffer is no longer stored | **not yet**: version 2 still stores such a page; in a one-channel build the write lands in the unused channel's row, in a two-channel build past the buffer |
+| `38c6a3b` | the README: a known issue in the standards | not applicable |
+
+Both branches count pages without the control page. Revisions of `main` from before 2026-11-29 count it, so their identification, data and
+certification pages do not complete with version 2; charging itself is not affected.
 
 ## What is still open
 

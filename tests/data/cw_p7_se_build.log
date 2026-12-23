@@ -1,4 +1,9 @@
-# In this copy of the build-service log, the build tree's folder for the open LIN stack's core is written core/.
+# This copy of a vendor-compiler log names the build tree's LIN core folder core/. The build project of these runs kept the first implementation's
+# file names; this tree's files went in under them: Project/Sources/Start12.c is ports/s12g96/src/s12g96_reset.c, interrupts.c is
+# lincp/src/lincp.c, sci.c is lincp/src/console.c, hardware.c is ports/s12g96/src/hal_s12g96.c, canbus.c is
+# ports/s12g96/src/s12g96_isr.c with the LIN driver's interrupt unit, j1939.c is ports/s12g96/src/identity_ref.c, main.c is ports/s12g96/src/main.c,
+# and j1939-signals.c and datapage.c are the LIN driver's glue units (ports/s12g96/src/lin_driver/).
+# No vendor start-up code was compiled. Probe builds of 2026-11-21 to 2026-11-25; the sources have changed since.
   WARNING     <nofile>:-1: C0: Was not able to find project file "Project.map" on disk
   WARNING     <nofile>:-1: C1107: L1107: Object _startupData not found
   WARNING     core/include/lin.h:151: C1106: Non-standard bitfield type

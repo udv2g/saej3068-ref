@@ -13,7 +13,7 @@ run against each other. The **firmware** is the S12G96 image. All commands run f
 | everything | Python 3 (tested with 3.14), `git` (to fetch the open LIN stack), `patch` |
 | host builds, pair bench, most tests | a C compiler called `cc` (clang or gcc; the builds use the address and undefined-behaviour sanitizers), `nm` |
 | the S12G96 device data and its tests | `pdftotext` (poppler) and the MC9S12G reference manual |
-| the firmware | an HC12/S12 C compiler and linker that accepts the generated linker parameter file (the reference used the vendor's HC12 compiler) |
+| the firmware | the vendor's HC12/HCS12X C compiler and linker: every vendor build of this tree used CodeWarrior for S12(X) 5.2 (S12G96: CPU HCS12, banked memory model; XET256: CPU HCS12XE, banked memory model), with the vendor's ANSI C runtime library for that model (in the maps: `ansibf.lib` for the S12G96, `ansixb.lib` for the XET256); a linker map for the gate |
 
 Only macOS has been used so far. The builds use nothing specific to it except the RAM-sections build of the pair bench, which only the watchdog
 reset tests need and which is macOS only.
@@ -57,8 +57,10 @@ python3 -I tools/build_pair.py --no-sanitize       # faster to run, for long swe
 
 ## The S12G96 firmware
 
-The tree does not depend on one compiler or IDE. `tools/s12g96_build.py` writes everything a build needs and judges what the compiler produced.
-The project file is yours to make.
+The tree prescribes no IDE or project file: `tools/s12g96_build.py` writes everything a build needs and judges what the compiler produced, and the
+project file is yours to make. It is not compiler-neutral, though: the two ports are written for the vendor's HC12 compiler (its pragmas and its
+inline-assembler syntax), `fw.prm` is in its linker's syntax, and the gate reads that linker's map and that compiler's message numbers. Another
+toolchain needs those parts ported.
 
 ### 1. Prepare
 
@@ -80,7 +82,7 @@ writes into the output directory:
 | `manifest.json` | compiler-neutral: the role, the sources (from the tree, `sources_repo`, and from the output, `sources_outdir`), the include directories in order (`include_repo`, `include_outdir`), the defines, the parameter file, the entry, the expected vectors, the open stack's repository and commit |
 
 The build is one LIN interface (`CH_A_ONLY`); the EV role adds `EV_CONFIG`. **Include order matters**: `include_outdir` lists the port's
-directories in the order of the open LIN stack's port contract (its `docs/PORT-CONTRACT.md`, row P4), then `gen`, then the core's `include`.
+directories in the order of the open LIN stack's port contract (its [docs/PORT-CONTRACT.md](https://github.com/udv2g/open-lincp-stack/blob/b88ea8807009f9c4948391d7e35798c3c8db1ce0/docs/PORT-CONTRACT.md), row P4), then `gen`, then the core's `include`.
 
 ### 2. Compile and link
 
@@ -104,9 +106,31 @@ The gate fails, listing every violation, on:
 * the stack not as configured;
 * sizes beyond `ports/s12g96/data/budget.json` ([the port's README](../ports/s12g96/README.md#memory)).
 
+**The log the gate reads.** The gate takes the log in the form the build client used for these runs writes it: one diagnostic per line,
+`  WARNING     path:line: Cnnnn: text` (linker messages as `Cnnnn: Lnnnn: text`), and a result line `cwbuild: OK -- ...` or `cwbuild: FAILED`.
+The compiler's own format, `path(line): WARNING Cnnnn: text`, is not read: convert a log to the form above first, or the gate fails for want of a
+result line. Do not just add a `cwbuild: OK` line to a log in the compiler's format: the gate would then find no diagnostic lines and check
+nothing in the log (only the map).
+
 `python3 -I tools/s12g96_build.py extract-map PROJECT.map OUT.txt` keeps the three parts of a map a review needs, without paths;
-`python3 -I tools/cw_check_log.py BUILD.log --extract OUT` does the same for the log. `tests/data/` holds such extracts of the real builds of
-2026-11-21 to 2026-11-25, which `test_s12g96_build.py` and `test_cw_log.py` judge.
+`python3 -I tools/cw_check_log.py BUILD.log --extract OUT` does the same for the log. `tests/data/` holds such extracts, which
+`test_s12g96_build.py` and `test_cw_log.py` judge. They are the S12G96 probe builds P4 to P8 of 2026-11-21 to 2026-11-25, made in a build project
+that kept the first implementation's file names: the first line of each log says which of this tree's files each name stands for. The S12G96
+sources have changed since (December 2026) and have not been through the compiler again. There are no fixtures of the XET256 builds; its gate is
+tested on a map written in the linker's format.
+
+### 4. From the gate to a board
+
+The tree has no tool to program an S12G96: program the linker's output through the part's background debug interface with the vendor's
+programmer. This port has not run on a board. For the XET256, `tools/s12xet256_build.py image` writes the image the board's resident loader takes
+([its README](../ports/s12xet256/README.md#the-resident-loader)).
+
+### 5. A product build
+
+1. Set the ratings, connector, coding and versions in `lincp/include/config.h` ([CONFIGURATION.md](CONFIGURATION.md)).
+2. Replace the port's identity strings (`ports/<port>/src/identity_ref.c`) with the product's.
+3. Leave out `DISABLE_PROX_CHECKING` and the XET256's `--bench`; keep the XET256's start guard.
+4. Run the gate, and keep its output with the image.
 
 ## The S12G96 device data
 
@@ -135,9 +159,11 @@ python3 -I tools/gen_s12xet256_regs.py std/MC9S12XEP100RMV1.txt ports/s12xet256
 python3 -I tools/gen_s12xet256_bits.py std/MC9S12XEP100RMV1.txt ports/s12xet256
 ```
 
-For the first two-board bench, use `prepare se|ev OUTDIR --bench`: prox checking off, the bench boards' pilot detectors (SE on PP1, EV on PP2), every
-other board option at its default. [The port's README](../ports/s12xet256/README.md#building) has the board, the loader's rules, the start-up and
-what remains on a part.
+The images that ran on the two-board bench of 2026-12-22 were built with `prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`.
+`--bench` turns proximity checking off (`DISABLE_PROX_CHECKING`: a bench setting, never for a vehicle, [CONFIGURATION.md](CONFIGURATION.md)) and
+sets the bench boards' pilot detectors (SE on PP1, EV on PP2); `--pe3-high` keeps the EV board's companion computer powered. Every other board option
+is at its default. The XET256 gate reads the log in the same form as the S12G96's (above). [The port's README](../ports/s12xet256/README.md#building)
+has the board, the loader's rules, the start-up and what remains on a part.
 
 ## The tools
 

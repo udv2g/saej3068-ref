@@ -64,7 +64,7 @@ class Provenance(unittest.TestCase):
 
     def test_third_party_file_names_every_component(self):
         text = _read(os.path.join(ROOT, "THIRD-PARTY.md"))
-        for needle in ("Open LIN core", "lingen", "lincp/", "ports/s12g96", "LDF", "BSD-3-Clause"):
+        for needle in ("Open LIN core", "lingen", "lincp/", "ports/s12g96", "ports/s12xet256", "LDF", "BSD-3-Clause"):
             self.assertIn(needle, text)
 
 

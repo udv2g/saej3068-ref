@@ -12,7 +12,8 @@ license: BSD-3-Clause
 version: "2 (pre-release, v2 branch)"
 abstract: >-
   Portable firmware for both ends of an SAE J3068 AC charging connection (supply equipment and electric vehicle), covering J3068, J3068/1 and
-  J3068/2 over LIN on the control pilot, with a port to the NXP MC9S12G96 and host tests that judge the firmware against the standards' tables.
+  J3068/2 over LIN on the control pilot, with ports to the NXP MC9S12G96 and MC9S12XET256 and host tests that judge the firmware against the
+  standards' tables.
 keywords:
   - SAE J3068
   - LIN

@@ -7,14 +7,19 @@ The second port of `lincp/`. It runs on a controller board with an NXP MC9S12XET
 roles: a link on the add-on joins LIN to the +12 V pilot source on the supply equipment's board. LIN rides on the control pilot itself, with
 no separate wire, and there is one charging channel.
 
-**Status: host-tested only.**
+<!-- BEGIN GENERATED xe-status (tools/gen_docs.py): do not edit by hand -->
+**Status on 2026-12-22.** Ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle). The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet. Host-tested as well: its HAL on a register file, its LIN glue through the whole pair bench on the part's model, its device data and pins against the manual. Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-12-19, and again on 2026-12-22 with the fixes the first bench run found: 0 errors, build gate and loader-image check passed. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
+<!-- END GENERATED xe-status -->
+
 - The HAL runs on a register file in both roles and every build option.
 - The LIN glue runs the whole pair bench on the open stack's model of this part.
 - The device data, registers, bits and pin numbers are checked against the manual's text.
-- Both roles, in the first bench's configuration (`--bench`), were compiled and linked with the vendor compiler (S12X target) on 2026-12-19: 0 errors, the build gate passed, and the images in the loader's form passed `tools/s12x_loader_image.py check`. The SE used 31.6 KB of banked code and 6.3 KB of RAM; the EV 29.3 KB and 6.3 KB.
-- It has **not** run on a board.
+- The vendor builds of both roles with `--bench`: on 2026-12-19, SE 31.6 KB banked code and 6.3 KB RAM, EV 29.3 KB and 6.3 KB; on 2026-12-22, SE
+  32 229 B banked code, 5 957 B unpaged ROM and 6 490 B RAM (1 678 B free), EV 29 667 B, 5 239 B and 6 434 B (1 734 B free). The images in the
+  loader's form passed `tools/s12x_loader_image.py check`.
 
-The board's wiring comes from its maintainers' pin list. It has not been checked on the boards here.
+The board's wiring comes from its maintainers' pin list. The bench run of 2026-12-22 used it on two boards, the SE board with its pilot detector on
+PP1 and the EV board reworked to PP2; what that run did and did not show is under [What remains on a part](#what-remains-on-a-part).
 
 ## Files
 
@@ -224,15 +229,20 @@ Every vector this port uses runs at level 1, and so do the open stack's: the one
 
 ## Building
 
-**The first two-board bench** uses `prepare --bench`, the project's choice of 2026-12-19:
-- prox checking off in both roles, because nothing is on either board's PP pad (only the EV checks prox);
-- the pilot detector of that bench's boards: the SE board on PP1, the EV board on PP2;
-- everything else at its default: PE3 as the loader set it, no charge LED, the contactor command kept in a variable.
+**The two-board bench.** The images that ran on 2026-12-22 were built with these two commands:
 
 ```
 python3 -I tools/s12xet256_build.py prepare se OUTDIR --bench               # the bench's SE board
-python3 -I tools/s12xet256_build.py prepare ev OUTDIR --bench               # the bench's EV board
+python3 -I tools/s12xet256_build.py prepare ev OUTDIR --bench --pe3-high    # the bench's EV board
 ```
+
+- `--bench` turns proximity checking off in both roles (`DISABLE_PROX_CHECKING`), because nothing is on either board's proximity pad. The EV then
+  takes every proximity sample as a connector coded 63 A (70 A on two wires) and never sees a connector removed: **a bench setting, never for a
+  vehicle** ([CONFIGURATION.md](../../docs/CONFIGURATION.md)).
+- `--bench` also sets the pilot detector of that bench's boards: the SE board on PP1, the EV board on PP2.
+- `--pe3-high` (EV only, on that bench) drives PE3 high: the 5 V rail of the companion computer on the EV board, which otherwise loses power
+  when the loader hands over.
+- Everything else is at its default: no charge LED, the contactor command kept in a variable.
 
 Other boards:
 
@@ -258,7 +268,8 @@ The gate holds a build to these limits:
 | banked code, at most | 49152 |
 <!-- END GENERATED xe-budget -->
 
-The limits were set from the S12G96's builds of the same layer. This port has not been linked yet.
+The limits were set from the S12G96's builds of the same layer. The XET256 builds of 2026-12-19 and 2026-12-22 are within them (the figures are
+under Status above).
 
 ## Tests
 
@@ -272,9 +283,14 @@ The limits were set from the S12G96's builds of the same layer. This port has no
 
 ## What remains on a part
 
-1. Done 2026-12-19: the vendor compiler's build of both roles with `--bench`, its gate, and the loader-image check.
-2. That the part is as the loader's maintainers describe it at entry: DIRECT and MMCCTL1 at their reset values, which the port does not write.
-3. That the PLL locks, that the RTI ticks at 1 ms, and the watchdog's period.
-4. The analog scale: a reading at +12 V, 0 V and −12 V on the pilot and with the proximity open, to confirm the divider figures.
-5. The edge detector on PP1 or PP2, the LIN transceiver's enable held high by its pull-up, and the console on SCI4.
-6. A return to the loader before anything else, so that the board's own image can be put back.
+1. Done 2026-12-19 and 2026-12-22: the vendor compiler's build of both roles with `--bench`, its gate, and the loader-image check.
+2. Not checked: that the part is as the loader's maintainers describe it at entry (DIRECT and MMCCTL1 at their reset values, which the port does not
+   write).
+3. Shown on 2026-12-22, indirectly: the LIN driver's tick counter advanced 2000 a second (within 1 %) over 20 s, so the PLL and the timers run at
+   their rate, and the console's 10 s window for `>LOADER:YES#` closed on time. Not measured: the watchdog's period.
+4. Not measured: the analog scale (a reading at +12 V, 0 V and −12 V on the pilot, and with the proximity open, to confirm the divider figures).
+5. Shown on 2026-12-22: the edge detector (PP1 on the SE board, PP2 on the EV board), the LIN transceiver, and the console on SCI4 (115 200 bit/s,
+   lines ending in CR LF).
+6. Shown on 2026-12-22: the return to the loader from the console, on both boards; the loader's menu came within 10 ms of `>LOADER:GO#`.
+7. Not shown: a trap or watchdog reset through the loader, and the start guard's count of failed starts.
+8. Not measured: the interrupt latency and the stack's depth.

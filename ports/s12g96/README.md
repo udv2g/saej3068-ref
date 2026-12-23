@@ -7,8 +7,9 @@ The port for the reference board's NXP MC9S12G96 (S12 CPU, 96 KB flash, 8 KB RAM
 S12G family reference manual and the S12 CPU reference manual; no vendor start-up, paging or device header is used or redistributed. Building it
 is described in [docs/BUILDING.md](../../docs/BUILDING.md); this page is what the port does and why.
 
-**Status.** Every part is checked on the host (a register-file model of the part, the build gate on real compiler output). The images last went
-through the vendor compiler on 2026-11-25; the application has changed since. **None of it has run on a part yet.**
+<!-- BEGIN GENERATED g96-status (tools/gen_docs.py): do not edit by hand -->
+**Status on 2026-12-22.** Never run on a board; it is host-tested (its HAL on a register file, its LIN glue through the whole pair bench on the part's model). Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-11-25: 0 errors, no initialised data, build gate passed. The application has changed since (the fixes of December 2026) and has not been through the compiler again. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
+<!-- END GENERATED g96-status -->
 
 ## Files
 
@@ -42,6 +43,11 @@ through the vendor compiler on 2026-11-25; the application has changed since. **
 
 The reference board's wiring, as `include/board_ref.h` states it. **It has not yet been checked against the board's netlist.** The EV state pins
 and the SE contactor outputs are the same port T pins: one board serves both roles.
+
+**The pilot outputs in the EV role.** As the code is today, the port sets up the pilot outputs in both roles: PP4 and PP5 high as outputs and the
+pilot switches enabled (PT0AD bits 1 and 2 low), and the trap drives them high again in either role. The seam's contract makes the pilot an SE
+output ([HAL.md](../../docs/HAL.md#rules-that-hold-for-every-function)), and the XET256 EV leaves its pilot pin an input. Whether driving them is
+harmless on the reference board's EV configuration has not been checked.
 
 <!-- BEGIN GENERATED pins (tools/gen_docs.py): do not edit by hand -->
 | Port | Bit | Name in `board_ref.h` | Note |
@@ -78,7 +84,8 @@ and the SE contactor outputs are the same port T pins: one board serves both rol
 <!-- END GENERATED pins -->
 
 Serial: the LIN interfaces are SCI0 (channel A) and SCI1 (channel B), through the open driver; the debug console is SCI2 at 115 200 bit/s. The
-build enables SCI0, SCI1 only without `CH_A_ONLY`, and never gives SCI2 to the LIN driver. LIN runs at 19 200 bit/s: divisor 78 at 24 MHz gives
+build always enables SCI0, and SCI1 only without `CH_A_ONLY`; it never gives SCI2 to the LIN driver. Without `CH_A_ONLY` channel B still cannot run LIN-CP: the
+generated configuration's second interface is inert ([CONFIGURATION.md](../../docs/CONFIGURATION.md#role-and-channels)), so give `CH_A_ONLY` always. LIN runs at 19 200 bit/s: divisor 78 at 24 MHz gives
 19 230.8 bit/s, +0.16 %, within the driver's 0.5 % limit for a commander. The SE sends a break of 14 bit times rather than the driver's default of
 13, LIN's minimum: a responder that counts bits at a slightly slower rate would otherwise see the break short by the divisor's error.
 

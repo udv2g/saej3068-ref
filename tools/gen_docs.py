@@ -26,17 +26,25 @@ Sections and where their content comes from:
     xe-pins       ports/s12xet256/README.md   ports/s12xet256/include/board_xet256.h
     xe-vectors    ports/s12xet256/README.md   ports/s12xet256/link/vectors.json, data/s12xet256_device.json
     xe-budget     ports/s12xet256/README.md   ports/s12xet256/data/budget.json
+    status        README.md                docs/status.json, with the counts read from the tree (tests, scenarios, variants, requirement rows)
+    limitations   README.md                docs/status.json
+    g96-status    ports/s12g96/README.md   docs/status.json
+    xe-status     ports/s12xet256/README.md   docs/status.json
+    coverage      docs/CONFORMANCE.md      docs/status.json (the standards' numbered requirements, as tools/req_gaps.py counts them) and oracle/requirements.py
+    non-conformances docs/CONFORMANCE.md   docs/status.json
+    suite         docs/TESTING.md          the test cases unittest discovers in tests/, and docs/status.json
 """
 import importlib.util
 import json
 import os
 import re
 import sys
+import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BEGIN = "<!-- BEGIN GENERATED %s (tools/gen_docs.py): do not edit by hand -->"
 END = "<!-- END GENERATED %s -->"
-SECTION = re.compile(r"<!-- BEGIN GENERATED ([a-z-]+) \(tools/gen_docs\.py\): do not edit by hand -->\n(.*?)<!-- END GENERATED \1 -->", re.S)
+SECTION = re.compile(r"<!-- BEGIN GENERATED ([a-z0-9-]+) \(tools/gen_docs\.py\): do not edit by hand -->\n(.*?)<!-- END GENERATED \1 -->", re.S)
 
 
 def _read(rel):
@@ -46,6 +54,10 @@ def _read(rel):
 
 def _cell(text):
     return text.replace("|", "\\|").replace("\n", " ")
+
+
+def status():
+    return json.loads(_read("docs/status.json"))
 
 
 # ---- the pair bench's scenarios -----------------------------------------------------------------------------------------------
@@ -74,7 +86,7 @@ def _bench_plan():
         sys.path.remove(os.path.join(ROOT, "tests"))
     plan = {}
     for _label, name, _args in tpb.SCENARIOS:
-        plan.setdefault(name, "both drivers")
+        plan.setdefault(name, "all three builds")
     for v in tpb.VARIANTS:
         plan.setdefault(v[2], "layer variants")
     for name in tpb.WATCHDOG_SCENARIOS:
@@ -83,16 +95,60 @@ def _bench_plan():
     return plan
 
 
+def _tpb():
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    try:
+        return _load("tests/test_pair_bench.py", "test_pair_bench_for_docs")
+    finally:
+        sys.path.remove(os.path.join(ROOT, "tests"))
+
+
+def scenario_counts():
+    """(number of scenarios, {how it is run: count}) as the scenarios table counts them."""
+    plan = _bench_plan()
+    rows = scenarios()
+    counts = {}
+    for name, _r, _n in rows:
+        k = plan.get(name, "no test")
+        counts[k] = counts.get(k, 0) + 1
+    return len(rows), counts
+
+
+def known_deviations():
+    src = _read("tests/test_pair_bench.py")
+    body = re.search(r"^KNOWN_DEVIATIONS = (\{.*?^\})", src, re.S | re.M).group(1)
+    return eval(compile(body, "KNOWN_DEVIATIONS", "eval"), {"__builtins__": {}})   # a literal of strings: nothing to run
+
+
+def test_count():
+    """The test cases unittest discovers in tests/ (skipped ones included), as `python3 -I -m unittest discover -s tests` runs them."""
+    suite = unittest.TestLoader().discover(os.path.join(ROOT, "tests"), top_level_dir=os.path.join(ROOT, "tests"))
+
+    def walk(t):
+        for x in t:
+            if isinstance(x, unittest.TestSuite):
+                yield from walk(x)
+            else:
+                yield x
+    broken = [x.id() for x in walk(suite) if type(x).__name__ in ("_FailedTest", "ModuleImportFailure")]
+    if broken:
+        raise SystemExit("tests/ does not load: %s" % ", ".join(broken))
+    return suite.countTestCases()
+
+
 def gen_scenarios():
     rows = scenarios()
     plan = _bench_plan()
     counts = {}
     for name, _r, _n in rows:
         counts[plan.get(name, "no test")] = counts.get(plan.get(name, "no test"), 0) + 1
-    lines = ["%d scenarios. %s. Run one with `host/build/pair/pair_bench NAME` (or `host/build/pair_real/pair_bench NAME` for the real driver). "
+    lines = ["%d scenarios. %s. Run one with `host/build/pair/pair_bench NAME [numbers]` (`host/build/pair_real/pair_bench` or "
+             "`host/build/pair_real_xet256/pair_bench` for the real driver). Exceptions: a scenario run by \"layer variants\" is written for the variant build "
+             "`tests/test_pair_bench.py` makes for it, and on the plain layer it is not meaningful (two of them fail there by design); a \"watchdog resets\" "
+             "scenario needs a build made with `tools/build_pair.py --ram-sections` (macOS); `tick_phases` takes the EV's and the SE's tick phase in µs. "
              "Requirements are the scenario's `REQ:` line in `tests/pair/pair_main.c`; a scenario without one describes what the layer does. "
-             "\"Run by\" is how `tests/test_pair_bench.py` runs it: on both drivers (the bus model, and the real S12 SCI port: once with the S12G96 port's glue, once "
-             "with the XET256 port's on the XET256's model), through layer variants (the layer or a peer "
+             "\"Run by\" is how `tests/test_pair_bench.py` runs it: on all three builds (the bus model; the real S12 SCI port with the S12G96 port's glue; the "
+             "same with the XET256 port's glue on the XET256's model), through layer variants (the layer or a peer "
              "built with one change), in the watchdog-reset class, in the tick-phase sweep, or not at all (a diagnostic printout)."
              % (len(rows), ", ".join("%d %s" % (counts[k], k) for k in sorted(counts, key=lambda k: -counts[k]))), "",
              "| Scenario | What it sets up and checks | Requirements it shows | Run by |", "|---|---|---|---|"]
@@ -118,27 +174,68 @@ def _short_test(tid):
     return tid
 
 
-def gen_requirements():
+# Rows whose check exists but that no run reaches: the evidence is vacuous until a run does.
+VACUOUS = {
+    "J3068 8.3.7.2": "every run's EV wires every contact",
+    "J3068 8.3.8.2": "every run's EV wires every contact",
+    "J3068 8.3.10.2": "every run's EV wires every contact",
+    "J3068 8.3.11.2": "every run's EV wires every contact",
+    "J3068 8.3.28.1": "no run has an SE that supplies contact 1 only",
+    "J3068/1 7.3.1.2": "no CRC page is ever sent",
+    "J3068/1 7.4.1.2": "no CRC page is ever sent",
+    "J3068/2 8.2.2.2": "no CRC page is ever sent",
+    "J3068/2 8.3.2.2": "no CRC page is ever sent",
+}
+MODE_ORDER = ("3 builds", "host", "variant only", "variant builds", "macOS only", "bus model")
+
+
+def requirement_tags():
     cov = _load("tools/req_coverage.py", "req_coverage")
     tags = cov.python_tags()
     for k, v in cov.c_tags().items():
         tags.setdefault(k, []).extend(v)
+    return tags
+
+
+def evidence(rid, tests, plan, deviating):
+    """How a requirement row is shown: '3 builds', 'host', 'variant only', 'variant builds', 'macOS only', 'vacuous: ...' or 'FAILS: known deviation'."""
+    if rid in VACUOUS:
+        return "vacuous: %s" % VACUOUS[rid]
+    modes, scen = set(), []
+    for t in tests:
+        if t.startswith("pair/pair_main.c:sc_"):
+            name = t.split(":sc_", 1)[1]
+            scen.append(name)
+            modes.add({"all three builds": "3 builds", "layer variants": "variant only", "watchdog resets (macOS)": "macOS only",
+                       "tick-phase sweep": "bus model"}.get(plan.get(name), "no run"))
+        elif t.startswith("test_pair_bench.PairBenchInitMatrix"):
+            modes.add("variant builds")
+        else:
+            modes.add("host")
+    if scen and all(n in deviating for n in scen) and modes <= {"3 builds"}:
+        return "FAILS: known deviation"
+    if "3 builds" in modes:
+        modes -= {"variant only", "variant builds", "macOS only", "bus model"}
+    return ", ".join(m for m in MODE_ORDER if m in modes) or "none"
+
+
+def gen_requirements():
+    tags = requirement_tags()
     reqs = _load("oracle/requirements.py", "requirements").REQS
+    plan, deviating = _bench_plan(), set(known_deviations())
     covered = sum(1 for r in reqs if tags.get(r[0]))
-    lines = ["%d requirements are typed in `oracle/requirements.py`; %d of them have at least one test. Statements are this project's paraphrase, "
-             "never the standard's text: read the clause itself." % (len(reqs), covered), "",
-             "| Requirement | Kind | Statement (paraphrased) | Tests that show it |", "|---|---|---|---|"]
+    lines = ["%d requirement rows are typed in `oracle/requirements.py`; %d of them have at least one test. Statements are this project's paraphrase: "
+             "read the clause itself. *Evidence* says how the row is shown (the legend is under the table)." % (len(reqs), covered), "",
+             "| Requirement | Kind | Statement (paraphrased) | Tests that show it | Evidence |", "|---|---|---|---|---|"]
     for rid, statement, strength in reqs:
         tests = sorted(set(_short_test(t) for t in tags.get(rid, [])))
         shown = "; ".join("`%s`" % t for t in tests) if tests else "**none yet**"
-        lines.append("| %s | %s | %s | %s |" % (rid, strength, _cell(statement), shown))
+        lines.append("| %s | %s | %s | %s | %s |" % (rid, strength, _cell(statement), shown, evidence(rid, tags.get(rid, []), plan, deviating)))
     return "\n".join(lines) + "\n"
 
 
 def gen_deviations():
-    src = _read("tests/test_pair_bench.py")
-    body = re.search(r"^KNOWN_DEVIATIONS = (\{.*?^\})", src, re.S | re.M).group(1)
-    known = eval(compile(body, "KNOWN_DEVIATIONS", "eval"), {"__builtins__": {}})   # a literal of strings: nothing to run
+    known = known_deviations()
     if not known:
         return "None: every scenario passes in full.\n"
     lines = ["| Scenario | The check that fails | Why |", "|---|---|---|"]
@@ -279,6 +376,98 @@ def gen_xe_budget():
     return "\n".join(lines) + "\n"
 
 
+# ---- status: one source (docs/status.json) for the README, the port READMEs and the conformance summary ----------------------------
+
+def _req_rows():
+    reqs = _load("oracle/requirements.py", "requirements").REQS
+    kinds = {}
+    for _rid, _st, k in reqs:
+        kinds[k] = kinds.get(k, 0) + 1
+    return reqs, kinds
+
+
+def _numbered(st):
+    n = st["numbered_requirements"]["counts"]
+    return n, sum(v[0] for v in n.values()), sum(v[1] for v in n.values())
+
+
+def gen_status():
+    st = status()
+    n_scen, counts = scenario_counts()
+    tpb = _tpb()
+    reqs, kinds = _req_rows()
+    nums, total, with_row = _numbered(st)
+    skips = sum(k for k, _ in st["fresh_clone_skips"])
+    devs = sum(len(v) for v in known_deviations().values())
+    ncs = len(st["non_conformances"])
+    hw = st["hardware"]
+    vb = st["vendor_builds"]
+    order = ("all three builds", "layer variants", "watchdog resets (macOS)", "tick-phase sweep", "no test")
+    label = {"all three builds": "%d run on all three builds (the bus model's driver; the open S12 SCI driver on register-level models, with the S12G96 port's glue and with the XET256 port's)",
+             "layer variants": "%d only through variants of the layer", "watchdog resets (macOS)": "%d as watchdog resets (macOS)",
+             "tick-phase sweep": "%d tick-phase sweep", "no test": "%d diagnostic printout"}
+    scen = ", ".join(label[k] % counts[k] for k in order if counts.get(k))
+    lines = ["| | Status on %s |" % st["date"], "|---|---|",
+             "| On hardware | **XET256:** %s. **S12G96:** %s. Not yet measured %s |" % (hw["xet256"], hw["s12g96"], hw["not_measured"]),
+             "| Host tests | %d tests. With the manuals' text and the standards' PDFs in `std/` they pass%s; on a fresh clone %d skip ([why](docs/TESTING.md#inputs-that-are-not-in-the-tree)). %s |"
+             % (test_count(), "".join(", except %d %s" % (k, why) for k, why in st.get("fresh_clone_failures", [])), skips, st["platforms"]),
+             "| Pair bench | %d scenarios: %s; %d variants of the layer. The bench shows %d deviation from the standard ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)); "
+             "%d known non-conformances it cannot show are listed there too ([list](docs/CONFORMANCE.md#known-non-conformances)) |" % (n_scen, scen, len(tpb.VARIANTS), devs, ncs),
+             "| Requirements | %d rows in `oracle/requirements.py` (%s), each with at least one test. They cover %d of the %d requirements the three standards number (%s); "
+             "the other %d rows are tables and clauses without a number. Each row's evidence is in [CONFORMANCE](docs/CONFORMANCE.md) |"
+             % (len(reqs), ", ".join("%d %s" % (kinds[k], {"fact": "table facts"}.get(k, k)) for k in ("shall", "may", "fact") if k in kinds), with_row, total,
+                "; ".join("%s %d of %d" % (d, v[1], v[0]) for d, v in nums.items()), len(reqs) - with_row),
+             "| Firmware builds | %s. XET256: %s. S12G96: %s |" % (vb["toolchain"][0].upper() + vb["toolchain"][1:], vb["xet256"], vb["s12g96"])]
+    return "\n".join(lines) + "\n"
+
+
+def gen_limitations():
+    return "\n".join("* %s" % x for x in status()["limitations"]) + "\n"
+
+
+def _port_status(port, fix):
+    st = status()
+    hw = st["hardware"][port]
+    text = hw.replace("](docs/", "](../../docs/")
+    return ("**Status on %s.** %s%s. Vendor builds with %s: %s. Not yet measured %s.\n"
+            % (st["date"], text[0].upper() + text[1:], fix, st["vendor_builds"]["toolchain"], st["vendor_builds"][port], st["hardware"]["not_measured"]))
+
+
+def gen_g96_status():
+    return _port_status("s12g96", "; it is host-tested (its HAL on a register file, its LIN glue through the whole pair bench on the part's model)")
+
+
+def gen_xe_status():
+    return _port_status("xet256", ". Host-tested as well: its HAL on a register file, its LIN glue through the whole pair bench on the part's model, its device data and pins against the manual")
+
+
+def gen_coverage():
+    st = status()
+    nums, total, with_row = _numbered(st)
+    reqs, _k = _req_rows()
+    lines = ["The three standards number their requirements at the fourth level: %s, %d in all. %s"
+             % (", ".join("%d in %s" % (v[0], d) for d, v in nums.items()), total, st["numbered_requirements"]["note"]),
+             "",
+             "The table has rows for %d of them (%s), and %d more rows for tables and clauses without a number. `tools/req_gaps.py` lists, from the standards' "
+             "text in `std/`, every numbered requirement without a row, by clause number (its output is not published: the standards are not distributed)."
+             % (with_row, ", ".join("%s %d" % (d, v[1]) for d, v in nums.items()), len(reqs) - with_row)]
+    return "\n".join(lines) + "\n"
+
+
+def gen_non_conformances():
+    lines = ["| Clause | What the code does | Why the bench does not show it |", "|---|---|---|"]
+    for clause, what, why in status()["non_conformances"]:
+        lines.append("| %s | %s | %s |" % (clause, _cell(what), _cell(why)))
+    return "\n".join(lines) + "\n"
+
+
+def gen_suite():
+    st = status()
+    skips = st["fresh_clone_skips"]
+    return ("The suite has %d tests. A tree with only the open LIN stack runs them all and skips %d: %s. Measured on a clean clone on %s.\n"
+            % (test_count(), sum(k for k, _ in skips), "; ".join("%d %s" % (k, why) for k, why in skips), st["date"]))
+
+
 GENERATORS = {
     "scenarios": ("docs/TESTING.md", gen_scenarios),
     "requirements": ("docs/CONFORMANCE.md", gen_requirements),
@@ -292,6 +481,13 @@ GENERATORS = {
     "xe-pins": ("ports/s12xet256/README.md", gen_xe_pins),
     "xe-vectors": ("ports/s12xet256/README.md", gen_xe_vectors),
     "xe-budget": ("ports/s12xet256/README.md", gen_xe_budget),
+    "status": ("README.md", gen_status),
+    "limitations": ("README.md", gen_limitations),
+    "g96-status": ("ports/s12g96/README.md", gen_g96_status),
+    "xe-status": ("ports/s12xet256/README.md", gen_xe_status),
+    "coverage": ("docs/CONFORMANCE.md", gen_coverage),
+    "non-conformances": ("docs/CONFORMANCE.md", gen_non_conformances),
+    "suite": ("docs/TESTING.md", gen_suite),
 }
 
 
