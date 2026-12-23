@@ -97,21 +97,21 @@ taken out again by a public variant of `tests/test_pair_bench.py`:
 ## Version 1 after 83b9ff0
 
 `main` went on from `83b9ff0` with 13 commits (2026-11-29 to 2026-12-01). Version 2 was compared with them by what each commit says it does;
-version 1's code was not read for this table.
+version 1's code was not read for this table. `d5b4480` is version 2's commit of 2026-12-23.
 
 | main | What it does | In version 2 |
 |---|---|---|
 | `0bf96bc` | the generated signal macros' line breaks | not applicable: version 2 generates its LIN configuration with the open stack's `lingen` |
 | `cc0cd68` | J3068/1 paged exchange: the data stage's completion and the page count | version 2 made its own change of the same behaviour (the rows above); the two were not compared line by line |
 | `3ccecc7` | version selection, restarts, time-outs and status signals | version 2 made its own changes there (the rows above); not compared line by line |
-| `14bd156` | the received version list kept per channel | in version 2 since 2026-12-23 (matters only in a two-channel build) |
+| `14bd156` | the received version list kept per channel | in version 2 since `d5b4480` (matters only in a two-channel build) |
 | `2c1baa4` | the sleep check | not applicable: version 2 does not carry the old sleep check (Structure, above) |
 | `ddd1d9d` | the EV board's parts list | not applicable (hardware) |
-| `5655bf9` | version 252 off by default | as `main`, since 2026-12-23: 252 is a build option (`SUPPORT_PVERSION_252`, [CONFIGURATION.md](CONFIGURATION.md#protocol-versions)) |
+| `5655bf9` | version 252 off by default | as `main`, since `d5b4480`: 252 is a build option (`SUPPORT_PVERSION_252`, [CONFIGURATION.md](CONFIGURATION.md#protocol-versions)) |
 | `5744c94` | the README's review | not applicable |
 | `09ae9a2`, `199a470` | the board design under `Hardware/` | the `v2` branch carries `Hardware/` as `main` has it |
-| `b073ff7` | the received information codes kept per channel | in version 2 since 2026-12-23. An empty list is compared too, so the console reports a peer clearing its last code |
-| `8c7a116` | an information-code page one past the receive buffer is no longer stored | in version 2 since 2026-12-23; such a page cannot complete the list either |
+| `b073ff7` | the received information codes kept per channel | in version 2 since `d5b4480`. An empty list is compared too, so the console reports a peer clearing its last code |
+| `8c7a116` | an information-code page one past the receive buffer is no longer stored | in version 2 since `d5b4480`; such a page cannot complete the list either |
 | `38c6a3b` | the README: a known issue in the standards | not applicable |
 
 Both branches count pages without the control page. Revisions of `main` from before 2026-11-29 count it, so their identification, data and

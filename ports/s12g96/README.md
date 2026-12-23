@@ -8,7 +8,7 @@ S12G family reference manual and the S12 CPU reference manual; no vendor start-u
 is described in [docs/BUILDING.md](../../docs/BUILDING.md); this page is what the port does and why.
 
 <!-- BEGIN GENERATED g96-status (tools/gen_docs.py): do not edit by hand -->
-**Status on 2026-12-23.** Never run on a board; it is host-tested (its HAL on a register file, its LIN glue through the whole pair bench on the part's model). Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-11-25: 0 errors, no initialised data, build gate passed. The application has changed since (the fixes of December 2026) and has not been through the compiler again. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
+**Status on 2026-12-23.** Never run on a board; it is host-tested (its HAL on a register file, its LIN glue through the whole pair bench on the part's model). Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-11-25, and again on 2026-12-23 with the firmware sources of commit `d5b4480`: 0 errors, no initialised data, build gate passed. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
 <!-- END GENERATED g96-status -->
 
 ## Files
@@ -133,14 +133,14 @@ window, SCI0, SCI2, and port P (the pilot edges) last. A long routine above dela
   no far data pointer exists (`_FAR_` is empty in `lincp_platform.h`). The flash configuration field (0xFF00 to 0xFF0F) and the vector table
   (0xFF80 to 0xFFFF) are kept out of every placement.
 
-Sizes of the last vendor-compiler build (2026-11-25, before the changes of December 2026, one LIN interface, all components real, 1 KB stack):
+Sizes of the last vendor-compiler build (2026-12-23, the firmware sources of commit `d5b4480`, one LIN interface, all components real, 1 KB stack):
 
 | | SE | EV |
 |---|---|---|
-| banked code | 29 173 B | 27 960 B |
-| unpaged ROM (of 32 KB) | 5 690 B | 4 998 B |
-| RAM used (of 8 KB) | 6 348 B | 6 312 B |
-| RAM free | 1 844 B | 1 880 B |
+| banked code | 31 805 B | 29 284 B |
+| unpaged ROM (of 32 KB) | 5 659 B | 4 941 B |
+| RAM used (of 8 KB) | 6 426 B | 6 371 B |
+| RAM free | 1 766 B | 1 821 B |
 
 Of the RAM, the LIN driver takes 543 B for one SCI. A second LIN interface needs about 400 B more.
 

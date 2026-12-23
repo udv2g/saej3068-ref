@@ -116,7 +116,7 @@ nothing in the log (only the map).
 `python3 -I tools/cw_check_log.py BUILD.log --extract OUT` does the same for the log. `tests/data/` holds such extracts, which
 `test_s12g96_build.py` and `test_cw_log.py` judge. They are the S12G96 probe builds P4 to P8 of 2026-11-21 to 2026-11-25, made in a build project
 that kept the first implementation's file names: the first line of each log says which of this tree's files each name stands for. The S12G96
-sources have changed since (December 2026) and have not been through the compiler again. There are no fixtures of the XET256 builds; its gate is
+sources have changed since (December 2026); the builds of 2026-12-23 passed the gate and are not kept as fixtures. There are no fixtures of the XET256 builds; its gate is
 tested on a map written in the linker's format.
 
 ### 4. From the gate to a board

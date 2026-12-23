@@ -8,14 +8,15 @@ roles: a link on the add-on joins LIN to the +12 V pilot source on the supply eq
 no separate wire, and there is one charging channel.
 
 <!-- BEGIN GENERATED xe-status (tools/gen_docs.py): do not edit by hand -->
-**Status on 2026-12-23.** Ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle) of the firmware sources as they are at commit `3c370c6`. The changes of 2026-12-23 have not run on a board. Protocol version 252 was the default then and is a build option now, which `--bench` sets. The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet. Host-tested as well: its HAL on a register file, its LIN glue through the whole pair bench on the part's model, its device data and pins against the manual. Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-12-19, and again on 2026-12-22 with the fixes the first bench run found: 0 errors, build gate and loader-image check passed. The changes of 2026-12-23 have not been through the compiler. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
+**Status on 2026-12-23.** Ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle) of the firmware sources as they are at commit `3c370c6`. The changes of 2026-12-23 have not run on a board. Protocol version 252 was the default then and is a build option now, which `--bench` sets. The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet. Host-tested as well: its HAL on a register file, its LIN glue through the whole pair bench on the part's model, its device data and pins against the manual. Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-12-19, on 2026-12-22 with the fixes the first bench run found, and on 2026-12-23 with the firmware sources of commit `d5b4480`, each time with `--bench`: 0 errors, build gate and loader-image check passed. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
 <!-- END GENERATED xe-status -->
 
 - The HAL runs on a register file in both roles and every build option.
 - The LIN glue runs the whole pair bench on the open stack's model of this part.
 - The device data, registers, bits and pin numbers are checked against the manual's text.
 - The vendor builds of both roles with `--bench`: on 2026-12-19, SE 31.6 KB banked code and 6.3 KB RAM, EV 29.3 KB and 6.3 KB; on 2026-12-22, SE
-  32 229 B banked code, 5 957 B unpaged ROM and 6 490 B RAM (1 678 B free), EV 29 667 B, 5 239 B and 6 434 B (1 734 B free). The images in the
+  32 229 B banked code, 5 957 B unpaged ROM and 6 490 B RAM (1 678 B free), EV 29 667 B, 5 239 B and 6 434 B (1 734 B free); on 2026-12-23 (the firmware
+  sources of commit `d5b4480`), SE 32 302 B, 5 927 B and 6 510 B (1 658 B free), EV 29 739 B, 5 209 B and 6 454 B (1 714 B free). The images in the
   loader's form passed `tools/s12x_loader_image.py check`.
 
 The board's wiring comes from its maintainers' pin list. The bench run of 2026-12-22 used it on two boards, the SE board with its pilot detector on
@@ -284,7 +285,7 @@ under Status above).
 
 ## What remains on a part
 
-1. Done 2026-12-19 and 2026-12-22: the vendor compiler's build of both roles with `--bench`, its gate, and the loader-image check.
+1. Done 2026-12-19, 2026-12-22 and 2026-12-23: the vendor compiler's build of both roles with `--bench`, its gate, and the loader-image check.
 2. Not checked: that the part is as the loader's maintainers describe it at entry (DIRECT and MMCCTL1 at their reset values, which the port does not
    write).
 3. Shown on 2026-12-22, indirectly: the LIN driver's tick counter advanced 2000 a second (within 1 %) over 20 s, so the PLL and the timers run at
