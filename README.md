@@ -197,6 +197,15 @@ Support for /2 is partial but the mechanisms are included.  Support for the SunS
 The LDFs still define frames 13 (`StErrorList`) and 14 (`EvErrorList`), which SAE J3068/1 (Table 1) lists as reserved.  They are in no schedule and no code uses them.  They are left in so that the frame set does not change for anyone who already loads these files.
 
 ---
+EV Controllers That Are Not Configured
+---
+An EV controller that has not been configured may still answer on LIN.  It completes version selection and then sends 0 for all of its voltage limits, its minimum currents and its frequencies, and no SE is compatible with that.  The SE recognizes this case when it has read all three limit frames of the EV and all eight values stay 0 for one second.  It prints `EV controller not configured ch A` (or `ch B`) once per plug-in.  What it does next depends on the build:
+- Without `PWM_CHARGE_ENABLE`, as committed, it stays on LIN-CP with `SeStatusInit` = Error and the contactor stays open.  The vehicle cannot charge until its controller is configured.
+- With `PWM_CHARGE_ENABLE`, it stops LIN and offers PWM-CP until the vehicle is unplugged.  If the EV lists Protocol Version 3 but not 0, PWM-CP is not allowed (J3068/1 4.2.2.1), and the SE does as above.
+
+Both have been checked on a host computer and built with CodeWarrior.  Neither has been run with such a controller, and PWM-CP has not been run on a board with this revision.
+
+---
 SAE J1939 (CAN) Support
 ---
 An EV build can exchange messages with the vehicle controller and the on-board charger over SAE J1939 at 250 kbit/s.  The options are off in `config.h` as committed:

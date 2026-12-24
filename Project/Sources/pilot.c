@@ -723,6 +723,11 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
       break;
 
     case EVSE_LN: //LIN Not Ready to charge
+#ifdef PWM_CHARGE_ENABLE
+      if (code == EV_NOT_CONFIGURED) {  //LIN-CP cannot charge this EV (see RunInit in lin-cp.c): stop it and offer PWM until the unplug
+        SetEvseState(ch, EVSE_B1);
+      } else
+#endif
       if (LINPermitVoltage[ch] && desire_to_charge_p(ch) && pilot_check_state_C(ch, FILTER_VERY_HIGH_THRESH))
         SetEvseState(ch, EVSE_LR);
       break;

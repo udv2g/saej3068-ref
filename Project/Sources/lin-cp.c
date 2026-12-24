@@ -540,6 +540,13 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 static bool SeVerFailHold[2] = {FALSE, FALSE};   //TRUE from the Ver timeout until version selection is restarted
 static uint8_t SeVerSkip[2] = {0, 0};            //EvVersionList frames still to be passed over after a start of Ver
 
+//An EV controller that is on LIN but has not been configured completes version selection and then sends 0 for all of its
+//voltage and current limits and for its frequencies.  No SE is compatible with that.  The values have to stay 0 for
+//T_NOT_CONFIGURED, so that an EV that fills them in a little late is not taken for one.
+#define T_NOT_CONFIGURED  (1*RTI_TICKS_PER_SECOND)
+static uint8_t EvZeroLoops[2] = {0, 0};              //passes of RunInit in which all eight values were 0
+static bool EvNotConfigured[2] = {FALSE, FALSE};     //TRUE once reported on the console, until the unplug
+
 void WriteSeStatus(uint8_t ch);
 
 uint32_t ver_fail_restartA(void * a)  {
@@ -796,6 +803,7 @@ void ReadEvStatus(uint8_t ch) {
 }
 
 void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessage) {
+  bool ev_limits_read;
   //PrintConsoleHex(SchedulePicker);
   //PrintConsoleString("$\r\n",0);
   if (SchedulePickerMessage == startLIN) {
@@ -811,6 +819,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       unschedule(version_timeout(ch));   //the link is stopped (unplugged, R#:10.8.4.1, or not started): no LIN timeout may restart Ver
       unschedule(ver_fail_restart(ch));
       SeVerFailHold[ch] = FALSE;
+      EvNotConfigured[ch] = FALSE;
       unschedule(init_timeout(ch));
       unschedule(op_timeout(ch));
       InitializeLINvariables(ch);
@@ -961,6 +970,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
           (void)clear_info_code(ch, SEINFOENTRY_INITIALIZATION_FAILS); // Clear Se Info Code, this does not clear if it is the last error to clear, that is done below
         }
       }
+      ev_limits_read = LFT(ch, EvMaxVoltages) || LFT(ch, EvMinVoltages) || LFT(ch, EvMaxMinCurrents);   //the handlers below clear these flags
       if (LFT(ch, EvMaxVoltages)) {
         ReadEvMaxVoltsAndFreq(ch);
         EvMaxVoltsFrame[ch] = Compatible; //  Starting assumption to be changed below if needed
@@ -1018,12 +1028,27 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         }
       } else if ((EvMaxVoltsFrame[ch] == Incompatible) || (EvCurrentsFrame[ch] == Incompatible) || (EvMinVoltsFrame[ch] == Incompatible)) {
         SeStatusInit[ch] = Error2bit;
-        //add check for unconfigured vector EVCC
-        if (!EvMaxVoltsLL[ch] && !EvMaxVoltsLN[ch] && !EvMinAmpsL1[ch] && !EvMinAmpsL2[ch]  && !EvMinAmpsL3[ch] && !EvFrequencies[ch] && !EvMinVoltsLL[ch] && !EvMinVoltsLN[ch])  {
-          DetermineEvseState(ch, BSC_FAILED);
-        }
       }
       WriteSeStatus(ch);
+
+      // Check for an EV controller that has not been configured, once all three frames of this Init have been read
+      if (EvMaxVoltsFrame[ch] && EvMinVoltsFrame[ch] && EvCurrentsFrame[ch] &&
+          !EvMaxVoltsLL[ch] && !EvMaxVoltsLN[ch] && !EvMinVoltsLL[ch] && !EvMinVoltsLN[ch] &&
+          !EvMinAmpsL1[ch] && !EvMinAmpsL2[ch] && !EvMinAmpsL3[ch] && !EvFrequencies[ch]) {
+        if (EvZeroLoops[ch] <= T_NOT_CONFIGURED/RTI_TICKS_PER_LINCP_LOOP) {
+          EvZeroLoops[ch]++;
+        } else if (ev_limits_read) {   // still 0 in a frame that has just arrived
+          if (!EvNotConfigured[ch]) {
+            EvNotConfigured[ch] = TRUE;
+            PrintConsoleString(ch ? "EV controller not configured ch B\r\n" : "EV controller not configured ch A\r\n", 0);
+          }
+          if (!check_rcvd_pvers(ch, PVER_SLASH_1) || check_rcvd_pvers(ch, PVER_PWM)) {  // J3068/1 4.2.2.1: no PWM for an EV that lists version 3 but not 0
+            DetermineEvseState(ch, EV_NOT_CONFIGURED);  // goes to PWM if that is built in, else stays here with SeStatusInit = Error
+          }
+        }
+      } else {
+        EvZeroLoops[ch] = 0;
+      }
 
       break;      // End of case RunInit
     case StartOp: // Triggers change to Op schedule
