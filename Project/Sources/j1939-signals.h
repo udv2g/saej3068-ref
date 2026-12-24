@@ -4,9 +4,10 @@
 
 #include "types.h"
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the supply frequency.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* The PGN and SPN numbers, positions, scales and codes are those of SAE J1939DA, which also has the full definitions.
+ * The descriptions here are short notes of our own. */
+
+/* SPN 13008 (SAE J1939DA): AC supply frequency at the EVSE */
 typedef enum {
 
   /* 50 Hz */
@@ -23,26 +24,21 @@ typedef enum {
 } SPN13008_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Command to engage or disengage the locking mechanism fitted to this
- * EVSE connector to the vehicle.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 12864 (SAE J1939DA): lock or unlock request for the inlet lock (EVSE 1) */
 typedef enum {
 
-  /* Unlock Request */
+  /* Unlock */
   J1939_SPN12864_UNLOCK                         = 0x0000,
 
-  /* Lock Request */
+  /* Lock */
   J1939_SPN12864_LOCK                           = 0x0001,
 
-  /* Don't care / Take no action */
+  /* No request */
   J1939_SPN12864_NOACTION                       = 0x00FF,
 } SPN12864_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the state of this EVSE Connector Lock (if present).
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 12863 (SAE J1939DA): inlet lock state (EVSE 1) */
 typedef enum {
 
   /* Unlocked */
@@ -51,10 +47,10 @@ typedef enum {
   /* Locked */
   J1939_SPN12863_LOCKED                         = 0x0001,
 
-  /* In transition to/from Locked */
+  /* Moving */
   J1939_SPN12863_INTRANSITION                   = 0x0002,
 
-  /* No locking mechanism is available on this vehicle */
+  /* No lock fitted */
   J1939_SPN12863_NOLOCK                         = 0x0005,
 
   /* Error */
@@ -65,16 +61,13 @@ typedef enum {
 } SPN12863_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the state of a manual override switch on the vehicle, if
- * present. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 12862 (SAE J1939DA): manual unlock switch of the inlet (EVSE 1), if fitted */
 typedef enum {
 
-  /* Manual override not active */
+  /* Not operated */
   J1939_SPN12862_NOTOVERRIDEN                   = 0x0000,
 
-  /* Manual override active */
+  /* Operated */
   J1939_SPN12862_OVERRIDEN                      = 0x0001,
 
   /* Error */
@@ -85,15 +78,13 @@ typedef enum {
 } SPN12862_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the Release Latch status of this EVSE Connector.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 12861 (SAE J1939DA): connector latch (EVSE 1): switch S3 in the coupler */
 typedef enum {
 
-  /* Latch released (S3 open) */
+  /* Button pressed, S3 open */
   J1939_SPN12861_RELEASED                       = 0x0000,
 
-  /* Latch engaged (S3 closed) */
+  /* Button not pressed, S3 closed */
   J1939_SPN12861_ENGAGED                        = 0x0001,
 
   /* Error */
@@ -104,95 +95,81 @@ typedef enum {
 } SPN12861_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the Hybrid System Shutdown Request state. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7560 (SAE J1939DA): request to shut the hybrid or electric drive system down */
 typedef enum {
 
-  /* Off; hybrid system may operate normally */
+  /* Keep running */
   J1939_SPN7560_NORMAL                         = 0x0000,
 
-  /* On; hybrid system functionality is not allowed */
+  /* Shut down */
   J1939_SPN7560_SHUTDOWN                       = 0x0001,
 
-  /* Don't Care / Take No Action */
+  /* No request */
   J1939_SPN7560_NOACTION                       = 0x0003,
 } SPN7560_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the hybrid system regenerative braking disable request
- * state. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7559 (SAE J1939DA): request to block regenerative braking */
 typedef enum {
 
-  /* Regenerative braking disable request is not active.  Regenerative
-   * braking is allowed. */
+  /* Regeneration may be used */
   J1939_SPN7559_REGENENABLED                   = 0x0000,
 
-  /* Regenerative braking disable request is active.  Regenerative braking
-   * is not allowed. */
+  /* Regeneration blocked */
   J1939_SPN7559_REGENDISABLED                  = 0x0001,
 
-  /* Don't Care / Take No Action */
+  /* No request */
   J1939_SPN7559_NOACTION                       = 0x0003,
 } SPN7559_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the Hybrid System Disable Request state. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7558 (SAE J1939DA): request to block hybrid drive */
 typedef enum {
 
-  /* Off; hybrid propulsion is allowed */
+  /* Hybrid drive may be used */
   J1939_SPN7558_HYBRIDENABLED                  = 0x0000,
 
-  /* On; hybrid propulsion is not allowed */
+  /* Hybrid drive blocked */
   J1939_SPN7558_HYBRIDDISABLED                 = 0x0001,
 
-  /* Don't Care / Take No Action */
+  /* No request */
   J1939_SPN7558_NOACTION                       = 0x0003,
 } SPN7558_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the hybrid system protection override request state. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7557 (SAE J1939DA): request to bypass the drive system's self-protection */
 typedef enum {
 
-  /* Not active */
+  /* No bypass */
   J1939_SPN7557_NOTACTIVE                      = 0x0000,
 
-  /* Active */
+  /* Bypass */
   J1939_SPN7557_ACTIVE                         = 0x0001,
 
-  /* Don't Care / Take No Action */
+  /* No request */
   J1939_SPN7557_NOACTION                       = 0x0003,
 } SPN7557_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Hybrid Propulsion Mode Request is the operator intended propulsion
- * mode.  ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7889 (SAE J1939DA): drive mode the driver has asked for */
 typedef enum {
 
-  /* No mode requested */
+  /* None */
   J1939_SPN7889_NOREQUEST                      = 0x0000,
 
-  /* Stored Energy Source Sustaining */
+  /* Hold the battery level */
   J1939_SPN7889_SUSTAINING                     = 0x0001,
 
-  /* Stored Energy Source Increasing */
+  /* Raise the battery level; this firmware reads it as a wish to charge */
   J1939_SPN7889_INCREASING                     = 0x0002,
 
-  /* Stored Energy Source Depleting */
+  /* Use up the battery */
   J1939_SPN7889_DEPLETING                      = 0x0003,
 
-  /* Stored Energy Source Offline */
+  /* Battery not used */
   J1939_SPN7889_OFFLINE                        = 0x0004,
 
-  /* Stored Energy Source Only */
+  /* Drive on the battery alone */
   J1939_SPN7889_ONLY                           = 0x0005,
 
   /* Error */
@@ -203,22 +180,19 @@ typedef enum {
 } SPN7889_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Operator Vehicle Mode Request is the operator intended vehicle mode. 
- * ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7888 (SAE J1939DA): operating state the driver has asked for */
 typedef enum {
 
   /* Off */
   J1939_SPN7888_SHUTDOWN                       = 0x0000,
 
-  /* Low Voltage Accessory */
+  /* Accessories on, 12 V or 24 V only */
   J1939_SPN7888_LOWVOLTAGEACCESSORY            = 0x0001,
 
-  /* Stored Energy Source Active */
+  /* Battery connected */
   J1939_SPN7888_STOREDENERGYSOURCEACTIVE       = 0x0002,
 
-  /* Propulsion Active */
+  /* Ready to drive */
   J1939_SPN7888_PROPULSIONACTIVE               = 0x0003,
 
   /* Error */
@@ -229,33 +203,27 @@ typedef enum {
 } SPN7888_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * The type of energy source (EVSE) currently connected as specified in
- * SPN 7890.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 13154 (SAE J1939DA): AC or DC supply at the connection named in SPN 7890 */
 typedef enum {
 
-  /* AC Energy source */
+  /* AC */
   J1939_SPN13154_ACSOURCE                       = 0x0000,
 
-  /* DC Energy source */
+  /* DC */
   J1939_SPN13154_DCSOURCE                       = 0x0001,
 
-  /* Don't Care / Take No Action */
+  /* No request */
   J1939_SPN13154_NOACTION                       = 0x0003,
 } SPN13154_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the sender's consent to charge the system's HVES
- * (high-voltage energy storage) from EVSE...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 10148 (SAE J1939DA): permission to charge the traction battery from the EVSE */
 typedef enum {
 
-  /* Charging of HVES system is not allowed (i.e. vetoed) */
+  /* Do not charge */
   J1939_SPN10148_DISALLOWED                     = 0x0000,
 
-  /* Charging of HVES system is allowed */
+  /* Charging permitted */
   J1939_SPN10148_ALLOWED                        = 0x0001,
 
   /* Not available */
@@ -263,56 +231,51 @@ typedef enum {
 } SPN10148_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * External Energy Source Connection Demand indicates how the hybrid
- * system should engage with...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7890 (SAE J1939DA): what to do with an outside energy source or load */
 typedef enum {
 
-  /* No Connection */
+  /* None */
   J1939_SPN7890_NOCONNECTION                   = 0x0000,
 
-  /* Perform Connection 1 Verification */
+  /* Connection 1: check it */
   J1939_SPN7890_VERIFICATION1                  = 0x0001,
 
-  /* Energy Drain or Source Connection 1 */
+  /* Connection 1: supply or load */
   J1939_SPN7890_DRAINSOURCE1                   = 0x0002,
 
-  /* Energy Source Connection 1 */
+  /* Connection 1: supply */
   J1939_SPN7890_SOURCE1                        = 0x0003,
 
-  /* Energy Drain Connection 1 */
+  /* Connection 1: load */
   J1939_SPN7890_DRAIN1                         = 0x0004,
 
-  /* Perform Connection 2 Verification */
+  /* Connection 2: check it */
   J1939_SPN7890_VERIFICATION2                  = 0x0005,
 
-  /* Energy Drain or Source Connection 2 */
+  /* Connection 2: supply or load */
   J1939_SPN7890_DRAINSOURCE2                   = 0x0006,
 
-  /* Energy Source Connection 2 */
+  /* Connection 2: supply */
   J1939_SPN7890_SOURCE2                        = 0x0007,
 
-  /* Energy Drain Connection 2 */
+  /* Connection 2: load */
   J1939_SPN7890_DRAIN2                         = 0x0008,
 
-  /* Disconnect Request */
+  /* Disconnect */
   J1939_SPN7890_DISCONNECT                     = 0x000E,
 
-  /* No Request / Take No Action */
+  /* No request */
   J1939_SPN7890_NOREQUEST                      = 0x000F,
 } SPN7890_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Signal from hybrid system indicating the status of OBD related DTCs
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 6810 (SAE J1939DA): emissions-related (OBD) fault present in the drive system */
 typedef enum {
 
-  /* Hybrid System does not have an active OBD related DTC */
+  /* No fault */
   J1939_SPN6810_NOOBDDTC                       = 0x0000,
 
-  /* Hybrid System has an active OBD related DTC */
+  /* Fault present */
   J1939_SPN6810_OBCDTC                         = 0x0001,
 
   /* Not available */
@@ -320,19 +283,16 @@ typedef enum {
 } SPN6810_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Signal from a hybrid system indicating that some aspect of its
- * operation is not functioning correctly...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 5874 (SAE J1939DA): drive system stop lamp */
 typedef enum {
 
-  /* Hybrid System Stop Indicator is off */
+  /* Off */
   J1939_SPN5874_STOPINDCOFF                    = 0x0000,
 
-  /* Hybrid System Stop Indicator is on continuously */
+  /* On */
   J1939_SPN5874_STOPINDCCONT                   = 0x0001,
 
-  /* Hybrid System Stop Indicator is flashing */
+  /* Flashing */
   J1939_SPN5874_STOPINDCFLASH                  = 0x0002,
 
   /* Not available */
@@ -340,19 +300,16 @@ typedef enum {
 } SPN5874_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Signal from a hybrid system indicating that at least one of its
- * monitored temperatures is above normal acceptable limits...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 5873 (SAE J1939DA): drive system overheat lamp */
 typedef enum {
 
-  /* Hybrid System Temperature Indicator is off */
+  /* Off */
   J1939_SPN5873_TEMPINDCOFF                    = 0x0000,
 
-  /* Hybrid System Temperature Indicator is on continuously */
+  /* On */
   J1939_SPN5873_TEMPINDCCONT                   = 0x0001,
 
-  /* Hybrid System Temperature Indicator is flashing */
+  /* Flashing */
   J1939_SPN5873_TEMPINDCFLASH                  = 0x0002,
 
   /* Not available */
@@ -360,19 +317,16 @@ typedef enum {
 } SPN5873_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Signal from a hybrid system indicating that some aspect of its
- * operation is not functioning correctly...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 5872 (SAE J1939DA): drive system warning lamp */
 typedef enum {
 
-  /* Hybrid System Warning Indicator is off */
+  /* Off */
   J1939_SPN5872_WARNINDCOFF                    = 0x0000,
 
-  /* Hybrid System Warning Indicator is on continuously */
+  /* On */
   J1939_SPN5872_WARNINDCCONT                   = 0x0001,
 
-  /* Hybrid System Warning Indicator is flashing */
+  /* Flashing */
   J1939_SPN5872_WARNINDCFLASH                  = 0x0002,
 
   /* Not available */
@@ -380,19 +334,16 @@ typedef enum {
 } SPN5872_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Signal from the hybrid system indicating that the hybrid system motor
- * is exceeding maximum speed limit.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7449 (SAE J1939DA): traction motor overspeed lamp */
 typedef enum {
 
-  /* Hybrid System Motor Overspeed Indicator is off */
+  /* Off */
   J1939_SPN7449_OVERSPEEDINDCOFF               = 0x0000,
 
-  /* Hybrid System Motor Overspeed Indicator is on continuously */
+  /* On */
   J1939_SPN7449_OVERSPEEDINDCCONT              = 0x0001,
 
-  /* Hybrid System Motor Overspeed Indicator is flashing */
+  /* Flashing */
   J1939_SPN7449_OVERSPEEDINDCFLASH             = 0x0002,
 
   /* Not available */
@@ -400,19 +351,16 @@ typedef enum {
 } SPN7449_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Signal from the hybrid system indicating that the hybrid system or one
- * of its components requires servicing...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7448 (SAE J1939DA): drive system service lamp */
 typedef enum {
 
-  /* Hybrid Service Indicator is off */
+  /* Off */
   J1939_SPN7448_SERVINDCOFF                    = 0x0000,
 
-  /* Hybrid Service Indicator is on continuously */
+  /* On */
   J1939_SPN7448_SERVINDCCONT                   = 0x0001,
 
-  /* Hybrid Service Indicator is flashing */
+  /* Flashing */
   J1939_SPN7448_SERVINDCFLASH                  = 0x0002,
 
   /* Not available */
@@ -420,16 +368,13 @@ typedef enum {
 } SPN7448_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Provides the engine an indication of when the hybrid system is not
- * mechanically assisting rotation...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7418 (SAE J1939DA): whether the electric drive may be turning the engine */
 typedef enum {
 
-  /* Hybrid system is not mechanically assisting engine rotation */
+  /* Not turning the engine */
   J1939_SPN7418_HYBRIDON                       = 0x0000,
 
-  /* Hybrid system may or may not mechanically assist engine rotation */
+  /* May be turning the engine */
   J1939_SPN7418_HYBRIDMAYBE                    = 0x0001,
 
   /* Error */
@@ -440,18 +385,13 @@ typedef enum {
 } SPN7418_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates when the hybrid system or electric vehicle system is ready
- * to provide or is actively providing propulsion...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7315 (SAE J1939DA): vehicle is able to drive off */
 typedef enum {
 
-  /* Propulsion System is not ready to move vehicle if commanded by
-   * operator */
+  /* Cannot drive off */
   J1939_SPN7315_PROPNOTREADY                   = 0x0000,
 
-  /* Propulsion System is ready to move, or is moving the vehicle as
-   * commanded by operator */
+  /* Can drive off, or is moving */
   J1939_SPN7315_PROPREADY                      = 0x0001,
 
   /* Not available */
@@ -459,16 +399,13 @@ typedef enum {
 } SPN7315_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Signal indicating when the hybrid system or electric vehicle system is
- * initialized and ready to start the engine...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7453 (SAE J1939DA): drive system has started up */
 typedef enum {
 
-  /* System Initialization Indicator is not active */
+  /* Not finished */
   J1939_SPN7453_SYSTEMNOTINITIALIZED           = 0x0000,
 
-  /* System Initialization Indicator is active */
+  /* Finished */
   J1939_SPN7453_SYSTEMINITIALIZED              = 0x0001,
 
   /* Error */
@@ -479,20 +416,16 @@ typedef enum {
 } SPN7453_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Signal from the hybrid system indicating when regenerative braking is
- * active.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7452 (SAE J1939DA): regenerative braking state */
 typedef enum {
 
-  /* Regenerative braking is inactive, but not disabled */
+  /* Available, not in use */
   J1939_SPN7452_INACTIVE                       = 0x0000,
 
-  /* Regenerative braking is active */
+  /* In use */
   J1939_SPN7452_ACTIVE                         = 0x0001,
 
-  /* Regenerative braking is disabled due to normal operating conditions or
-   * because a faulted condition is active */
+  /* Unavailable, by design or because of a fault */
   J1939_SPN7452_DISABLED                       = 0x0002,
 
   /* Not available */
@@ -500,19 +433,16 @@ typedef enum {
 } SPN7452_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Signal from the hybrid system indicating that the electric alternator
- * is failed or needs servicing. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7451 (SAE J1939DA): electric alternator fault lamp */
 typedef enum {
 
-  /* Alternator Indicator is off */
+  /* Off */
   J1939_SPN7451_ALTERNATORINDCOFF              = 0x0000,
 
-  /* Alternator Indicator is on */
+  /* On */
   J1939_SPN7451_ALTERNATORINDCON               = 0x0001,
 
-  /*  Alternator Indicator is flashing */
+  /* Flashing */
   J1939_SPN7451_ALTERNATORINDCFLASH            = 0x0002,
 
   /* Not available */
@@ -520,16 +450,13 @@ typedef enum {
 } SPN7451_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Signal from the hybrid system indicating that the overspeed audible
- * alarm should be activated.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7450 (SAE J1939DA): overspeed buzzer request */
 typedef enum {
 
-  /* Motor Overspeed Audible Alarm is off */
+  /* Silent */
   J1939_SPN7450_NOOVERSPEEDALRM                = 0x0000,
 
-  /* Motor Overspeed Audible Alarm is on */
+  /* Sound it */
   J1939_SPN7450_OVERSPEEDALRM                  = 0x0001,
 
   /* Error */
@@ -540,16 +467,13 @@ typedef enum {
 } SPN7450_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Stored Energy Source Increasing Mode Allowed is sent by the Hybrid
- * System controller to indicate when the Stored Energy...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7894 (SAE J1939DA): battery charging drive mode can be selected */
 typedef enum {
 
-  /* Mode NOT allowed */
+  /* No */
   J1939_SPN7894_MODENOTALLOWED                 = 0x0000,
 
-  /* Mode allowed */
+  /* Yes */
   J1939_SPN7894_MODEALLOWED                    = 0x0001,
 
   /* Error */
@@ -560,16 +484,13 @@ typedef enum {
 } SPN7894_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Stored Energy Source Only Mode Allowed is sent by the Hybrid System
- * controller to indicate when Stored Energy Source...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7893 (SAE J1939DA): battery-only drive mode can be selected */
 typedef enum {
 
-  /* Mode NOT allowed */
+  /* No */
   J1939_SPN7893_MODENOTALLOWED                 = 0x0000,
 
-  /* Mode allowed */
+  /* Yes */
   J1939_SPN7893_MODEALLOWED                    = 0x0001,
 
   /* Error */
@@ -580,18 +501,13 @@ typedef enum {
 } SPN7893_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * This signal indicates the condition and state of the the hybrid system
- * or electric vehicle system high voltage exposure...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7454 (SAE J1939DA): high-voltage isolation or enclosure fault detected */
 typedef enum {
 
-  /* System is operational and intact; no potential high voltage exposure
-   * has been detected */
+  /* No fault found */
   J1939_SPN7454_SAFE                           = 0x0000,
 
-  /* System is operational and has detected a compromise; potential high
-   * voltage exposure exists */
+  /* Fault found; parts may be live */
   J1939_SPN7454_UNSAFE                         = 0x0001,
 
   /* Error */
@@ -602,70 +518,60 @@ typedef enum {
 } SPN7454_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Hybrid Propulsion Mode Transition Status is sent by the Hybrid System
- * controller to indicate the reason for a mode...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7897 (SAE J1939DA): result of the last drive mode request */
 typedef enum {
 
-  /* No transition requested */
+  /* Nothing asked */
   J1939_SPN7897_NOTRANSITION                   = 0x0000,
 
-  /* Transition requested and in process */
+  /* Changing now */
   J1939_SPN7897_TRANSITIONINPROC               = 0x0001,
 
-  /* Requested mode denied - Requested mode not available */
+  /* Refused: no such mode */
   J1939_SPN7897_MODEUNAVAIL                    = 0x0002,
 
-  /* Requested mode denied - Vehicle Speed unacceptable for requested mode */
+  /* Refused: vehicle speed */
   J1939_SPN7897_SPEEDUNACCEPTABLE              = 0x0003,
 
-  /* Requested mode denied - HVES State of Charge unacceptable for
-   * requested mode */
+  /* Refused: battery charge level */
   J1939_SPN7897_SOCUNACCEPTABLE                = 0x0004,
 
-  /* Requested mode denied - Temporary limit exceeded. The temporary limit
-   * may be bounded by elapsed time, distance travelled, driving
-   * conditions, or something else that the manufacturer has specified. */
+  /* Refused: a limit set by the manufacturer, for example on time or distance */
   J1939_SPN7897_LIMITEXCEEDED                  = 0x0005,
 
-  /* Requested mode denied - HVES temporary limit threshold exceeded for
-   * one or more HVES */
+  /* Refused: a battery limit */
   J1939_SPN7897_LIMITTHRESHEXCEEDED            = 0x0006,
 
-  /* Requested mode denied - reason not specified */
+  /* Refused: no reason given */
   J1939_SPN7897_DENIED                         = 0x000D,
 
   /* Error */
   J1939_SPN7897_ERROR                          = 0x000E,
 
-  /* No Request / Take No Action */
+  /* Not available (despite the name) */
   J1939_SPN7897_NOREQUEST                      = 0x000F,
 } SPN7897_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Hybrid Propulsion Mode Status is the current Hybrid System Controller
- * propulsion mode.  ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7896 (SAE J1939DA): drive mode in use */
 typedef enum {
 
-  /* No mode requested */
+  /* None */
   J1939_PGN7896_NOREQUEST                      = 0x0000,
 
-  /* Stored Energy Source Sustaining */
+  /* Hold the battery level */
   J1939_PGN7896_SUSTAINING                     = 0x0001,
 
-  /* Stored Energy Source Increasing */
+  /* Raise the battery level */
   J1939_PGN7896_INCREASING                     = 0x0002,
 
-  /* Stored Energy Source Depleting */
+  /* Use up the battery */
   J1939_PGN7896_DEPLETING                      = 0x0003,
 
-  /* Stored Energy Source Offline */
+  /* Battery not used */
   J1939_PGN7896_OFFLINE                        = 0x0004,
 
-  /* Stored Energy Source Only */
+  /* Drive on the battery alone */
   J1939_PGN7896_SOURCEONLY                     = 0x0005,
 
   /* Error */
@@ -676,16 +582,13 @@ typedef enum {
 } PGN7896_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates if the hybrid system is in a state where propulsion is not
- * available. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 8267 (SAE J1939DA): drive disabled by the drive system */
 typedef enum {
 
-  /* Propulsion not disabled */
+  /* Drive possible */
   J1939_SPN8267_ENABLED                        = 0x0000,
 
-  /* Propulsion is disabled */
+  /* Drive disabled */
   J1939_SPN8267_DISABLED                       = 0x0001,
 
   /* Error */
@@ -696,43 +599,40 @@ typedef enum {
 } SPN8267_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * External Energy Source Connection Status provides feedback to the
- * External Energy Source Connection Demand...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7898 (SAE J1939DA): state of the outside energy source or load */
 typedef enum {
 
-  /* No Connection */
+  /* None */
   J1939_SPN7898_NOCONNECTION                   = 0x0000,
 
-  /* Connection 1 - Error (Verification failed) */
+  /* Connection 1: check failed */
   J1939_SPN7898_FAILED1                        = 0x0001,
 
-  /* Connection 1 - Verification in Process */
+  /* Connection 1: being checked */
   J1939_SPN7898_VERIFICATION1                  = 0x0002,
 
-  /* Connection 1 - Energy Source and Drain */
+  /* Connection 1: supply and load */
   J1939_SPN7898_DRAINSOURCE1                   = 0x0003,
 
-  /*  Connection 1 - Energy Source */
+  /* Connection 1: supply */
   J1939_SPN7898_SOURCE1                        = 0x0004,
 
-  /* Connection 1 - Energy Drain */
+  /* Connection 1: load */
   J1939_SPN7898_DRAIN1                         = 0x0005,
 
-  /* Connection 2 - Error (Verification failed) */
+  /* Connection 2: check failed */
   J1939_SPN7898_FAILED2                        = 0x0006,
 
-  /* Connection 2 - Verification in Process */
+  /* Connection 2: being checked */
   J1939_SPN7898_VERIFICATION2                  = 0x0007,
 
-  /* Connection 2 - Energy Source and Drain */
+  /* Connection 2: supply and load */
   J1939_SPN7898_DRAINSOURCE2                   = 0x0008,
 
-  /*  Connection 2 - Energy Source */
+  /* Connection 2: supply */
   J1939_SPN7898_SOURCE2                        = 0x0009,
 
-  /* Connection 2 - Energy Drain */
+  /* Connection 2: load */
   J1939_SPN7898_DRAIN2                         = 0x000A,
 
   /* Error */
@@ -743,15 +643,13 @@ typedef enum {
 } SPN7898_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the off-board plug-in charger connection status. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7551 (SAE J1939DA): a charging cable is plugged in; used to keep the vehicle from driving off */
 typedef enum {
 
-  /* Off-board charger is not connected */
+  /* Not plugged in */
   J1939_SPN7551_NOTCONNECTED                   = 0x0000,
 
-  /* Off-board charger is connected */
+  /* Plugged in */
   J1939_SPN7551_CONNECTED                      = 0x0001,
 
   /* Error */
@@ -762,16 +660,13 @@ typedef enum {
 } SPN7551_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the coolant level switch position in the hybrid system power
- * electronics...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7550 (SAE J1939DA): coolant level switch, power electronics circuit */
 typedef enum {
 
-  /* Coolant Level is not sufficient */
+  /* Low */
   J1939_SPN7550_COOLANTLOW                     = 0x0000,
 
-  /* Coolant Level is sufficient */
+  /* Enough */
   J1939_SPN7550_COOLANTGOOD                    = 0x0001,
 
   /* Error */
@@ -782,16 +677,13 @@ typedef enum {
 } SPN7550_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the coolant level switch position in the hybrid system
- * propulsion...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7549 (SAE J1939DA): coolant level switch, traction motor circuit */
 typedef enum {
 
-  /* Coolant Level is not sufficient */
+  /* Low */
   J1939_SPN7549_COOLANTLOW                     = 0x0000,
 
-  /* Coolant Level is sufficient */
+  /* Enough */
   J1939_SPN7549_COOLANTGOOD                    = 0x0001,
 
   /* Error */
@@ -802,16 +694,13 @@ typedef enum {
 } SPN7549_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the Protection Override switch position.  This switch allows
- * the operator to override hybrid system protection...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7548 (SAE J1939DA): switch that bypasses the drive system's self-protection */
 typedef enum {
 
-  /* Not Active */
+  /* Off */
   J1939_SPN7548_NOTACTIVE                      = 0x0000,
 
-  /* Active */
+  /* On */
   J1939_SPN7548_ACTIVE                         = 0x0001,
 
   /* Error */
@@ -822,16 +711,13 @@ typedef enum {
 } SPN7548_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * When the operator enables this switch, all hybrid system functionality
- * is disabled including propulsion...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7555 (SAE J1939DA): driver's switch that shuts the whole drive system down */
 typedef enum {
 
-  /* Off; hybrid system may operate normally. */
+  /* Off: system may run */
   J1939_SPN7555_ENABLED                        = 0x0000,
 
-  /* On; hybrid system functionality is not allowed. */
+  /* On: system shut down */
   J1939_SPN7555_DISABLED                       = 0x0001,
 
   /* Error */
@@ -842,16 +728,13 @@ typedef enum {
 } SPN7555_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * When the operator enables this switch, the propulsion aspect of hybrid
- * system operation will be disabled. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7554 (SAE J1939DA): driver's switch that turns only hybrid drive off */
 typedef enum {
 
-  /* Off; Off; hybrid propulsion is allowed. */
+  /* Off: hybrid drive may be used */
   J1939_SPN7554_ENABLED                        = 0x0000,
 
-  /* On; hybrid propulsion is not allowed. */
+  /* On: hybrid drive off */
   J1939_SPN7554_DISABLED                       = 0x0001,
 
   /* Error */
@@ -862,20 +745,13 @@ typedef enum {
 } SPN7554_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the brake pedal regenerative braking disable switch
- * position. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7553 (SAE J1939DA): driver's switch that turns off regeneration by the brake pedal */
 typedef enum {
 
-  /* Brake pedal regenerative braking disable switch is off.  When this
-   * switch is off, regenerative braking may be activated by brake pedal
-   * application. */
+  /* Off: the pedal may start regeneration */
   J1939_SPN7553_BRAKEPEDALREGEN                = 0x0000,
 
-  /* Brake pedal regenerative braking disable switch is on.  When this
-   * switch is on, regenerative braking shall not be activated by brake
-   * pedal application. */
+  /* On: the pedal must not start regeneration */
   J1939_SPN7553_NOBRAKEPEDALREGEN              = 0x0001,
 
   /* Error */
@@ -886,17 +762,13 @@ typedef enum {
 } SPN7553_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the regenerative braking disable switch position. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 7552 (SAE J1939DA): driver's switch that turns off all regeneration */
 typedef enum {
 
-  /* Regenerative Braking Disable Switch is off.  Regenerative braking is
-   * allowed. */
+  /* Off: regeneration may be used */
   J1939_SPN7552_REGENENABLED                   = 0x0000,
 
-  /* Regenerative Braking  Disable Switch is on.  Regenerative braking is
-   * not allowed. */
+  /* On: no regeneration */
   J1939_SPN7552_REGENDISABLED                  = 0x0001,
 
   /* Error */
@@ -907,10 +779,7 @@ typedef enum {
 } SPN7552_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the coolant fill switch position for the propulsion motor
- * cooling system. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 8476 (SAE J1939DA): coolant filling switch, traction motor circuit */
 typedef enum {
 
   /* Off */
@@ -927,10 +796,7 @@ typedef enum {
 } SPN8476_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * Indicates the coolant fill switch position for the power electronics
- * cooling system. ...
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* SPN 8475 (SAE J1939DA): coolant filling switch, power electronics circuit */
 typedef enum {
 
   /* Off */
@@ -947,82 +813,55 @@ typedef enum {
 } SPN8475_t;
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * 64197-EVSE1 AC 3-Phase Load--This message from an HVESS Charger that
- * is connected to 3-Phase AC Electric Vehicle Supply (EVSE) 1.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* PGN 64197 (SAE J1939DA): charger load current at EVSE 1, sent by the charger */
 #define J1939_ID_EVSE1AC3PL (419087616) // 0x18FAC500
 typedef struct EVSE1AC3PL {
-  /* 13009-Current presently being drawn from a single phase EVSE or from
-   * L1 of a three phase supply.
-   */
+  /* SPN 13009: present charger current, L1 or single phase; 1/16 A per bit */
   uint16_t HVESS_Charger_RMS_current_L1;
 
-  /* 13010-Current presently being drawn from L2 of a three phase supply.
-   */
+  /* SPN 13010: present charger current, L2; 1/16 A per bit */
   uint16_t HVESS_Charger_RMS_current_L2;
 
-  /* 13011-Current presently being drawn from L3 of a three phase supply.
-   */
+  /* SPN 13011: present charger current, L3; 1/16 A per bit */
   uint16_t HVESS_Charger_RMS_current_L3;
 
-  /* 13012-Current flowing through the neutral connection. ...
-   */
+  /* SPN 13012: present charger current, neutral; 1/16 A per bit */
   uint16_t HVESS_Charger_RMS_current_N;
 
 } EVSE1AC3PL_t;
 
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * 64213-EVSE 1 AC Status 1--This message is sent by a CA that manages
- * the connection to an AC Electric Vehicle Supply Equipment (EVSE)
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* PGN 64213 (SAE J1939DA): current limits of EVSE 1 (AC), sent by the inlet controller */
 #define J1939_ID_EVSE1ACS1 (419091712) // 0x18FAD500
 typedef struct EVSE1ACS1 {
-  /* 12865-Maximum AC RMS current that can be supplied by the EVSE on a
-   * single phase AC supply or L1 of a 3-phase AC supply.
-   */
+  /* SPN 12865: EVSE current limit, L1 or single phase; 1/16 A per bit */
   uint16_t EVSE_AC_RMS_CurrentLimitL1;
 
-  /* 13003-Maximum AC RMS current that can be supplied by the EVSE on L2 of
-   * a 3-phase AC supply.
-   */
+  /* SPN 13003: EVSE current limit, L2; 1/16 A per bit */
   uint16_t EVSE_AC_RMS_CurrentLimitL2;
 
-  /* 13004-Maximum AC RMS current that can be supplied by the EVSE on L3 of
-   * a 3-phase AC supply.
-   */
+  /* SPN 13004: EVSE current limit, L3; 1/16 A per bit */
   uint16_t EVSE_AC_RMS_CurrentLimitL3;
 
-  /* 13005-Maximum AC RMS current that can carried on the neutral
-   * connection from the EVSE.
-   */
+  /* SPN 13005: EVSE current limit, neutral; 1/16 A per bit */
   uint16_t EVSE_AC_RMS_CurrentLimitN;
 
 } EVSE1ACS1_t;
 
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * 64196-EVSE 1 AC Supply Voltage--This message is sent by a CA that
- * manages the connection to 3-phase AC Electric Vehicle Supply Equipment
- * (EVSE)
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* PGN 64196 (SAE J1939DA): nominal voltage and frequency of EVSE 1 (AC), sent by the inlet
+ * controller */
 #define J1939_ID_EVSE1ACSV (419087360) // 0x18FAC400
 typedef struct EVSE1ACSV {
-  /* 13006-Indicates the nominal RMS voltage between contacts L1 and
-   * Neutral.
-   */
+  /* SPN 13006: nominal voltage L1 to N; 0.05 V per bit */
   uint16_t SeNomVoltageL1N;
 
-  /* 13007-Indicates the nominal line to line RMS voltage.  For single
-   * phase supplies this is set to Not Available.
-   */
+  /* SPN 13007: nominal voltage L to L; 0.05 V per bit; Not Available if single phase */
   uint16_t SeNomVoltageLL;
 
-  /* 13008-Indicates the supply frequency.
-   */
+  /* SPN 13008: AC supply frequency at the EVSE */
   uint8_t SeFrequency;
 
   /*  
@@ -1037,10 +876,7 @@ typedef struct EVSE1ACSV {
 
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * 21248-EVSE 1 Control 1--This PG carries SPs associated with the
- * control of the connection to the external power source
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* PGN 21248 (SAE J1939DA): commands to the inlet controller of EVSE 1; defined here but not used */
 #define J1939_ID_EVSE1C1 (408092672) // 0x18530000
 typedef struct EVSE1C1 {
   
@@ -1051,9 +887,7 @@ typedef struct EVSE1C1 {
    */
   unsigned int unused2 : 4;
 
-  /* 12864-Command to engage or disengage the locking mechanism fitted to
-   * this EVSE connector to the vehicle.
-   */
+  /* SPN 12864: lock or unlock request for the inlet lock (EVSE 1) */
   unsigned int EVSE1_ConnectorLockCommand : 4;
 
   /*  
@@ -1076,12 +910,7 @@ typedef struct EVSE1C1 {
 
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * 64214-EVSE 1 Status 1--This message is sent by the CA that manages the
- * connection to Electric Vehicle Supply Equipment (EVSE). This PG is
- * related to the physical connection and is generic to all types of EVSE
- * (AC or DC)
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* PGN 64214 (SAE J1939DA): inlet latch and lock of EVSE 1 (AC or DC), sent by the inlet controller */
 #define J1939_ID_EVSE1S1 (419091968) // 0x18FAD600
 typedef struct EVSE1S1 {
   
@@ -1092,17 +921,13 @@ typedef struct EVSE1S1 {
    */
   unsigned int unused7 : 1;
 
-  /* 12863-Indicates the state of this EVSE Connector Lock (if present).
-   */
+  /* SPN 12863: inlet lock state (EVSE 1) */
   unsigned int EVSE1_ConnectorLockState : 3;
 
-  /* 12862-Indicates the state of a manual override switch on the vehicle,
-   * if present. ...
-   */
+  /* SPN 12862: manual unlock switch of the inlet (EVSE 1), if fitted */
   unsigned int EVSE1_ManualOverRide : 2;
 
-  /* 12861-Indicates the Release Latch status of this EVSE Connector.
-   */
+  /* SPN 12861: connector latch (EVSE 1): switch S3 in the coupler */
   unsigned int EVSE1_ConnectorReleaseLatch : 2;
 
   /*  
@@ -1125,9 +950,7 @@ typedef struct EVSE1S1 {
 
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- *  
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* Not from SAE J1939DA: proprietary message with the proximity state and page 0 of SeInfoList */
 #define J1939_ID_INLETPROXANDSEINFO (436207104) // 0x19FFFE00
 typedef struct InletProxAndSeInfo {
   
@@ -1174,166 +997,113 @@ typedef struct InletProxAndSeInfo {
 
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * 32768-Hybrid System Control 1--This messages is sent to the hybrid
- * system to control hybrid related features.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* PGN 32768 (SAE J1939DA): commands to the drive system; carries the charge permission */
 #define J1939_ID_HSC1 (411041792) // 0x18800000
 typedef struct HSC1 {
   
   /* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
    * Starting a bitmapped block of 1 bytes
    * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
-  /* 7560-Indicates the Hybrid System Shutdown Request state. ...
-   */
+  /* SPN 7560: request to shut the hybrid or electric drive system down */
   unsigned int HybridSystemShutdownCommand : 2;
 
-  /* 7559-Indicates the hybrid system regenerative braking disable request
-   * state. ...
-   */
+  /* SPN 7559: request to block regenerative braking */
   unsigned int HybridRegenBrakingDisableRequest : 2;
 
-  /* 7558-Indicates the Hybrid System Disable Request state. ...
-   */
+  /* SPN 7558: request to block hybrid drive */
   unsigned int HybridPropulsionDisableRequest : 2;
 
-  /* 7557-Indicates the hybrid system protection override request state.
-   * ...
-   */
+  /* SPN 7557: request to bypass the drive system's self-protection */
   unsigned int HybridPropulsionOverrideRequest : 2;
 
   
   /* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
    * Starting a bitmapped block of 1 bytes
    * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
-  /* 7889-Hybrid Propulsion Mode Request is the operator intended
-   * propulsion mode.  ...
-   */
+  /* SPN 7889: drive mode the driver has asked for */
   unsigned int HybridPropulsionModeRequest : 4;
 
-  /* 7888-Operator Vehicle Mode Request is the operator intended vehicle
-   * mode.  ...
-   */
+  /* SPN 7888: operating state the driver has asked for */
   unsigned int OperatorVehicleModeRequest : 4;
 
   
   /* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
    * Starting a bitmapped block of 1 bytes
    * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
-  /* 13154-The type of energy source (EVSE) currently connected as
-   * specified in SPN 7890.
-   */
+  /* SPN 13154: AC or DC supply at the connection named in SPN 7890 */
   unsigned int ConnectedEnergySourceType : 2;
 
-  /* 10148-Indicates the sender's consent to charge the system's HVES
-   * (high-voltage energy storage) from EVSE...
-   */
+  /* SPN 10148: permission to charge the traction battery from the EVSE */
   unsigned int HVESChargeConsent : 2;
 
-  /* 7890-External Energy Source Connection Demand indicates how the hybrid
-   * system should engage with...
-   */
+  /* SPN 7890: what to do with an outside energy source or load */
   unsigned int ExternalEnergyConnectionDemand : 4;
 
-  /* 7891-Stored Energy Source Charge/Discharge Rate Request is used to
-   * control the rate at which the stored energy...
-   */
+  /* SPN 7891: wanted battery charge or discharge rate; 0.4 % per bit */
   uint8_t Charge_DischargeRateRequest;
 
-  /* 7892-Stored Energy Source Set Point Request is used to set the
-   * percentage that the Stored Energy Source...
-   */
+  /* SPN 7892: wanted battery charge level; 0.4 % per bit */
   uint8_t EnergySourceSetPointRequest;
 
-  /* 9706-The requested maximum speed for the vehicle while in a Hybrid
-   * Propulsion Mode (see SPN 7889)...
-   */
+  /* SPN 9706: speed limit wanted for the drive mode of SPN 7889; 1 km/h per bit */
   uint8_t HybridRequestedMaximumSpeed;
 
-  /* 9707-The requested distance to maintain a Hybrid Propulsion Mode (see
-   * SPN 7889)...
-   */
+  /* SPN 9707: distance wanted for the drive mode of SPN 7889; 1/32 km per bit */
   uint16_t HybridModeRequestedDistance;
 
 } HSC1_t;
 
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * 64706-Hybrid System Status 1--Status information of a hybrid system.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* PGN 64706 (SAE J1939DA): state of the drive system */
 #define J1939_ID_HSS1 (419217920) // 0x18FCC200
 typedef struct HSS1 {
   
   /* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
    * Starting a bitmapped block of 1 bytes
    * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
-  /* 6810-Signal from hybrid system indicating the status of OBD related
-   * DTCs
-   */
+  /* SPN 6810: emissions-related (OBD) fault present in the drive system */
   unsigned int HybridSystemOBDRelatedDTCStatus : 2;
 
-  /* 5874-Signal from a hybrid system indicating that some aspect of its
-   * operation is not functioning correctly...
-   */
+  /* SPN 5874: drive system stop lamp */
   unsigned int HybridSystemStopIndicator : 2;
 
-  /* 5873-Signal from a hybrid system indicating that at least one of its
-   * monitored temperatures is above normal acceptable limits...
-   */
+  /* SPN 5873: drive system overheat lamp */
   unsigned int HybridSystemOverheatIndicator : 2;
 
-  /* 5872-Signal from a hybrid system indicating that some aspect of its
-   * operation is not functioning correctly...
-   */
+  /* SPN 5872: drive system warning lamp */
   unsigned int HybridSystemWarningIndicator : 2;
 
   
   /* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
    * Starting a bitmapped block of 1 bytes
    * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
-  /* 7449-Signal from the hybrid system indicating that the hybrid system
-   * motor is exceeding maximum speed limit.
-   */
+  /* SPN 7449: traction motor overspeed lamp */
   unsigned int HybridSystemMotorOverspeedIndicator : 2;
 
-  /* 7448-Signal from the hybrid system indicating that the hybrid system
-   * or one of its components requires servicing...
-   */
+  /* SPN 7448: drive system service lamp */
   unsigned int HybridSystemServiceIndicator : 2;
 
-  /* 7418-Provides the engine an indication of when the hybrid system is
-   * not mechanically assisting rotation...
-   */
+  /* SPN 7418: whether the electric drive may be turning the engine */
   unsigned int HybridSystemEngineAssistStatus : 2;
 
-  /* 7315-Indicates when the hybrid system or electric vehicle system is
-   * ready to provide or is actively providing propulsion...
-   */
+  /* SPN 7315: vehicle is able to drive off */
   unsigned int PropulsionSystemActive : 2;
 
   
   /* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
    * Starting a bitmapped block of 1 bytes
    * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
-  /* 7453-Signal indicating when the hybrid system or electric vehicle
-   * system is initialized and ready to start the engine...
-   */
+  /* SPN 7453: drive system has started up */
   unsigned int HybridSystemInitializationIndicator : 2;
 
-  /* 7452-Signal from the hybrid system indicating when regenerative
-   * braking is active.
-   */
+  /* SPN 7452: regenerative braking state */
   unsigned int HybridSystemRegenerativeBrakingIndicator : 2;
 
-  /* 7451-Signal from the hybrid system indicating that the electric
-   * alternator is failed or needs servicing. ...
-   */
+  /* SPN 7451: electric alternator fault lamp */
   unsigned int HybridSystemElectricAlternatorIndicator : 2;
 
-  /* 7450-Signal from the hybrid system indicating that the overspeed
-   * audible alarm should be activated.
-   */
+  /* SPN 7450: overspeed buzzer request */
   unsigned int HybridSystemMotorOverspeedAudibleAlarm : 2;
 
   
@@ -1344,38 +1114,26 @@ typedef struct HSS1 {
    */
   unsigned int unused13 : 2;
 
-  /* 7894-Stored Energy Source Increasing Mode Allowed is sent by the
-   * Hybrid System controller to indicate when the Stored Energy...
-   */
+  /* SPN 7894: battery charging drive mode can be selected */
   unsigned int StoredEnergySourceIncreasingModeAllowed : 2;
 
-  /* 7893-Stored Energy Source Only Mode Allowed is sent by the Hybrid
-   * System controller to indicate when Stored Energy Source...
-   */
+  /* SPN 7893: battery-only drive mode can be selected */
   unsigned int StoredEnergySourceOnlyModeAllowed : 2;
 
-  /* 7454-This signal indicates the condition and state of the the hybrid
-   * system or electric vehicle system high voltage exposure...
-   */
+  /* SPN 7454: high-voltage isolation or enclosure fault detected */
   unsigned int HybridSystemHighVoltageExposureIndicator : 2;
 
-  /* 7895-Stored Energy Source Level indicates the current operating stored
-   * energy source capacity.
-   */
+  /* SPN 7895: battery charge level; 0.4 % per bit */
   uint8_t StoredEnergySourceLevel;
 
   
   /* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
    * Starting a bitmapped block of 1 bytes
    * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
-  /* 7897-Hybrid Propulsion Mode Transition Status is sent by the Hybrid
-   * System controller to indicate the reason for a mode...
-   */
+  /* SPN 7897: result of the last drive mode request */
   unsigned int HybridPropulsionModeTransitionStatus : 4;
 
-  /* 7896-Hybrid Propulsion Mode Status is the current Hybrid System
-   * Controller propulsion mode.  ...
-   */
+  /* SPN 7896: drive mode in use */
   unsigned int HybridPropulsionModeStatus : 4;
 
   
@@ -1386,14 +1144,10 @@ typedef struct HSS1 {
    */
   unsigned int unused14 : 2;
 
-  /* 8267-Indicates if the hybrid system is in a state where propulsion is
-   * not available. ...
-   */
+  /* SPN 8267: drive disabled by the drive system */
   unsigned int HybridSystemPropulsionDisableStatus : 2;
 
-  /* 7898-External Energy Source Connection Status provides feedback to the
-   * External Energy Source Connection Demand...
-   */
+  /* SPN 7898: state of the outside energy source or load */
   unsigned int ExternalEnergySourceConnectionStatus : 4;
 
   /*  
@@ -1404,63 +1158,42 @@ typedef struct HSS1 {
 
 
 
-/* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
- * 65238-Hybrid System Inputs 1--This message can be sent by any
- * controller that has hybrid system related information.
- * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
+/* PGN 65238 (SAE J1939DA): switches and inputs of the drive system; carries the plugged-in signal */
 #define J1939_ID_HSI1 (419354112) // 0x18FED600
 typedef struct HSI1 {
   
   /* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
    * Starting a bitmapped block of 1 bytes
    * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
-  /* 7551-Indicates the off-board plug-in charger connection status.  One
-   * of the uses of this signal is to protect against vehicle motion while
-   * a charger is plugged in.
-   */
+  /* SPN 7551: a charging cable is plugged in; used to keep the vehicle from driving off */
   unsigned int HybridSystemOffBoardChargerConnectionStatus : 2;
 
-  /* 7550-Indicates the coolant level switch position in the hybrid system
-   * power electronics...
-   */
+  /* SPN 7550: coolant level switch, power electronics circuit */
   unsigned int HybridSystemPowerElectronicsCoolantLevelSwitch : 2;
 
-  /* 7549-Indicates the coolant level switch position in the hybrid system
-   * propulsion...
-   */
+  /* SPN 7549: coolant level switch, traction motor circuit */
   unsigned int HybridSystemPropulsionCoolantLevelSwitch : 2;
 
-  /* 7548-Indicates the Protection Override switch position.  This switch
-   * allows the operator to override hybrid system protection...
-   */
+  /* SPN 7548: switch that bypasses the drive system's self-protection */
   unsigned int HybridSystemProtectionOverrideSwitch : 2;
 
   
   /* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ * 
    * Starting a bitmapped block of 1 bytes
    * ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
-  /* 7555-When the operator enables this switch, all hybrid system
-   * functionality is disabled including propulsion...
-   */
+  /* SPN 7555: driver's switch that shuts the whole drive system down */
   unsigned int HybridSystemShutdownSwitch : 2;
 
-  /* 7554-When the operator enables this switch, the propulsion aspect of
-   * hybrid system operation will be disabled. ...
-   */
+  /* SPN 7554: driver's switch that turns only hybrid drive off */
   unsigned int HybridSystemPropulsionDisableSwitch : 2;
 
-  /* 7553-Indicates the brake pedal regenerative braking disable switch
-   * position. ...
-   */
+  /* SPN 7553: driver's switch that turns off regeneration by the brake pedal */
   unsigned int HybridSystemBrakePedalRegenerativeBrakingDisableSwitch : 2;
 
-  /* 7552-Indicates the regenerative braking disable switch position. ...
-   */
+  /* SPN 7552: driver's switch that turns off all regeneration */
   unsigned int HybridSystemRegenerativeBrakingDisableSwitch : 2;
 
-  /* 7556-Indicates the coasting regenerative braking level selector
-   * position. ...
-   */
+  /* SPN 7556: driver's setting for regeneration while coasting; 0.4 % per bit */
   uint8_t HybridSystemCoastingRegenerativeBrakingLevelSelector;
 
   
@@ -1471,14 +1204,11 @@ typedef struct HSI1 {
    */
   unsigned int unused16 : 4;
 
-  /* 8476-Indicates the coolant fill switch position for the propulsion
-   * motor cooling system. ...
-   */
+  /* SPN 8476: coolant filling switch, traction motor circuit.  The names of this member and the
+   * next are swapped; neither is used. */
   unsigned int PowerElectronicsCoolantFillSwitch : 2;
 
-  /* 8475-Indicates the coolant fill switch position for the power
-   * electronics cooling system. ...
-   */
+  /* SPN 8475: coolant filling switch, power electronics circuit.  See the note on SPN 8476. */
   unsigned int PropulsionMotorCoolantFillSwitch : 2;
 
   /*  
