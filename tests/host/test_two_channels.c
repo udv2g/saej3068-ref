@@ -50,6 +50,7 @@ static void version_page(uint8_t ch, unsigned v1, unsigned v2) {
     LW(ch, l_u8, PEER_VER(SupportedVersion5), 0xFF);
     (void)rcv_protocol_version_page(ch);
 }
+static void tell(void) { unsigned i; for (i = 0; i < 40U; i++) tell_info_code_changes(); }   /* as the main loop does, a line at a time */
 static void clear_console(void) { hal_host.console_len = 0; hal_host.console[0] = '\0'; }
 static unsigned printed(const char *what) {
     unsigned n = 0;
@@ -63,14 +64,17 @@ static void test_information_codes(void) {
     clear_console();
     info_page(B, 0, 0x25, 0xFF, 0xFF);
     CHECK(check_remote_code(B, 0x25) && !check_remote_code(A, 0x25), "a code received on B: B %d, A %d", check_remote_code(B, 0x25), check_remote_code(A, 0x25));
+    tell();
     CHECK(printed(LINE("25", "S", "B")) == 1 && printed(">IA:") == 1, "B's code, reported once: %s", hal_host.console);
     clear_console();
     info_page(A, 0, 0x26, 0xFF, 0xFF);
     CHECK(check_remote_code(A, 0x26) && !check_remote_code(B, 0x26) && check_remote_code(B, 0x25), "a code received on A changed B's set");
+    tell();
     CHECK(printed(LINE("26", "S", "A")) == 1 && printed(">IA:") == 1, "A's list was compared with another than A's last one: %s", hal_host.console);
     clear_console();
     info_page(B, 0, 0xFF, 0xFF, 0xFF);           /* B's peer clears its last code */
     CHECK(!check_remote_code(B, 0x25) && check_remote_code(A, 0x26), "an empty list on B: B still %d, A %d", check_remote_code(B, 0x25), check_remote_code(A, 0x26));
+    tell();
     CHECK(printed(LINE("25", "C", "B")) == 1 && printed(">IA:") == 1, "the clearing on B, reported once: %s", hal_host.console);
 }
 

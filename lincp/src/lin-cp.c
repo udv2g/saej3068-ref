@@ -683,21 +683,22 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     rcv_info_code_page(ch);
   }
 
+  /* the paged exchanges are in schedule Op only, so after EvStatusInit = Complete. A page that was still on its way when the control sequence started over must not move the new exchange past its control page */
   if (LFT(ch, EvID)) {
-    on_id_frame_xmit(ch);
+    if (EvStatusInit[ch] == Complete) on_id_frame_xmit(ch);
     LFC(ch, EvID);
   }
   if (LFT(ch, SeID)) {
-    on_id_frame_receipt(ch);
+    if (EvStatusInit[ch] == Complete) on_id_frame_receipt(ch);
     LFC(ch, SeID);
   }
 
   if (LFT(ch, EvJ3072)) {
-    on_j3072_frame_xmit(ch);
+    if (EvStatusInit[ch] == Complete) on_j3072_frame_xmit(ch);
     LFC(ch, EvJ3072);
   }
   if (LFT(ch, SeJ3072)) {
-    on_j3072_frame_receipt(ch);
+    if (EvStatusInit[ch] == Complete) on_j3072_frame_receipt(ch);
     LFC(ch, SeJ3072);
   }
 
@@ -1121,6 +1122,7 @@ static void se_setting_check(uint8_t ch) {
 }
 
 void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessage) {
+  bool list_out = ver_list_sent[ch];   /* before this pass; an EvInfoList seen together with the first SeVersionList is older than that */
   //PrintConsoleHex(SchedulePicker);
   //PrintConsoleString("$\r\n",0);
   if (SchedulePickerMessage == startLIN) {
@@ -1468,9 +1470,11 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
   } // End of switch SchedulePicker
 
   if (SchedulePicker[ch] == RunVer || SchedulePicker[ch] == RunInit || SchedulePicker[ch] == RunOp) {   /* 10.7.2.1, 10.7.2.2: TnoLIN counts from the last response of the EV, whichever frame */
-    bool ev_responded = LFT(ch, EvInfoList) || LFT(ch, EvID) || LFT(ch, EvJ3072);   /* cleared by their handlers below */
-    if (LFT(ch, EvPresentCurrents)) { LFC(ch, EvPresentCurrents); ev_responded = TRUE; }   /* no handler reads these two */
-    if (LFT(ch, EvModeCtrl)) { LFC(ch, EvModeCtrl); ev_responded = TRUE; }
+    /* a frame of the control sequence before may still have come in after the restart. Only one that this sequence has asked for is a response in it: these but EvInfoList are in schedule Op only */
+    bool in_op = (bool)(SchedulePicker[ch] == RunOp);
+    bool ev_responded = (bool)((LFT(ch, EvInfoList) && list_out && ver_list_sent[ch]) || (in_op && (LFT(ch, EvID) || LFT(ch, EvJ3072))));   /* cleared by their handlers below */
+    if (LFT(ch, EvPresentCurrents)) { LFC(ch, EvPresentCurrents); if (in_op) ev_responded = TRUE; }   /* no handler reads these two */
+    if (LFT(ch, EvModeCtrl)) { LFC(ch, EvModeCtrl); if (in_op) ev_responded = TRUE; }
     if (ev_responded) schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
   }
   if (LFT(ch, SeInfoList)) {
@@ -1484,21 +1488,22 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     xmit_protocol_version_page(ch);
   }
 
+  /* the paged exchanges are in schedule Op only. A page that was still on its way when the control sequence started over must not move the new exchange past its control page */
   if (LFT(ch, SeID)) {
-    on_id_frame_xmit(ch);
+    if (SchedulePicker[ch] == RunOp) on_id_frame_xmit(ch);
     LFC(ch, SeID);
   }
   if (LFT(ch, EvID)) {
-    on_id_frame_receipt(ch);
+    if (SchedulePicker[ch] == RunOp) on_id_frame_receipt(ch);
     LFC(ch, EvID);
   }
 
   if (LFT(ch, SeJ3072)) {
-    on_j3072_frame_xmit(ch);
+    if (SchedulePicker[ch] == RunOp) on_j3072_frame_xmit(ch);
     LFC(ch, SeJ3072);
   }
   if (LFT(ch, EvJ3072)) {
-    on_j3072_frame_receipt(ch);
+    if (SchedulePicker[ch] == RunOp) on_j3072_frame_receipt(ch);
     LFC(ch, EvJ3072);
   }
 #ifdef __HIWARE__

@@ -19,8 +19,8 @@
 #define CRC_STATUS_NO_CYCLE     0x0FU   /* no complete cycle from the other device in this stage yet */
 
 typedef struct {
-  uint32_t tx;            /* CRC register over the pages sent since the control page */
-  uint32_t rx;            /* CRC register over the pages received since the control page */
+  uint8_t  tx[4];         /* CRC register over the pages sent since the control page, least significant byte first */
+  uint8_t  rx[4];         /* ... over the pages received since the control page */
   uint8_t  rx_status;     /* the low nibble of the status this device sends */
   uint8_t  rx_stage;      /* the status byte's stage in the last control page received: 1 for the second stage (DATA, SUNSPEC), 0 for the first, 255 before any */
   uint8_t  rx_last_page;  /* the page received last in this cycle, the CRC page aside */

@@ -7,6 +7,8 @@
 #include "hal.h"
 #include "linp_diag.h"
 
+extern uint16_t port_tick_run_max;   /* kept by the port around its call of lincp_tick() */
+
 bool hal_lin_diag_get(uint8_t ch, hal_lin_diag_t *out) {
     linp_diag_t d;
     if (ch != 0U || LINP_DiagGet((unsigned)S12XET256_LIN_SCI_A, &d) != 0U) {
@@ -29,6 +31,7 @@ bool hal_lin_diag_get(uint8_t ch, hal_lin_diag_t *out) {
     out->tick_lost = d.tick_lost;
     out->thr_max = d.xg.thr_max;
     out->dec_max = d.xg.dec_max;
+    out->tick_run_max = port_tick_run_max;
     out->node_state = d.node_state;
     return true;
 }

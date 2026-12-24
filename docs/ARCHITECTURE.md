@@ -64,10 +64,11 @@ is pinned to), so the core and its driver need no locking of their own.
 | pilot edge | the edge-capture interrupt, after `hal_pilot_edge_arm()` | `lincp_pilot_edge()`: from the counter values of a rising, a falling and the next rising edge, the pilot's high and low voltages (sampled 6 µs after the edge), and on the EV the period and duty |
 | sample window, about 1.3 ms | the window timer's interrupt | `lincp_pilot_window_expired()`: no edge in time means a steady pilot (no PWM); the level is sampled as it is |
 | console receive | the console UART's receive interrupt | `lincp_console_rx()`: collects a line; the main loop parses it |
-| main loop | the port's `for (;;)` loop | `lincp_main_step()`: a received console command, then the scheduler's due callbacks (`process_delay_table()`), then the EV's vehicle wake line |
+| main loop | the port's `for (;;)` loop | `lincp_main_step()`: a received console command, the scheduler's due callbacks (`process_delay_table()`), every 10 ms the pilot and proximity filters, one line of the other side's information codes if they have changed, the EV's vehicle wake line |
 
 The **scheduler** (`scheduler.c`) is a table of 25 delayed callbacks. The tick counts time down in true milliseconds (it keeps the remainder
-of `hal_tick_period_us()`); the callbacks run in the main loop. Most of the application's timing (time-outs, holds, retries, the lock's drive
+of `hal_tick_period_us()`); the callbacks run from the main loop **with interrupts masked**, because the tick works on the same state machines and LIN signals, and
+a callback that the tick has cancelled meanwhile does not run. So a callback must be as short as the tick's own work. Most of the application's timing (time-outs, holds, retries, the lock's drive
 pulses) is a scheduled callback. [TIMING.md](TIMING.md) lists the timers.
 
 ## Start-up

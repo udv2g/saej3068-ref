@@ -64,7 +64,8 @@ half needs nothing of the other, and that no file of `lincp/` touches a register
 ### hal_irq_save
 
 `hal_irq_state_t hal_irq_save(void)`: mask interrupts and return the mask as it was. **Nesting-safe**: a save inside a saved region, and its
-restore, leave the mask masked. Called by the scheduler around the updates of its table that the tick also touches.
+restore, leave the mask masked. Called by the scheduler around the updates of its table that the tick also touches and around each callback, and by the calls and console
+commands of the main loop that change what the tick reads.
 S12G96: reads the CCR's I bit, then `SEI`. Host: counts the depth; the tests require it to be 0 whenever the application returns.
 
 ### hal_irq_restore
@@ -108,6 +109,9 @@ framing errors, overruns, noise flags, checksum errors, read-back errors, bit er
 and lost, the longest engine run and the longest wait from a PID to the decision, and the node state. **Overruns or merged ticks that grow during
 a soak mean the application's tick is too long** ([TIMING.md](TIMING.md#the-interrupt-budget)). S12G96: the open S12 SCI port's `LINP_DiagGet`,
 field by field (`ports/s12g96/src/lin_driver/hal_lin_diag.c`).
+
+`tick_run_max` is not the LIN driver's: it is the longest run of `lincp_tick()` since the start, in ticks of the counter whose rate `hal_counter_hz()` gives. The port reads that counter before
+and after its call of `lincp_tick()` and keeps the largest difference (both S12 ports do, with their 24 MHz timer). A port that does not measure it gives 0.
 
 ## The board and the product (`hal_j3068.h`)
 

@@ -14,6 +14,7 @@ void info_code_data_init(void); /* the buffers the reference port initialised st
 
 void xmit_info_code_page(uint8_t ch);
 void rcv_info_code_page(uint8_t ch);
+void tell_info_code_changes(void);   /* from the main loop: prints what has changed in the other side's list, a line in each call */
 
 void print_info_code_change(uint8_t ch, uint8_t id, uint8_t code, uint8_t op);	//id TRUE->SE, FALSE->EV; op 0->clear, 1-> set, 2->priority set (local only)
 void print_all_info_codes(uint8_t ch);

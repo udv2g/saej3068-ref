@@ -92,11 +92,16 @@ included; the real tick's length on a part is not known until it is measured the
 driver's counters show whether it is: overruns (`ovr`) and merged ticks (`mg`) that grow during a soak mean it is too long
 ([CONSOLE.md](CONSOLE.md)).
 
-Every page of the paged exchanges (J3068/1, J3068/2) goes through the CRC-32 in this tick: 8 bytes a page, and at most two pages in one tick
-on the pair bench. In the machine code of the CodeWarrior build of 2026-12-24 a page takes 1 486 bus cycles, counted by hand, and 16 calls of the compiler's own
-routine for a 32-bit shift, whose time was not looked up; at 40 to 60 cycles each that makes 2 100 to 2 450 cycles, 90 to 100 µs at a 24 MHz bus clock and 45 to 50 µs
-at 48 MHz. **Two pages in one tick then use about half of the 400 µs on the S12G96**, and a quarter on the XET256. No part has been measured. `lincp/src/paged_crc.c` works with a
-table of 16 entries (64 bytes); a table of 256 entries (1 KB) would make it several times faster.
+What makes the tick long:
+
+* **The CRC-32 of the paged exchanges** (J3068/1, J3068/2): 8 bytes a page, and at most two pages in one tick on the pair bench. `lincp/src/paged_crc.c` works with a table of 256 entries
+  (1 KB of flash) and without a 32-bit shift. Before 2026-12-24 it had a table of 16 entries; in the machine code of that day's CodeWarrior build a page took 1 486 bus cycles, counted by
+  hand, and 16 calls of the compiler's shift routine, 90 to 100 µs in all at 24 MHz.
+* **Console text.** Every character that the tick prints costs time. Changes in the other side's information codes are printed by the main loop, a line at a time; two full lists that differ make over
+  100 lines. In `many_code_changes` the pair bench has seen up to 88 characters from one tick.
+* **A restart of the control sequence**, which sets every signal and page buffer to its start value.
+
+Nobody has measured the tick on a part. `>D:A#` shows its longest run (`tk`).
 
 ## Pilot measurement
 

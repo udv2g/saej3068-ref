@@ -120,6 +120,7 @@ SCENARIOS += [("sleep_wake_block_lost", "sleep_command_lost", (1,)), ("sleep_com
               ("sleep_unplugged_short", "sleep_unplugged", (700,))]
 # another EV's wake-up signal 0, 3 and 10 ms after the command, the command at three places against the SE's 20 ms pass; and the SE's own reason while its command is on the way
 SCENARIOS += [("unconfigured_ev_%d" % k, "unconfigured_ev", (k,)) for k in (0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 15, 18, 20, 27, 28, 29)]
+SCENARIOS += [("first_pages_after_a_restart_%d" % k, "first_pages_after_a_restart", (k,)) for k in range(4)] + [("old_responses_after_a_restart", "old_responses_after_a_restart", ()), ("many_code_changes", "many_code_changes", ())]
 SCENARIOS += [("cp_0_for_%d_ms_%s%s" % (d, ("charging", "s2_open", "in_init", "in_ver", "before_the_first_answer")[g], ("", "_unseen_by_the_ev")[e]), "cp_0_for_a_second", (d * 100 + g * 10 + e,))
               for d in (900, 1300) for g in range(5) for e in (0, 1)]
 SCENARIOS += [("ev_reads_level_0_%d_ms" % k, "ev_reads_level_0", (k,)) for k in (800, 1500)] + [("dead_bus_%d_ms_%s_then_%d_v" % (d, ("charging", "s2_open", "in_init", "early")[w], (9, 6, 12)[b]), "dead_bus_at_level_0", (d * 100 + w * 10 + b,))
@@ -254,6 +255,8 @@ SE_REFUSES = ("src/lin-cp.c", "        if ((EvFrequencies[ch] == NotAvail_8bit) 
 SE_SLOW = ("src/lin-cp.c", "              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {\n",
            "              } else if (GetCurrentRTITime() > 1200U && GetCurrentRTITime() < 5500U) {\n              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {\n")
 VARIANTS = [
+    ("a_late_page_moves_the_new_exchange_on", [("src/lin-cp.c", "    if (SchedulePicker[ch] == RunOp) on_id_frame_xmit(ch);", "    on_id_frame_xmit(ch);")], "first_pages_after_a_restart", (0,), ("fail", "without its control page")),
+    ("old_responses_count_in_the_new_sequence", [("src/lin-cp.c", "    bool in_op = (bool)(SchedulePicker[ch] == RunOp);", "    bool in_op = TRUE;")], "old_responses_after_a_restart", (), ("fail", "10.7.2.2")),
     # (name, [(file under lincp/, old text, new text)], scenario, args, ("fail", text of the failing check) or ("pass", None) or ("known", [texts]))
     ("tnolin_4_s", [("include/lin-cp.h", "#define  T_NOLIN       2*RTI_TICKS_PER_SECOND", "#define  T_NOLIN       4*RTI_TICKS_PER_SECOND")],
      "ev_no_headers_s2_closed", (), ("fail", "TEVopen is 3 s")),
@@ -331,10 +334,8 @@ VARIANTS = [
     ("ev_sends_no_crc", [("include/config.h", "#define SEND_CRC_PAGES ", "#ifndef EV_CONFIG\n#define SEND_CRC_PAGES\n#endif\n")], "crc_pages", (1,), ("pass", None)),
     ("se_sends_no_crc", [("include/config.h", "#define SEND_CRC_PAGES ", "#ifdef EV_CONFIG\n#define SEND_CRC_PAGES\n#endif\n")], "crc_pages", (2,), ("pass", None)),
     ("no_device_sends_a_crc", [("include/config.h", "#define SEND_CRC_PAGES ", "")], "crc_pages", (3,), ("pass", None)),
-    ("crc_without_the_page_number", [("src/paged_crc.c", "  crc = crc_byte(crc, page);\n", "  (void)page;\n")], "crc_pages", (), ("fail", "do not carry the CRC-32")),
-    ("crc_most_significant_byte_first", [("src/paged_crc.c", "    bytes[i] = (uint8_t)crc;\n", "    bytes[3U - i] = (uint8_t)crc;\n"),
-                                         ("src/paged_crc.c", "((uint32_t)bytes[3] << 24) | ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[1] << 8) | (uint32_t)bytes[0]",
-                                          "((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) | ((uint32_t)bytes[2] << 8) | (uint32_t)bytes[3]")],
+    ("crc_without_the_page_number", [("src/paged_crc.c", "c3 = crc[3], b = page;", "c3 = crc[3], b = 0; (void)page;")], "crc_pages", (), ("fail", "do not carry the CRC-32")),
+    ("crc_most_significant_byte_first", [("src/paged_crc.c", "bytes[i] = (uint8_t)~p->tx[i];", "bytes[3U - i] = (uint8_t)~p->tx[i];"), ("src/paged_crc.c", "(bytes[i] ^ (uint8_t)~p->rx[i])", "(bytes[3U - i] ^ (uint8_t)~p->rx[i])")],
      "crc_pages", (), ("fail", "do not carry the CRC-32")),
     ("crc_status_of_the_stage_before", [("src/paged_crc.c", "  if (p->peer_sends && p->rx_stage != stage_of(id_status)) found = CRC_STATUS_NO_CYCLE;\n", "  (void)id_status;\n")],
      "crc_pages", (), ("fail", "in the same stage")),
@@ -590,7 +591,7 @@ VARIANTS = [
     # the receiver of the information codes: a page past its buffer is refused, and an empty list clears the codes of the one before
     ("info_code_page_one_past_the_buffer", [("src/info_code_handler.c", "rcv_page >= RCV_BUFFER_SIZE / 6", "rcv_page > RCV_BUFFER_SIZE / 6")],
      "info_code_pages", (), ("fail", "is past its buffer for complete")),
-    ("info_code_empty_list_not_compared", [("src/info_code_handler.c", "  /* an empty list too: the other side has cleared its last code */\n", "  if (info_codes_rcv_buff[ch][0] == RCV_INFOENTRY_EMPTY) return;\n")],
+    ("info_code_empty_list_not_compared", [("src/info_code_handler.c", "  mem_copy(new_rcvd_codes, current_rcvd_codes[ch], 32);   /* an empty", "  if (info_codes_rcv_buff[ch][0] == RCV_INFOENTRY_EMPTY) return;\n  mem_copy(new_rcvd_codes, current_rcvd_codes[ch], 32);   /* an empty")],
      "info_code_pages", (), ("fail", "cleared its last code")),
     # J3068 9.5.2.2: PWM after Tpwm_min to Tpwm_max (1.3 s to 1.5 s) without a LIN response; and with the 2 s of before 2026-12-23
     ("pwm_fallback_time", [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#define PWM_CHARGE_ENABLE")], "pwm_fallback", (), ("pass", None)),

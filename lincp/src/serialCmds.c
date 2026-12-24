@@ -72,6 +72,7 @@ static void print_lin_diag(uint8_t ch) {
   PrintConsoleString(" wk=", 0);     PrintConsoleHex(d.wake);
   PrintConsoleString(" mg=", 0);     PrintConsoleHex(d.tick_merged);
   PrintConsoleString(" ls=", 0);     PrintConsoleHex(d.tick_lost);
+  PrintConsoleString(" tk=", 0);     PrintConsoleHex(d.tick_run_max);
   PrintConsoleString(" thr=", 0);    PrintConsoleHex(d.thr_max);
   PrintConsoleString(" dec=", 0);    PrintConsoleHex(d.dec_max);
   PrintConsoleString(" st=", 0);     PrintConsoleHex(d.node_state);
@@ -80,6 +81,7 @@ static void print_lin_diag(uint8_t ch) {
 
 void parse_command(int8_t *buffer) {
   uint8_t tempC1, tempC2, tempC3;
+  hal_irq_state_t irq;
   int16_t tempS1; 
 #ifdef SE_CONFIG
   int16_t tempS2, tempS3, tempS4;
@@ -239,7 +241,9 @@ void parse_command(int8_t *buffer) {
                   if (tempCts.C4_N < tempCts.pwm) tempCts.pwm = tempCts.C4_N;
 
                   //printf("$$ch:%c::%x,%x,%x,%x,%x::%d,%d,%d,%d,%d\n", tempC1? 'B': 'A', tempCts.pwm, tempCts.C1_L1, tempCts.C2_L2, tempCts.C3_L3, tempCts.C4_N, tempCts.pwm, tempCts.C1_L1, tempCts.C2_L2, tempCts.C3_L3, tempCts.C4_N);
+                  irq = hal_irq_save();   /* the tick uses it too */
                   evse_set_c(&(evse_state[tempC1]), tempCts);
+                  hal_irq_restore(irq);
                 }
                 break;
               default:
@@ -281,13 +285,19 @@ void parse_command(int8_t *buffer) {
                 }
                 switch(buffer[7]) {
                   case 'S':
+                    irq = hal_irq_save();   /* the tick uses it too */
                     set_info_code(tempC1, (uint8_t) tempS1);
+                    hal_irq_restore(irq);
                     break;
                   case 'P':
+                    irq = hal_irq_save();   /* the tick uses it too */
                     set_priority_info_code(tempC1, (uint8_t) tempS1);
+                    hal_irq_restore(irq);
                     break;
                   case 'C':
+                    irq = hal_irq_save();   /* the tick uses it too */
                     clear_info_code(tempC1, (uint8_t) tempS1);
+                    hal_irq_restore(irq);
                     break;
                   default:
                     PrintCmdsString(">E:02#Malformed Command 24\r\n",0);

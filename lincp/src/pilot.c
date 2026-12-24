@@ -156,14 +156,22 @@ void disable_desire_to_charge(uint8_t ch, CHARGE_CONTROL cause) {
   /* PrintConsoleString("!DC=",0); */
   /* PrintConsoleHex(cause); */
   /* PrintConsoleString("\r\n",0); */
-  charge_control[ch] |= cause;
+  {
+    hal_irq_state_t s = hal_irq_save();   /* the tick sets and clears causes too */
+    charge_control[ch] |= cause;
+    hal_irq_restore(s);
+  }
 }
 
 void enable_desire_to_charge(uint8_t ch, CHARGE_CONTROL cause) {
   /* PrintConsoleString("DC=",0); */
   /* PrintConsoleHex(cause); */
   /* PrintConsoleString("\r\n",0); */
-  charge_control[ch] &= ~(cause);
+  {
+    hal_irq_state_t s = hal_irq_save();
+    charge_control[ch] &= ~(cause);
+    hal_irq_restore(s);
+  }
 }
 
 /*******************************************************

@@ -166,6 +166,7 @@ class Glue(unittest.TestCase):
 #include "s12g96_lin_config.h"
 #include "hal.h"
 #include "linp_diag.h"
+uint16_t port_tick_run_max = 77;
 unsigned char LINP_DiagGet(unsigned char sci, linp_diag_t *out) {
     memset(out, 0, sizeof *out);
     if (sci > 1) return 1;
@@ -181,7 +182,7 @@ int main(void) {
     if (!hal_lin_diag_get(0, &d)) return 2;
     bad += d.brk != 100000UL || d.rx_ok != 200000UL || d.tx_ok != 300000UL || d.tick != 1000 || d.fe != 11 || d.ovr != 12 || d.nf != 13 || d.csum != 14 ||
            d.rdbk != 15 || d.berr != 16 || d.hdr != 17 || d.shrt != 18 || d.wake != 19 || d.tick_merged != 21 || d.tick_lost != 22 || d.thr_max != 31 ||
-           d.dec_max != 32 || d.node_state != 40;
+           d.dec_max != 32 || d.node_state != 40 || d.tick_run_max != 77;
     if (!hal_lin_diag_get(1, &d) || d.brk != 100001UL || d.tick != 1001 || d.node_state != 41) bad += 100;      /* interface B is SCI1 */
     if (hal_lin_diag_get(2, &d)) bad += 1000;                                                                    /* only two interfaces */
     printf("%d\n", bad);

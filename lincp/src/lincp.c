@@ -93,7 +93,6 @@ void lincp_init(void) {
 
   init_delay_table();
   pilot_init();
-  schedule_and_reset(PROCESS_FILTERS_DELAY, ProcessFilters, NULL);
 
 #ifdef SE_CONFIG
   /* The supply equipment starts in state A: the pilot is held at the positive level (the reference's port did it in its pin
@@ -145,7 +144,11 @@ uint8_t lincp_ev_current_limit(uint8_t ch, uint8_t contact) {
 
 bool lincp_se_set_connector_coding(uint8_t ch, uint8_t coded_amps) {
 #ifdef SE_CONFIG
-  return se_set_connector_coding(ch, coded_amps);
+  bool taken;
+  hal_irq_state_t s = hal_irq_save();   /* the tick reads what this changes */
+  taken = se_set_connector_coding(ch, coded_amps);
+  hal_irq_restore(s);
+  return taken;
 #else
   (void)ch; (void)coded_amps;
   return FALSE;
@@ -154,7 +157,11 @@ bool lincp_se_set_connector_coding(uint8_t ch, uint8_t coded_amps) {
 
 bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps) {
 #ifdef SE_CONFIG
-  return se_set_safety_limit(ch, amps);
+  bool taken;
+  hal_irq_state_t s = hal_irq_save();
+  taken = se_set_safety_limit(ch, amps);
+  hal_irq_restore(s);
+  return taken;
 #else
   (void)ch; (void)amps;
   return FALSE;
@@ -163,13 +170,16 @@ bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps) {
 
 bool lincp_ev_set_vehicle(uint8_t ch, uint8_t says) {
 #ifdef EV_CONFIG
+  hal_irq_state_t s;
   if (ch > 1U || says > LINCP_VEHICLE_SILENT) return FALSE;
+  s = hal_irq_save();                   /* both together, as the tick sees them */
   ev_sleep_vehicle_silent(ch, (bool)(says == LINCP_VEHICLE_SILENT));
   if (says == LINCP_VEHICLE_WANTS) {
     enable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);
   } else {
     disable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);
   }
+  hal_irq_restore(s);
   return TRUE;
 #else
   (void)ch; (void)says;
@@ -189,12 +199,15 @@ bool lincp_report_fault(uint8_t ch, bool fault) {
 
 bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min) {
 #ifdef EV_CONFIG
+  hal_irq_state_t s;
   if (ch > 1U) return FALSE;
+  s = hal_irq_save();
   if (needs_ev_min) {
     (void)set_info_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX);
   } else {
     (void)clear_info_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX);
   }
+  hal_irq_restore(s);
   return TRUE;
 #else
   (void)ch; (void)needs_ev_min;
@@ -359,6 +372,8 @@ void lincp_pilot_window_expired(void) {
 
 void lincp_main_step(void) {
   static bool last_wakeup = FALSE;
+  static uint32_t filters_at;                            /* when the filters were last worked through (ms) */
+  uint32_t now;
   bool wakeup;
 
   if (console_rx_flag) {
@@ -366,7 +381,15 @@ void lincp_main_step(void) {
     console_rx_flag = FALSE;
   }
 
-  process_delay_table(); /* execute scheduled events */
+  process_delay_table(); /* execute scheduled events, with interrupts masked */
+
+  now = GetCurrentRTITime();                             /* the pilot and proximity filters take longer than an interrupt may wait, so they are no scheduled event */
+  if ((uint32_t)(now - filters_at) >= PROCESS_FILTERS_DELAY) {
+    filters_at = now;
+    (void)ProcessFilters(NULL);
+  }
+
+  tell_info_code_changes();
 
 #ifdef CH_A_ONLY
   wakeup = evse_present_p(A);

@@ -20,6 +20,8 @@
 #include "board_xet256.h"
 #include "s12xet256_port.h"
 
+uint16_t port_tick_run_max;   /* the longest lincp_tick() so far, in counts of the timer: hal_lin_diag_get() */
+
 #ifndef CH_A_ONLY
 #error "the XET256 board has one charging channel: build with CH_A_ONLY"
 #endif
@@ -456,7 +458,14 @@ void s12xet256_rti_service(void) {
         guard_ms++;
     }
 #endif
-    lincp_tick();
+    {
+        uint16_t run = S12XE_TCNT;              /* 24 counts a microsecond; it wraps after 2.7 ms */
+        lincp_tick();
+        run = (uint16_t)(S12XE_TCNT - run);
+        if (run > port_tick_run_max) {
+            port_tick_run_max = run;
+        }
+    }
 }
 
 void s12xet256_window_service(void) {

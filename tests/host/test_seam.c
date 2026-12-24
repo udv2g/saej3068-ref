@@ -30,6 +30,9 @@ static unsigned runs_a, runs_b;
 static uint32_t fn_once(void *p) { (void)p; runs_a++; return 0; }
 static uint32_t fn_every3(void *p) { (void)p; runs_b++; return 3; }
 
+static unsigned masked, runs_c;
+static uint32_t fn_masked(void *p) { (void)p; runs_c++; if (hal_host.irq_depth) masked++; unschedule(fn_once); return 0; }
+
 static void run_ticks(unsigned n) {
     unsigned i;
     for (i = 0; i < n; i++) { update_delay_count(); process_delay_table(); }
@@ -44,6 +47,14 @@ static sfp filler_fns[26] = { filler_0, filler_1, filler_2, filler_3, filler_4, 
     filler_23, filler_24, filler_25 };
 
 static void test_scheduler(void) {
+    /* a function runs as the tick does, with interrupts masked, and one cancelled in the same pass does not run */
+    hal_host_reset(); init_delay_table(); runs_a = runs_c = masked = 0;
+    schedule_and_reset(2, fn_masked, NULL);
+    schedule_and_reset(2, fn_once, NULL);
+    run_ticks(3);
+    CHECK(runs_c == 1 && masked == 1, "a scheduled function runs with interrupts masked (%u of %u)", masked, runs_c);
+    CHECK(runs_a == 0, "a function that was cancelled before its turn ran");
+    CHECK(hal_host.irq_depth == 0, "interrupt mask balanced after a scheduled function");
     hal_host_reset(); init_delay_table(); runs_a = runs_b = 0;
     schedule_and_reset(5, fn_once, NULL);
     schedule_and_reset(3, fn_every3, NULL);
@@ -179,11 +190,11 @@ static void test_lin_diag_command(void) {
     hal_host_reset();
     memset(&d, 0, sizeof d);
     d.tick = 0x1234; d.brk = 0x00010002UL; d.rx_ok = 7; d.tx_ok = 9; d.fe = 1; d.ovr = 2; d.nf = 3; d.csum = 4; d.rdbk = 5; d.berr = 6; d.hdr = 8;
-    d.shrt = 10; d.wake = 11; d.tick_merged = 12; d.tick_lost = 13; d.thr_max = 0x0400; d.dec_max = 0x0020; d.node_state = 2;
+    d.shrt = 10; d.wake = 11; d.tick_merged = 12; d.tick_lost = 13; d.thr_max = 0x0400; d.dec_max = 0x0020; d.node_state = 2; d.tick_run_max = 0x0ABC;
     hal_host.lin_diag[0] = d;
     hal_host.lin_diag_valid[0] = true;
     console_line(">D:A#");
-    CHECK(strstr(hal_host.console, ">D:A tick=1234 brk=00010002 rx=00000007 tx=00000009 fe=01 ovr=02 nf=03 cs=04 rb=05 be=06 hd=08 sh=0A wk=0B mg=0C ls=0D thr=0400 dec=20 st=02\r\n") != NULL,
+    CHECK(strstr(hal_host.console, ">D:A tick=1234 brk=00010002 rx=00000007 tx=00000009 fe=01 ovr=02 nf=03 cs=04 rb=05 be=06 hd=08 sh=0A wk=0B mg=0C ls=0D tk=0ABC thr=0400 dec=20 st=02\r\n") != NULL,
           "the counters line: '%s'", hal_host.console);
     /* a port without counters says so in one line; a malformed command is refused */
     hal_host.lin_diag_valid[0] = false;

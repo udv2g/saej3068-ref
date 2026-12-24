@@ -29,7 +29,8 @@ static int checks, failures;
 static unsigned tick_calls, window_calls, edge_calls, rx_calls;
 static struct { uint8_t ch; bool rising; uint16_t counter; } edges[8];
 static char rx_chars[32];
-void lincp_tick(void) { tick_calls++; }
+static uint16_t tick_takes;   /* counts of the timer that the stand-in for the tick takes */
+void lincp_tick(void) { tick_calls++; S12G_TCNT = (uint16_t)(S12G_TCNT + tick_takes); }
 void lincp_pilot_window_expired(void) { window_calls++; }
 void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter) {
     if (edge_calls < 8) { edges[edge_calls].ch = ch; edges[edge_calls].rising = rising; edges[edge_calls].counter = counter; }
@@ -302,6 +303,16 @@ static void test_services(void) {
     after_init();
     /* periodic interrupt */
     R(CPMUFLG) = 0;
+    {   /* the longest run of the tick, over a wrap of the timer too; a shorter one does not lower it */
+        extern uint16_t port_tick_run_max;
+        unsigned calls = tick_calls;
+        port_tick_run_max = 0;
+        S12G_TCNT = 65000U; tick_takes = 1000U; s12g96_rti_service();
+        CHECK(port_tick_run_max == 1000U, "the tick took 1000 counts, measured %u", (unsigned)port_tick_run_max);
+        tick_takes = 10U; s12g96_rti_service();
+        CHECK(port_tick_run_max == 1000U, "a shorter tick changed the longest one to %u", (unsigned)port_tick_run_max);
+        tick_takes = 0U; tick_calls = calls;
+    }
     s12g96_rti_service();
     CHECK(tick_calls == 1 && R(CPMUFLG) == S12G_CPMUFLG_RTIF, "rti: tick %u, flag write %02x (only the RTI flag, written as 1)", tick_calls, R(CPMUFLG));
     /* window compare */

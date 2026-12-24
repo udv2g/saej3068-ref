@@ -124,7 +124,11 @@ void update_delay_count(void) {
 }
 
 uint32_t GetCurrentRTITime(void) {
-  return elapsed_ms;
+  uint32_t now;
+  hal_irq_state_t s = hal_irq_save();   /* four bytes: the tick must not change them half way */
+  now = elapsed_ms;
+  hal_irq_restore(s);
+  return now;
 }
 
 /* Milliseconds since the previous call (modulo 2^32). The read of elapsed_ms must not tear against the tick. */
@@ -146,8 +150,11 @@ static void decrement_time_remaining(DelayItem *d, uint32_t millis_elapsed) {
   }
 }
 
+/* The functions run from the main loop, but on what the tick works on as well: the state machines, the LIN signals (a write reads, changes and writes back a byte that signals share) and the information
+   codes. So they run as the tick does, with interrupts masked, and one that the tick has cancelled meanwhile does not run any more. They must be as short as the tick's own work. */
 static void process_delay_entry(DelayItem *d) {
   if (d->time_remaining == 0 && lock_entry(d)) {
+    hal_irq_state_t s = hal_irq_save();
     /* the time is tested again after the lock, and the function pointer must be set */
     if (d->func != NULL && d->time_remaining == 0) {
       if ((d->flags & TIMER_FLAG_CANCELED) == 0) {
@@ -164,6 +171,7 @@ static void process_delay_entry(DelayItem *d) {
     } else {
       unlock_entry(d);
     }
+    hal_irq_restore(s);
   }
 }
 

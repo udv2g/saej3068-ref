@@ -105,6 +105,7 @@ class Xet256Glue(unittest.TestCase):
 #include "s12xet256_lin_config.h"
 #include "hal.h"
 #include "linp_diag.h"
+uint16_t port_tick_run_max = 77;
 unsigned char LINP_DiagGet(unsigned char sci, linp_diag_t *out) {
     memset(out, 0, sizeof *out);
     if (sci != 2) return 1;
@@ -120,7 +121,7 @@ int main(void) {
     if (!hal_lin_diag_get(0, &d)) return 2;
     bad += d.brk != 100002UL || d.rx_ok != 200000UL || d.tx_ok != 300000UL || d.tick != 1002 || d.fe != 11 || d.ovr != 12 || d.nf != 13 || d.csum != 14 ||
            d.rdbk != 15 || d.berr != 16 || d.hdr != 17 || d.shrt != 18 || d.wake != 19 || d.tick_merged != 21 || d.tick_lost != 22 || d.thr_max != 31 ||
-           d.dec_max != 32 || d.node_state != 42;
+           d.dec_max != 32 || d.node_state != 42 || d.tick_run_max != 77;
     if (hal_lin_diag_get(1, &d)) bad += 1000;     /* one channel */
     printf("%d\n", bad);
     return bad != 0;

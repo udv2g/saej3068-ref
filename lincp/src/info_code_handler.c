@@ -200,7 +200,6 @@ void parse_info_codes(uint8_t ch) {
   uint8_t index;
   uint8_t size     = RCV_BUFFER_SIZE / 6; //we know size is evenly divisible by 6
   uint8_t new_rcvd_codes[32] = {0};
-  uint8_t partial, check_bit;
 
 #define set_rcvd_code(code) new_rcvd_codes[(code) >> 3] |= (1 << ((code) & 0b00000111))
 
@@ -214,23 +213,32 @@ void parse_info_codes(uint8_t ch) {
     if (info_codes_rcv_buff[ch][index] == RCV_INFOENTRY_EMPTY) break;
   }
 
-  /* an empty list too: the other side has cleared its last code */
-  for (i = 0; i < 32; i++)	{
-    if ((partial = (new_rcvd_codes[i] ^ current_rcvd_codes[ch][i])))	{
-      for (j = 0; j < 8; j++)	{
-        check_bit = (1 << j);
-        if (partial & check_bit)	{
-          if (partial & check_bit & current_rcvd_codes[ch][i])	{
-            print_info_code_change(ch, !MY_ID_BOOL, ((i << 3) | j), FALSE);
-          }	else{
-            print_info_code_change(ch, !MY_ID_BOOL, ((i << 3) | j), TRUE);
-          }
+  mem_copy(new_rcvd_codes, current_rcvd_codes[ch], 32);   /* an empty list too: the other side has cleared its last code. tell_info_code_changes() prints what is new */
+}
+
+/* From the main loop: prints one change of the other side's codes in each call. Two full lists that differ make over 100 lines, far too many for the tick, which reads the lists. A code that comes and goes
+   before its turn is not shown. */
+void tell_info_code_changes(void) {
+  static uint8_t told[2][32];
+  uint8_t ch, i, j, now, changed;
+#ifdef CH_A_ONLY
+  for (ch = 0; ch < 1U; ch++) {
+#else
+  for (ch = 0; ch < 2U; ch++) {
+#endif
+    for (i = 0; i < 32U; i++) {
+      now = current_rcvd_codes[ch][i];
+      changed = (uint8_t)(now ^ told[ch][i]);
+      for (j = 0; changed != 0U && j < 8U; j++) {
+        uint8_t bit = (uint8_t)(1U << j);
+        if (changed & bit) {
+          told[ch][i] ^= bit;
+          print_info_code_change(ch, !MY_ID_BOOL, (uint8_t)((i << 3) | j), (now & bit) ? TRUE : FALSE);
+          return;
         }
       }
     }
   }
-
-  mem_copy(new_rcvd_codes, current_rcvd_codes[ch], 32);
 }
 
 void xmit_info_code_page(uint8_t ch) {

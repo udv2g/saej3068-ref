@@ -214,6 +214,13 @@ static unsigned long when(char what, int value, unsigned long after_us) {
     for (i = 0; i < nchg; i++) if (chg[i].what == what && chg[i].value == value && chg[i].t_us >= after_us) return chg[i].t_us;
     return 0;
 }
+static unsigned long max_tick_print;   /* the most characters one tick of the SE has printed */
+static void node_tick(unsigned n) {
+    unsigned long before = (unsigned long)nodes[n]->hal->console_len;
+    nodes[n]->tick();
+    if (n == SE_N && (unsigned long)nodes[n]->hal->console_len > before + max_tick_print) max_tick_print = (unsigned long)nodes[n]->hal->console_len - before;
+}
+
 static void step(void) {
     vb_run_for_us(10);
     t_us += 10;
@@ -230,9 +237,9 @@ static void step(void) {
             if (t_us % 1000UL == phase) {
                 nodes[n]->hal->ticks++;
                 if (pass && g_pass_end) { nodes[n]->cpu_busy_us(pass); tick_due_us[n] = t_us + pass; }
-                else { nodes[n]->tick(); if (pass) nodes[n]->cpu_busy_us(pass); }
+                else { node_tick(n); if (pass) nodes[n]->cpu_busy_us(pass); }
             }
-            if (tick_due_us[n] && t_us >= tick_due_us[n]) { tick_due_us[n] = 0; nodes[n]->tick(); }
+            if (tick_due_us[n] && t_us >= tick_due_us[n]) { tick_due_us[n] = 0; node_tick(n); }
         }
     }
     plant_step();
@@ -2484,6 +2491,26 @@ static void send_info_pages(unsigned from, unsigned count, unsigned code, unsign
         CHECK(sent, "information-code page %u of the %s did not go out", p, nodes[from]->name);
     }
 }
+/* the EV's list: 17 codes from `first` on, in three pages */
+static void send_info_lists(unsigned first) {
+    unsigned p, e;
+    for (p = 0; p < 3U; p++) {
+        unsigned char entry[6];
+        unsigned long before = vb_frame_count(0), limit = t_us + 1000000UL, i;
+        int sent = 0;
+        for (e = 0; e < 6U; e++) entry[e] = (unsigned char)(p == 2U && e == 5U ? 0xFFU : first + p * 6U + e);
+        while (!sent && t_us < limit) {
+            nodes[EV_N]->poke_info_page(p, entry);
+            step();
+            if (t_us % 1000UL) continue;
+            for (i = vb_frame_count(0); i > before && i + 2U > vb_frame_count(0) && !sent; i--) {
+                const vb_frame_t *f = vb_frame(0, i - 1U);
+                if (f->id == 12U && f->nbytes == 9 && f->bytes[1] == p && f->bytes[2] == entry[0]) sent = 1;
+            }
+        }
+        CHECK(sent, "page %u of the EV's list did not go out", p);
+    }
+}
 static unsigned count_of(const char *text, const char *what) {
     unsigned n = 0;
     const char *p;
@@ -4225,6 +4252,80 @@ static void sc_old_init_frames(void) {
     CHECK(both_charge(), "no charging after the restarts");
 }
 
+/* The SE starts over in Op at swept moments, with a page of the identification on its way: in the new schedule Op every paged exchange begins with its control page, on both sides (J3068/1 7.2.2.1, 7.3.1) */
+/* REQ: J3068 9.4.1.2 */
+static void sc_first_pages_after_a_restart(void) {
+    static const unsigned ID[] = { 16U, 15U };          /* SeID, EvID */
+    unsigned round, k, late[2] = { 0, 0 }, seen = 0;
+    unsigned long end, t0, n, i;
+    bench_start(200);
+    for (round = (unsigned)g_param * 15U; round < (unsigned)g_param * 15U + 15U; round++) {   /* the log of frames holds 4096 */
+        for (end = t_us + MS(12000); t_us < end && nodes[SE_N]->schedule_picker(0) != 7; ) step();
+        run_ms(300UL + 13UL * round);
+        nodes[SE_N]->restart(); t0 = t_us;
+        run_ms(100);
+        for (; t_us < end && nodes[SE_N]->schedule_picker(0) != 7; ) step();
+        CHECK(t_us < end, "round %u: the SE does not come back to Op", round);
+        t0 = t_us;
+        run_ms(400);
+        n = vb_frame_count(0);
+        for (k = 0; k < 2U; k++) {
+            for (i = 0; i < n; i++) {
+                const vb_frame_t *f = vb_frame(0, i);
+                if (f && f->id == ID[k] && f->nbytes == 9U && frame_start_us(f) >= t0) { seen++; if (f->bytes[0] != 0U) late[k]++; break; }
+            }
+        }
+    }
+    INFO("%u first pages seen; not the control page: SeID %u, EvID %u", seen, late[0], late[1]);
+    CHECK(seen >= 26U, "only %u first pages of 30 seen", seen);
+    CHECK(late[0] == 0U && late[1] == 0U, "the new exchange began without its control page: SeID %u times, EvID %u times of 15", late[0], late[1]);
+}
+
+/* The EV falls silent and the SE starts over, at swept moments: responses of the old control sequence do not count in the new one, so TnoLIN (2 s) does not run in it; the SE writes Error at Tver (5 s) */
+/* REQ: J3068 10.7.2.2, J3068 10.3.2.1 */
+static void sc_old_responses_after_a_restart(void) {
+    unsigned round, early = 0;
+    bench_start(200);
+    for (round = 0; round < 40U; round++) {
+        unsigned long end;
+        for (end = t_us + MS(12000); t_us < end && nodes[SE_N]->schedule_picker(0) != 7; ) step();
+        run_ms(300UL + 7UL * round);
+        nodes[SE_N]->restart();
+        for (; t_us < end && nodes[SE_N]->schedule_picker(0) == 2; ) step();
+        run_ms(8);                        /* a response that was on its way comes in; the first EvVersionList of the new schedule is not due yet */
+        vb_set_mute(EV_N, 1);
+        (void)nodes[SE_N]->start_mark(1);
+        run_ms(3000);
+        if (!nodes[SE_N]->start_mark(0)) early++;
+        vb_set_mute(EV_N, 0);
+        run_ms(6000);
+    }
+    CHECK(early == 0, "10.7.2.2: %u of 40 times the SE started over within 3 s although the EV had not answered in the new control sequence", early);
+    CHECK(both_charge(), "no charging after the restarts");
+}
+
+/* Two full lists of information codes that have nothing in common, one after the other: the console names every change once, and none of it is printed by the tick, which would take many times its time
+   (docs/TIMING.md) */
+/* REQ: J3068 11.1 */
+static void sc_many_code_changes(void) {
+    hal_host_t *h;
+    unsigned k, lines;
+    bench_start(200);
+    h = nodes[SE_N]->hal;
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(1000);
+    for (k = 0; k < 2U; k++) {
+        h->console_len = 0; h->console[0] = '\0';
+        max_tick_print = 0;
+        send_info_lists(k ? 0x60U : 0x40U);
+        run_ms(100);
+        lines = count_of(h->console, ">IA:E:");
+        INFO("list %u: %u lines, at most %lu characters printed in one tick", k, lines, max_tick_print);
+        CHECK(lines == (k ? 34U : 17U), "list %u: %u changes on the console, not %u", k, lines, k ? 34U : 17U);
+        CHECK(max_tick_print <= 100UL, "the tick printed %lu characters at once", max_tick_print);   /* one line of another kind may be among them */
+    }
+}
+
 /* The user ends the session at the EV (9.8.2.1), and the SE restarts the control sequence 1.5 s later: the request stands until the connector is out. The next plug-in charges */
 /* REQ: J3068 9.8.2.1 */
 static void sc_user_stop_outlasts_a_restart(void) {
@@ -4758,7 +4859,8 @@ static const scenario_t SCENARIOS[] = {
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
-    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 }, { "cp_0_for_a_second", sc_cp_0_for_a_second },
+    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 }, { "cp_0_for_a_second", sc_cp_0_for_a_second }, { "first_pages_after_a_restart", sc_first_pages_after_a_restart },
+    { "old_responses_after_a_restart", sc_old_responses_after_a_restart }, { "many_code_changes", sc_many_code_changes },
     { "unconfigured_ev", sc_unconfigured_ev }, { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again }, { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact }, { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
     { "bringup", sc_bringup },
 };
