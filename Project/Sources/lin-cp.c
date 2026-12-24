@@ -540,6 +540,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 //reach the EV, and an SE that kept Error had no way back to its start values, for which the EV waits (9.5.3.1).
 #define T_FAIL_HOLD  (2*RTI_TICKS_PER_SECOND)
 bool SeDenyV[2] = {FALSE, FALSE};                //set in pilot.c: the current setting is 0 A and the contactor is open
+static bool SeVerLate[2] = {FALSE, FALSE};       //TRUE from Tver on, if the SE has returned the EV's choice by then
 static bool SeVerFailHold[2] = {FALSE, FALSE};   //TRUE from the Ver timeout until version selection is restarted
 static uint8_t SeVerSkip[2] = {0, 0};            //EvVersionList frames still to be passed over after a start of Ver
 
@@ -559,9 +560,9 @@ bool pwm_allowed_p(uint8_t ch) {
 }
 
 //When the time for LIN is over (R#:9.5.2.2): an EV that has sent its list stays on LIN unless it lists version 0.  It may take up to
-//Tver to choose a version, and without version 0 it may not know PWM.
+//Tver to choose a version, and without version 0 it may not know PWM.  A choice the SE has returned counts (R#:9.5.2.4).
 bool pwm_after_lin_time_p(uint8_t ch) {
-  return !pvers_rcvd[ch] || check_rcvd_pvers(ch, PVER_PWM);
+  return !pvers_rcvd[ch] || (check_rcvd_pvers(ch, PVER_PWM) && (SeStatusVer[ch] != Complete));
 }
 #endif
 
@@ -579,7 +580,21 @@ uint32_t ver_fail_restartB(void * a)  {
 
 #define ver_fail_restart(x) ((x) ? ver_fail_restartB : ver_fail_restartA)
 
+//Tver has expired, but the SE has returned the EV's choice.  SeStatusVer = Complete stays (R#:9.5.2.4): Error in its place went with
+//the SE into Init and Op, and ver_fail_restart() then ended a good session.  An EV that does not confirm the choice within TnoLIN
+//gets a new version selection.
+static uint32_t version_agreed_late(uint8_t ch) {
+  if (!SeVerLate[ch]) {
+    SeVerLate[ch] = TRUE;
+    return T_NOLIN;
+  }
+  ver_Restart[ch] = TRUE;
+  SchedulePicker[ch] = StartVer;
+  return 0;
+}
+
 uint32_t version_timeoutA(void * a)  {
+  if (SeStatusVer[A] == Complete) return version_agreed_late(A);
   SeStatusVer[A] = Error2bit;
   SeVerFailHold[A] = TRUE;
   WriteSeStatus(A);
@@ -591,6 +606,7 @@ uint32_t version_timeoutA(void * a)  {
 }
 
 uint32_t version_timeoutB(void * a)  {
+  if (SeStatusVer[B] == Complete) return version_agreed_late(B);
   SeStatusVer[B] = Error2bit;
   SeVerFailHold[B] = TRUE;
   WriteSeStatus(B);
@@ -604,6 +620,7 @@ uint32_t version_timeoutB(void * a)  {
 #define version_timeout(x) ((x) ? version_timeoutB : version_timeoutA)
 
 uint32_t init_timeoutA(void * a)  {
+  if (SeStatusInit[A] == Complete) return 0;   //R#:9.6.2.6
   SeStatusInit[A] = Error2bit;
   PrintConsoleString("Init timeout ch A\r\n",0);
   (void)set_priority_info_code(A, SEINFOENTRY_INITIALIZATION_FAILS);
@@ -612,6 +629,7 @@ uint32_t init_timeoutA(void * a)  {
 }
 
 uint32_t init_timeoutB(void * a)  {
+  if (SeStatusInit[B] == Complete) return 0;   //R#:9.6.2.6
   SeStatusInit[B] = Error2bit;
   PrintConsoleString("Init timeout ch B\r\n",0);
   (void)set_priority_info_code(B, SEINFOENTRY_INITIALIZATION_FAILS);
@@ -878,6 +896,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       // start value, which reads like a new selection: the SE went to Init, the EV returned to its start values, and
       // the SE restarted Ver once more.  That one frame is passed over.
       SeVerSkip[ch] = 1;
+      SeVerLate[ch] = FALSE;
 #ifdef PWM_CHARGE_ENABLE
       SePwmCycles[ch] = 0;
 #endif
