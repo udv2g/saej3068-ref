@@ -93,9 +93,10 @@ driver's counters show whether it is: overruns (`ovr`) and merged ticks (`mg`) t
 ([CONSOLE.md](CONSOLE.md)).
 
 Every page of the paged exchanges (J3068/1, J3068/2) goes through the CRC-32 in this tick: 8 bytes a page, and at most two pages in one tick
-on the pair bench. By a hand count a page takes about 1 900 bus cycles, 80 µs at a 24 MHz bus clock and 40 µs at 48 MHz.
-That is an estimate; neither the compiler's listing nor a part has been checked. `lincp/src/paged_crc.c` works with a table of 16 entries
-(64 bytes); a table of 256 entries (1 KB) would make it several times faster.
+on the pair bench. In the machine code of the CodeWarrior build of 2026-12-24 a page takes 1 486 bus cycles, counted by hand, and 16 calls of the compiler's own
+routine for a 32-bit shift, whose time was not looked up; at 40 to 60 cycles each that makes 2 100 to 2 450 cycles, 90 to 100 µs at a 24 MHz bus clock and 45 to 50 µs
+at 48 MHz. **Two pages in one tick then use about half of the 400 µs on the S12G96**, and a quarter on the XET256. No part has been measured. `lincp/src/paged_crc.c` works with a
+table of 16 entries (64 bytes); a table of 256 entries (1 KB) would make it several times faster.
 
 ## Pilot measurement
 
