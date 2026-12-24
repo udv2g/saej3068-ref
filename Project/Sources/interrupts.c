@@ -22,6 +22,16 @@ static uint8_t timeoutcounterA, timeoutcounterB;
 #define NOT_DOMINANT(sample) FALSE
 #endif
 
+//With PWM a noise pulse makes edges as well, and a reading taken at one would mostly be that of the noise.  The SE runs the
+//PWM itself, so a reading only counts for the half the PWM is in.
+#if defined(SE_CONFIG) && defined(PWM_CHARGE_ENABLE)
+#define READ_IN_HIGH_HALF(x) (!PWMEnabled(x) || PWMInHighHalf(x))
+#define READ_IN_LOW_HALF(x)  (!PWMEnabled(x) || !PWMInHighHalf(x))
+#else
+#define READ_IN_HIGH_HALF(x) TRUE
+#define READ_IN_LOW_HALF(x)  TRUE
+#endif
+
 /*******************************************************
  * timebase timer interrupt
  ********************************************************/
@@ -193,6 +203,7 @@ interrupt VectorNumber_Vrti void RTI_ISR(void){
  ********************************************************/
 
 interrupt VectorNumber_Vportp void PORTP_ISR(void){
+  uint8_t sample;
   static uint8_t secondA = 0;
   static uint8_t secondB = 0;
 
@@ -212,14 +223,17 @@ interrupt VectorNumber_Vportp void PORTP_ISR(void){
         cycle_timeA = rising_edge_timeA - last_rising_edge_timeA;                       //calculate PWM period in terms of bus clocks
         DelayUs(EDGE_BACKOFF_TIME_US);                                                  //shift sample from edge to account for capacitance on the line
         //DEBUG2 = 1;
-        Pilot_Voltage_Filter_Add(A,PilotAReadADC());
-        //DEBUG2 = 0;
+        sample = PilotAReadADC();
+        if (READ_IN_HIGH_HALF(A)) {
+          Pilot_Voltage_Filter_Add(A, sample);
+          //DEBUG2 = 0;
 #ifdef EV_CONFIG
-        Pilot_Period_Filter_Add(A, (cycle_timeA > (MCU_BUS_FREQ/1040)) && (cycle_timeA < (MCU_BUS_FREQ/960)));              //double tolerance from standard to account for error on both sides
-        Pilot_Duty_Cycle_Filter_Add(A,  (uint8_t) ((100 * (uint32_t) (high_timeA + (MCU_BUS_FREQ/200000) ))/cycle_timeA));  //add a nominal 0.5% to round correctly (MCU_BUS_FREQ/1000*0.005)
+          Pilot_Period_Filter_Add(A, (cycle_timeA > (MCU_BUS_FREQ/1040)) && (cycle_timeA < (MCU_BUS_FREQ/960)));              //double tolerance from standard to account for error on both sides
+          Pilot_Duty_Cycle_Filter_Add(A,  (uint8_t) ((100 * (uint32_t) (high_timeA + (MCU_BUS_FREQ/200000) ))/cycle_timeA));  //add a nominal 0.5% to round correctly (MCU_BUS_FREQ/1000*0.005)
 #endif
-        secondA = 0;
-        PILOTA_WAKEUP_INTERRUPT_ENABLE = OFF; //turn it off - we should be done
+          secondA = 0;
+          PILOTA_WAKEUP_INTERRUPT_ENABLE = OFF; //turn it off - we should be done
+        }
       }
       last_rising_edge_timeA = rising_edge_timeA;
     }
@@ -228,9 +242,12 @@ interrupt VectorNumber_Vportp void PORTP_ISR(void){
       high_timeA = TCNT - last_rising_edge_timeA;                                       //must be before backoff time
       DelayUs(EDGE_BACKOFF_TIME_US);
       //DEBUG3 = 0;
-      Pilot_Voltage_Neg_Filter_Add(A, PilotAReadADC());
+      sample = PilotAReadADC();
+      if (READ_IN_LOW_HALF(A)) {
+        Pilot_Voltage_Neg_Filter_Add(A, sample);
+      }
       //DEBUG3 = 1;
-      secondA = 1;
+      secondA = 1; //also after an edge from noise: the next rising edge may be a good one
     }
   }
 
@@ -245,14 +262,17 @@ interrupt VectorNumber_Vportp void PORTP_ISR(void){
         cycle_timeB = rising_edge_timeB - last_rising_edge_timeB;                       //calculate PWM period in terms of bus clocks
         DelayUs(EDGE_BACKOFF_TIME_US);                                                  //shift sample from edge to account for capacitance on the line
         //DEBUG2 = 1;
-        Pilot_Voltage_Filter_Add(B, PilotBReadADC());
-        //DEBUG2 = 0;
+        sample = PilotBReadADC();
+        if (READ_IN_HIGH_HALF(B)) {
+          Pilot_Voltage_Filter_Add(B, sample);
+          //DEBUG2 = 0;
 #ifdef EV_CONFIG
-        Pilot_Period_Filter_Add(B, (cycle_timeB > (MCU_BUS_FREQ/1040)) && (cycle_timeB < (MCU_BUS_FREQ/960)));              //double tolerance from standard to account for error on both sides
-        Pilot_Duty_Cycle_Filter_Add(B,  (uint8_t) ((100 * (uint32_t) (high_timeB + (MCU_BUS_FREQ/200000) ))/cycle_timeB));  //add a nominal 0.5% to round correctly (MCU_BUS_FREQ/1000*0.005)
+          Pilot_Period_Filter_Add(B, (cycle_timeB > (MCU_BUS_FREQ/1040)) && (cycle_timeB < (MCU_BUS_FREQ/960)));              //double tolerance from standard to account for error on both sides
+          Pilot_Duty_Cycle_Filter_Add(B,  (uint8_t) ((100 * (uint32_t) (high_timeB + (MCU_BUS_FREQ/200000) ))/cycle_timeB));  //add a nominal 0.5% to round correctly (MCU_BUS_FREQ/1000*0.005)
 #endif
-        secondB = 0;
-        PILOTB_WAKEUP_INTERRUPT_ENABLE = OFF; //turn it off - we should be done
+          secondB = 0;
+          PILOTB_WAKEUP_INTERRUPT_ENABLE = OFF; //turn it off - we should be done
+        }
       }
       last_rising_edge_timeB = rising_edge_timeB;
     }
@@ -261,9 +281,12 @@ interrupt VectorNumber_Vportp void PORTP_ISR(void){
       high_timeB = TCNT - last_rising_edge_timeB;                                         //must be before backoff time
       DelayUs(EDGE_BACKOFF_TIME_US);
       //DEBUG3 = 0;
-      Pilot_Voltage_Neg_Filter_Add(B, PilotBReadADC());
+      sample = PilotBReadADC();
+      if (READ_IN_LOW_HALF(B)) {
+        Pilot_Voltage_Neg_Filter_Add(B, sample);
+      }
       //DEBUG3 = 1;
-      secondB = 1;
+      secondB = 1; //also after an edge from noise: the next rising edge may be a good one
     }
   }
 #endif

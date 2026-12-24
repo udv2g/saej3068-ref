@@ -193,6 +193,8 @@ uint8_t ProxBReadADC(void);
 #define DisablePWMB() PWME_PWME5 = 0
 #define SetPilotADutyCycleRaw(d) PWMDTY4 = d
 #define SetPilotBDutyCycleRaw(d) PWMDTY5 = d 
+#define PWMEnabled(x) ((x) ? PWME_PWME5 : PWME_PWME4)
+#define PWMInHighHalf(x) ((x) ? (PWMCNT5 < PWMDTY5) : (PWMCNT4 < PWMDTY4))
 
 #else
 #define EnablePWMA() PWME_PWME5 = 1
@@ -201,6 +203,8 @@ uint8_t ProxBReadADC(void);
 #define DisablePWMB() PWME_PWME4 = 0
 #define SetPilotADutyCycleRaw(d) PWMDTY5 = d
 #define SetPilotBDutyCycleRaw(d) PWMDTY4 = d
+#define PWMEnabled(x) ((x) ? PWME_PWME4 : PWME_PWME5)
+#define PWMInHighHalf(x) ((x) ? (PWMCNT4 < PWMDTY4) : (PWMCNT5 < PWMDTY5))
 #endif
  
 

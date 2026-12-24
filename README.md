@@ -82,7 +82,7 @@ An incomplete list of ways in which the implementation does not yet conform to t
   - The EV does not compare its minimum current with the current coded by the cable (9.6.3.1); the coded current only limits the current later. This cannot happen with the shipped minimum current of 0 A.
   - Neither side applies the exception for a contact that is not provided (maximum current 0 on L2 or L3) when it compares maximum and minimum currents (9.6.2.3, 9.6.3.1).
 - SAE J3068/2 (protocol version 252) is only partly supported, and `config.h` as committed does not enable it. The frames, the `Op252` schedule and the certification pages are exchanged, but grid codes and the power control modes are not implemented. The EV nevertheless advertises two discharge power control modes as available once the identification and certification stages are complete (J3068/2 9.5.2.1).
-- The fallback from LIN-CP to PWM-CP is not built by default. In a build with it, the LIN detection time does not match the 1.3 to 1.5 s window of 9.5.2.2.
+- The change from LIN-CP to PWM-CP is not built by default.  See PWM-CP below.
 - Some of the timing requirements may not be met. Most limits in the timing table are met only by reacting at once; the reference has no timer for them.
 
 ---
@@ -91,7 +91,7 @@ Limitations
 An incomplete list of features that are not required by the standard, but the developers feel are likely to be important to many users, and are not yet implemented:
 - The hardware is designed to support all common inlet lock types, but the software is only currently able to support simple four-wire locks (reversible coil to lock/unlock and a pair which is connected when locked  e.g. Aptiv Power Signal Evolution).  No lock is also supported but not allowed by the standard.
 - A bootloader is not used.
-- The single (`CH_A_ONLY`) EVSE configuration is broken when using PWM-CP.
+- The single (`CH_A_ONLY`) EVSE configuration was reported as broken with PWM-CP in 2022.  The cause was not recorded.  The fault does not show in the host checks made as of 12/26, and has not been looked for on a board.
 
 ---
 Known issues in the standards
@@ -199,6 +199,33 @@ The Identification stage is sent with a limited subset of generic information (e
 Support for /2 is partial but the mechanisms are included.  Support for the SunSpec tunnel is not yet included.
 
 The LDFs still define frames 13 (`StErrorList`) and 14 (`EvErrorList`), which SAE J3068/1 (Table 1) lists as reserved.  They are in no schedule and no code uses them.  They are left in so that the frame set does not change for anyone who already loads these files.
+
+---
+PWM-CP
+---
+An SE built with `PWM_CHARGE_ENABLE` tries LIN-CP first.  It changes to PWM-CP, until the vehicle is unplugged:
+- 1.4 s after the first LIN header (J3068 9.5.2.2), if the EV has not sent its list of versions, or lists Protocol Version 0 and has not chosen yet; at CP level 0 this time starts again when the pilot is back,
+- when the EV selects Protocol Version 0 (9.5.2.5),
+- when the EV's controller is not configured (see below).
+
+An EV that lists Protocol Version 3 but not 0 gets no PWM-CP (J3068/1 4.2.2.1).
+
+The contactor closes when the pilot has been at 6 V, with -12 V in the other half of the period, for half a second.  An unplug opens it at once.  Any other wrong voltage in either half, 0 V included, opens it after one second, so that short disturbances do not end the charging.  The current setting (`>SI`) goes to the vehicle with the next period, and stays until it is changed.  On a stop, or a setting below 6 A, the SE turns the oscillator off, waits up to six seconds for the vehicle to open S2, and then opens the contactor; an error or an RCD trip opens it at once.  The pilot stays steady for at least three seconds before a new offer (IEC 61851-1, Table A.6, sequence 9.2).
+
+Limits and times are those of SAE J1772 (JAN2024).  IEC 61851-1 has not been compared as a whole.  Known gaps:
+- Vehicles that ask for ventilation (3 V) are not charged.
+- After an unplug the oscillator stops as soon as the unplug is recognized; J1772 (Table E1, transition 4) asks for some delay.
+- When the vehicle opens S2 during charging, the SE opens the contactor after one second.  J1772 allows 3 s, but IEC 61851-1 allows 100 ms (Table A.6, sequence 8.1).
+- State F (-12 V) is not used to show a fault.
+- The SE does not read the current coding of a detachable cable, neither with PWM-CP nor with LIN-CP (J3068 B.1.4.1.1).  It is meant for a fixed cable.
+- The EV side of PWM-CP has not been changed.  Edges that are missing on the pilot can bring its current limit to 0 A for some tens of milliseconds.
+
+PWM-CP was corrected as of 12/26.  It has been checked on a host computer, with simulated noise on the pilot, and built with CodeWarrior.  It has not been run on a board, with a vehicle or under real electrical noise.
+
+In the host checks a share of the pilot signal, in pieces of 50 us picked at random, was replaced by random voltages from -12 to 12 V.  The figures are for 6 A, where the pulses are shortest and an unplug is seen latest:
+- With up to 60 % disturbed, the contactor did not open needlessly in twelve minutes of charging.
+- An unplug opened it within 100 ms in all of 3000 trials each with up to 15 % disturbed.  With 20 % it took longer in 3 of 3000, up to 0.12 s, with 30 % in 21, up to 0.14 s, with 40 % in 98, up to 0.19 s, and with 60 % in 757, up to 0.45 s.
+- With up to 20 % disturbed it closed within 3 s of the start of PWM, the time J1772 allows, in all of 400 trials each.  With 25 % it took longer in 2 of 400, with 30 % in 6, and with 40 % in 106; some did not close within 10 s.
 
 ---
 EV Controllers That Are Not Configured

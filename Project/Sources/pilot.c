@@ -635,14 +635,46 @@ typedef struct {
 static uint32_t cp_away_since[2] = {0, 0};      //when CP left level 6 with the contactor closed, 0: it has not
 static uint32_t cp_0_since[2] = {0, 0};         //since when CP has been at level 0, 0: it is not
 static bool cp_level_0[2] = {FALSE, FALSE};     //EVSE_LT, EVSE_LN: LIN is stopped until CP is back from level 0
+static uint32_t pwm_stop_since[2] = {0, 0};     //EVSE_C2: when the station took its offer back, 0: it has not
+static uint32_t pwm_ready_since[2] = {0, 0};    //EVSE_B2: since when CP has been at level 6 with -12 V in the other half, 0: it is not
+
+static uint32_t pwm_off_since[2] = {0, 0};      //EVSE_B1: since when the oscillator has been off after it was on, 0: it was not
+
+//After the oscillator is off the vehicle gets T_RAMPDOWN to open S2 (R#:9.7.5.3).  SAE J1772 (JAN2024) gives no time for this;
+//its Table E1, transitions 7 and 9, has a vehicle reduce its current to 1 A within 4 s of an invalid pilot.
+//Then the pilot stays steady for at least 3 s before the next PWM (IEC 61851-1 edition 3, Table A.6, sequence 9.2).  A vehicle may
+//ignore a pause of up to a second (SAE J1772 JAN2024, Exceptions to B1 to B2 Toggle).
+#define T_PWM_OFF       (3*RTI_TICKS_PER_SECOND)
+
+//The vehicle has to be ready for this long before the contactor closes; SAE J1772 Table E1, transition 5, allows 3 s
+#define T_PWM_READY     (RTI_TICKS_PER_SECOND/2)
+
+//The station offers current on PWM: nothing forbids it, and the current setting has a duty cycle (6 to 80 A)
+static bool pwm_offer_p(uint8_t ch) {
+  return desire_to_charge_p(ch) && (inhibit_StateB2[ch] == NOT_INHIBITED) && (evse_state[ch].duty < 100);
+}
+
+//Both halves of the PWM as they should be with a vehicle that is ready
+static bool pwm_pilot_good_p(uint8_t ch, uint8_t threshold) {
+  return pilot_check_state_C(ch, threshold) && pilot_check_neg_F(ch, threshold);
+}
 
 //The pilot's part in keeping the contactor closed.  Every voltage that is not CP level 6, in a band or between two, is ridden
 //through for T_GLITCH and then opens it (R#:9.7.2.6, R#:10.8.3.1); going from one wrong voltage to another does not start the
 //time again.  R#:9.7.2.6 names CP levels 9 and 3; using its time for CP level 0 as well is a project decision (10.8.3.1 gives
 //none).  CP level 12 is handled first in DetermineEvseState.
+//With PWM the negative half has to reach -12 V as well: else the vehicle's diode or the ground is gone (SAE J1772 4.2.1.3.1,
+//4.2.1.3.8).  Table E1 there allows 3 s for all of these, 0 V included, and 100 ms for an unplug.
+//Keeping the contactor closed takes fewer good readings than closing it (FILTER_VERY_HIGH_THRESH), so noise does neither.
 static bool cp_keeps_closed(uint8_t ch) {
   uint32_t now = GetCurrentRTITime() | 1;       //never 0
-  if (pilot_check_state_C(ch, FILTER_NOM_THRESH)) {
+  bool cp_good;
+  if (Evse_State[ch] == EVSE_C2) {
+    cp_good = pwm_stop_since[ch] ? pilot_check_state_C(ch, FILTER_LOW_THRESH) : pwm_pilot_good_p(ch, FILTER_LOW_THRESH);
+  } else {
+    cp_good = pilot_check_state_C(ch, FILTER_NOM_THRESH);
+  }
+  if (cp_good) {
     cp_away_since[ch] = 0;
   } else if (cp_away_since[ch] == 0) {
     cp_away_since[ch] = now;
@@ -728,30 +760,43 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
       break;
 
     case EVSE_B1:
-      if (desire_to_charge_p(ch) &&
-          (inhibit_StateB2[ch] == NOT_INHIBITED)) {
+      if (pwm_offer_p(ch) && pilot_check_not_level_0(ch, FILTER_NOM_THRESH) &&
+          (!pwm_off_since[ch] || ((GetCurrentRTITime() | 1) - pwm_off_since[ch] >= T_PWM_OFF))) {
         SetEvseState(ch, EVSE_B2);
       }
       //_send_status_message_p = 0;
       break;
     case EVSE_B2:
-      SetPilotDutyCycle(ch, evse_state[ch].duty);
-      if (!desire_to_charge_p(ch) ||
-          (inhibit_StateB2[ch] != NOT_INHIBITED)) {
+      if (!pwm_offer_p(ch)) {
         SetEvseState(ch, EVSE_B1);
-      } else if ((pilot_check_state_C(ch, FILTER_VERY_HIGH_THRESH)) &&
-                 (Negative_Pilot_Voltage[ch] == STATE_F)) {
-        SetEvseState(ch, EVSE_C2);
+      } else {
+        SetPilotDutyCycle(ch, evse_state[ch].duty);
+        if (!pwm_pilot_good_p(ch, FILTER_LOW_THRESH)) {
+          pwm_ready_since[ch] = 0;
+        } else if (!pwm_ready_since[ch]) {
+          pwm_ready_since[ch] = GetCurrentRTITime() | 1;
+        } else if (((GetCurrentRTITime() | 1) - pwm_ready_since[ch] >= T_PWM_READY) && pwm_pilot_good_p(ch, FILTER_VERY_HIGH_THRESH)) {
+          SetEvseState(ch, EVSE_C2);
+        }
       }
       //_send_status_message_p = 0;
       break;
 
     case EVSE_C2:
       contactor_state[ch] = 1; //closed
-      if (!desire_to_charge_p(ch)) {
-        SetEvseState(ch, EVSE_B1);
-      } else if (pilot_check_state_B(ch, FILTER_HIGH_THRESH)) {
-        SetEvseState(ch, EVSE_B2);
+      if (!pwm_stop_since[ch]) {
+        if (pwm_offer_p(ch)) {
+          SetPilotDutyCycle(ch, evse_state[ch].duty);   //follows the current setting
+        } else {                                        //stop: oscillator off, then wait for the vehicle to open S2
+          pwm_stop_since[ch] = GetCurrentRTITime() | 1;
+          SetPilotDutyCycle(ch, 100);
+        }
+      }
+      if (!cp_keeps_closed(ch) || (charge_control[ch] & (CHARGING_DISABLED_ERROR | CHARGING_DISABLED_RCD)) ||
+          (pwm_stop_since[ch] && (pilot_check_state_B(ch, FILTER_HIGH_THRESH) ||
+                                  ((GetCurrentRTITime() | 1) - pwm_stop_since[ch] >= T_RAMPDOWN)))) {
+        contactor_state[ch] = 0;
+        SetEvseState(ch, (pwm_stop_since[ch] || pilot_check_level_0(ch, FILTER_HIGH_THRESH)) ? EVSE_B1 : EVSE_B2);
       }
       //_send_status_message_p = 0;
       break;
@@ -846,9 +891,16 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
 }
 
 void SetEvseState(uint8_t ch, EVSE_STATE newState) {
+  if (newState != EVSE_B1) {
+    pwm_off_since[ch] = 0;
+  } else if ((Evse_State[ch] == EVSE_B2) || (Evse_State[ch] == EVSE_C2)) {
+    pwm_off_since[ch] = pwm_stop_since[ch] ? pwm_stop_since[ch] : (GetCurrentRTITime() | 1);
+  }
   Evse_State[ch] = newState;
   cp_level_0[ch] = FALSE;
   cp_away_since[ch] = 0;
+  pwm_stop_since[ch] = 0;
+  pwm_ready_since[ch] = 0;
   switch (Evse_State[ch]) {
     case EVSE_A0:
       //$LED3 = OFF;
@@ -873,9 +925,7 @@ void SetEvseState(uint8_t ch, EVSE_STATE newState) {
 
     case EVSE_B2:
       //$LED3 = OFF;
-      //RTM FIXME what should this be
-      evse_set_c(&(evse_state[ch]), evse_state[ch].default_c);
-      SetPilotDutyCycle(ch, evse_state[ch].duty);
+      SetPilotDutyCycle(ch, evse_state[ch].duty);   //the current setting stays as it was last set
       break;
 
     case EVSE_C2:
@@ -1025,7 +1075,7 @@ void SetPilotDutyCycle(uint8_t ch, uint8_t duty) {
     SET_PWM_PIN(ch, 1);
     DisablePWM(ch);
   } else if ((duty >= 6) && (duty <= 97)) {
-    SetPilotDutyCycleRaw(ch, duty);
+    SetPilotDutyCycleRaw(ch, duty);   //while the PWM runs, the new duty cycle starts with the next period
     EnablePWM(ch);
   } else {
     DisablePWM(ch);
@@ -1035,7 +1085,7 @@ void SetPilotDutyCycle(uint8_t ch, uint8_t duty) {
 uint8_t duty2amps(uint8_t dc) {
   if (dc < 8) return 0;
   if (dc < 10) return 6;
-  if (dc < 85) return (uint8_t)(dc * 3 / 5);
+  if (dc <= 85) return (uint8_t)(dc * 3 / 5);
   if (dc < 97) return (uint8_t)((dc - 64) * 5 / 2);
   if (dc < 98) return 80;
   return 0; // error value
@@ -1043,9 +1093,9 @@ uint8_t duty2amps(uint8_t dc) {
 
 uint8_t amps2duty(uint8_t amp) {
   if (amp < 6) return 100; //FIXME error value
-  if (amp < 50) return (uint8_t)((amp * 5) / 3);
+  if (amp <= 51) return (uint8_t)((amp * 5) / 3);   //up to 85%
   if (amp <= 80) return (uint8_t)(((amp * 2) / 5) + 64);
-  return 100; //FIXME error value
+  return 96;  //PWM cannot say more than 80 A
 }
 
 /*******************************************************
@@ -1320,6 +1370,14 @@ bool pilot_level_0_func(uint8_t pilot_state){     //anything below CP_LEVEL_6_LO
 
 bool pilot_check_level_0(uint8_t ch, uint8_t threshold) {
   return filter_check_for_val(&pilot_voltage_filter[ch], TRUE, threshold, pilot_level_0_func);
+}
+
+bool pilot_state_F_func(uint8_t pilot_state){
+    return (pilot_state == STATE_F); 
+}
+
+bool pilot_check_neg_F(uint8_t ch, uint8_t threshold) {
+  return filter_check_for_val(&pilot_voltage_neg_filter[ch], TRUE, threshold, pilot_state_F_func);
 }
 
 bool pilot_check_not_level_0(uint8_t ch, uint8_t threshold) {

@@ -172,6 +172,7 @@ bool pilot_check_state_C(uint8_t ch, uint8_t threshold);
 bool pilot_check_state_B(uint8_t ch, uint8_t threshold);
 bool pilot_check_level_0(uint8_t ch, uint8_t threshold);
 bool pilot_check_not_level_0(uint8_t ch, uint8_t threshold);
+bool pilot_check_neg_F(uint8_t ch, uint8_t threshold);
 
 /*******************************************************
  * Prox
