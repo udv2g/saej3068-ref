@@ -539,6 +539,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 //again with the next EvVersionList frame when the EV had made no choice (no common version), so the Error did not
 //reach the EV, and an SE that kept Error had no way back to its start values, for which the EV waits (9.5.3.1).
 #define T_FAIL_HOLD  (2*RTI_TICKS_PER_SECOND)
+bool SeDenyV[2] = {FALSE, FALSE};                //set in pilot.c: the current setting is 0 A and the contactor is open
 static bool SeVerFailHold[2] = {FALSE, FALSE};   //TRUE from the Ver timeout until version selection is restarted
 static uint8_t SeVerSkip[2] = {0, 0};            //EvVersionList frames still to be passed over after a start of Ver
 
@@ -1099,7 +1100,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     case RunOp:
       // FIXME Permit_V on every pass of Op: on a stop request the SE does not signal Deny_V before it interrupts (9.7.5.1, see
       // the README).  At CP level 12 Deny_V is written where the contactor is opened, in DetermineEvseState (R#:10.8.4.1).
-      SeStatusOp[ch] = Complete;                //FIXME
+      SeStatusOp[ch] = SeDenyV[ch] ? Deny_V : Permit_V;   //Deny_V after a stop for 0 A (R#:9.7.5.1, R#:9.7.5.4)
       LW(ch, l_u8, SeStatusOp, SeStatusOp[ch]); // Need to clear this on timeout?
       if (LFT(ch, EvStatus))                    // Check for EV reboot
       {

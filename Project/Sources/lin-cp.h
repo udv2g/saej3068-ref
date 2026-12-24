@@ -19,6 +19,7 @@ void InitializeLINCP(void);
 void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessage);
 
 #ifdef SE_CONFIG
+extern bool SeDenyV[2];
 bool pwm_allowed_p(uint8_t ch);
 bool pwm_after_lin_time_p(uint8_t ch);
 #endif
