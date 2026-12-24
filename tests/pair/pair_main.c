@@ -3924,6 +3924,31 @@ static void sc_v1_random(void) {
     CHECK(both_charge(), "a new plug-in does not charge");
 }
 
+/* The EV comes onto the bus so late that its choice reaches the SE around the end of Tver (5 s), at sixty moments 2 ms apart: the SE completes the selection or writes Error, but does not go on with an Error */
+/* REQ: J3068 9.5.2.4, J3068 10.3.2.1 */
+static void sc_choice_at_tver(void) {
+    unsigned k, bad = 0, before = 0, after = 0;
+    for (k = 0; k < 60U; k++) {
+        unsigned long n, i, t_join;
+        bench_start(200);
+        vb_attach(1, 1);
+        while (!first_frame(0, 0, 0)) step();
+        t_join = frame_start_us(first_frame(0, 0, 0)) + MS(4880) + 2000UL * k;
+        while (t_us < t_join) step();
+        vb_attach(1, 0);
+        run_ms(1500);
+        if (when('P', 5, 0)) before++; else after++;
+        n = vb_frame_count(0);
+        for (i = 0; i < n; i++) {
+            const vb_frame_t *f = vb_frame(0, i);
+            if (f && f->nbytes == 9U && f->id == 2U && sig(f, "SeStatusVer") == 2U) { bad++; break; }     /* SeStatus is in Init and Op only */
+        }
+    }
+    INFO("60 moments: %u times the selection was complete, %u times Tver was over first", before, after);
+    CHECK(before >= 5U && after >= 5U, "the moments do not lie around the end of Tver: %u and %u", before, after);
+    CHECK(bad == 0U, "9.5.2.4: %u of 60 times the SE went on to Initialization with SeStatusVer = Error", bad);
+}
+
 /* 0 V with a dead bus, as in a short circuit of the pilot, around Tglitch (1 s). The argument: ms * 100 + stage * 10 + eye. Stage: 0 charging, 1 in Op with S2 open, 2 in Initialization, 3 in version selection after the
    EV's first answer, 4 before it. Eye: 0 the EV sees the 0 V as well, 1 it does not (another make: it reads 9 V, or 6 V while charging), so that nothing comes from the EV. Up to 1 s nothing happens: no opening, no Error, no
    new start. After more than 1.1 s the contactor is open, the SE waits, and a new control sequence begins within TSEstart (0.5 s) of the return, not before (project decisions, 2026-12-24) */
@@ -5019,7 +5044,7 @@ static const scenario_t SCENARIOS[] = {
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
-    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 }, { "cp_0_for_a_second", sc_cp_0_for_a_second }, { "choice_without_complete", sc_choice_without_complete }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random }, { "v1_se_session", sc_v1_se_session }, { "first_pages_after_a_restart", sc_first_pages_after_a_restart },
+    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 }, { "cp_0_for_a_second", sc_cp_0_for_a_second }, { "choice_without_complete", sc_choice_without_complete }, { "choice_at_tver", sc_choice_at_tver }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random }, { "v1_se_session", sc_v1_se_session }, { "first_pages_after_a_restart", sc_first_pages_after_a_restart },
     { "old_responses_after_a_restart", sc_old_responses_after_a_restart }, { "many_code_changes", sc_many_code_changes },
     { "unconfigured_ev", sc_unconfigured_ev }, { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again }, { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact }, { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
     { "bringup", sc_bringup },

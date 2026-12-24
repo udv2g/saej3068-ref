@@ -120,7 +120,7 @@ SCENARIOS += [("sleep_wake_block_lost", "sleep_command_lost", (1,)), ("sleep_com
               ("sleep_unplugged_short", "sleep_unplugged", (700,))]
 # another EV's wake-up signal 0, 3 and 10 ms after the command, the command at three places against the SE's 20 ms pass; and the SE's own reason while its command is on the way
 SCENARIOS += [("unconfigured_ev_%d" % k, "unconfigured_ev", (k,)) for k in (0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 15, 18, 20, 27, 28, 29)]
-SCENARIOS += [("first_pages_after_a_restart_%d" % k, "first_pages_after_a_restart", (k,)) for k in range(4)] + [("old_responses_after_a_restart", "old_responses_after_a_restart", ()), ("many_code_changes", "many_code_changes", ())]
+SCENARIOS += [("first_pages_after_a_restart_%d" % k, "first_pages_after_a_restart", (k,)) for k in range(4)] + [("old_responses_after_a_restart", "old_responses_after_a_restart", ()), ("many_code_changes", "many_code_changes", ()), ("choice_at_tver", "choice_at_tver", ())]
 SCENARIOS += [("cp_0_for_%d_ms_%s%s" % (d, ("charging", "s2_open", "in_init", "in_ver", "before_the_first_answer")[g], ("", "_unseen_by_the_ev")[e]), "cp_0_for_a_second", (d * 100 + g * 10 + e,))
               for d in (900, 1300) for g in range(5) for e in (0, 1)]
 SCENARIOS += [("ev_reads_level_0_%d_ms" % k, "ev_reads_level_0", (k,)) for k in (800, 1500)] + [("dead_bus_%d_ms_%s_then_%d_v" % (d, ("charging", "s2_open", "in_init", "early")[w], (9, 6, 12)[b]), "dead_bus_at_level_0", (d * 100 + w * 10 + b,))
@@ -291,6 +291,7 @@ SE_RETURNS_ONLY_WITH_COMPLETE = ("src/lin-cp.c", "(EvStatusVer[ch] == Incomplete
 VARIANTS = [
     ("a_late_page_moves_the_new_exchange_on", [("src/lin-cp.c", "    if (SchedulePicker[ch] == RunOp) on_id_frame_xmit(ch);", "    on_id_frame_xmit(ch);")], "first_pages_after_a_restart", (0,), ("fail", "without its control page")),
     ("old_responses_count_in_the_new_sequence", [("src/lin-cp.c", "    bool in_op = (bool)(SchedulePicker[ch] == RunOp);", "    bool in_op = TRUE;")], "old_responses_after_a_restart", (), ("fail", "10.7.2.2")),
+    ("tver_ends_a_selection_that_has_succeeded", [("src/lin-cp.c", "  if (SeStatusVer[A] == Complete) return 0;", "  ")], "choice_at_tver", (), ("fail", "9.5.2.4")),
     ("ev_with_version_1_order_charges", [EV_V1_ORDER], "session", (), ("pass", None)),
     ("ev_with_version_1_order_se_starts_over", [EV_V1_ORDER], "cp_0_for_a_second", (130000,), ("pass", None)),
     ("ev_with_version_1_order_se_starts_over_unseen", [EV_V1_ORDER], "cp_0_for_a_second", (130021,), ("pass", None)),

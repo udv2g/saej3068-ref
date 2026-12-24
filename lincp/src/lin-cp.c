@@ -786,6 +786,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 ***********************************************************/
 
 uint32_t version_timeoutA(void * a)  {
+  if (SeStatusVer[A] == Complete) return 0;   /* it has just succeeded, in the same tick; the next pass cancels this time-out */
   SeStatusVer[A] = Error2bit;
   PrintConsoleString("Ver timeout ch A\r\n",0);
   (void)set_priority_info_code(A, SEINFOENTRY_VERSION_FAILS);
@@ -794,6 +795,7 @@ uint32_t version_timeoutA(void * a)  {
 }
 
 uint32_t version_timeoutB(void * a)  {
+  if (SeStatusVer[B] == Complete) return 0;   /* it has just succeeded, in the same tick; the next pass cancels this time-out */
   SeStatusVer[B] = Error2bit;
   PrintConsoleString("Ver timeout ch B\r\n",0);
   (void)set_priority_info_code(B, SEINFOENTRY_VERSION_FAILS);
@@ -804,6 +806,7 @@ uint32_t version_timeoutB(void * a)  {
 #define version_timeout(x) ((x) ? version_timeoutB : version_timeoutA)
 
 uint32_t init_timeoutA(void * a)  {
+  if (SeStatusInit[A] == Complete) return 0;   /* it has just succeeded, in the same tick; the next pass cancels this time-out */
   SeStatusInit[A] = Error2bit;
   PrintConsoleString("Init timeout ch A\r\n",0);
   (void)set_priority_info_code(A, SEINFOENTRY_INITIALIZATION_FAILS);
@@ -812,6 +815,7 @@ uint32_t init_timeoutA(void * a)  {
 }
 
 uint32_t init_timeoutB(void * a)  {
+  if (SeStatusInit[B] == Complete) return 0;   /* it has just succeeded, in the same tick; the next pass cancels this time-out */
   SeStatusInit[B] = Error2bit;
   PrintConsoleString("Init timeout ch B\r\n",0);
   (void)set_priority_info_code(B, SEINFOENTRY_INITIALIZATION_FAILS);
