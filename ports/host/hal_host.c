@@ -4,7 +4,7 @@
 #include <string.h>
 
 hal_host_t hal_host;
-uint16_t port_tick_run_max;   /* an S12 port's LIN glue on the pair bench reads it; not measured on the host */
+uint16_t port_tick_run_max, port_tick_run_max_op;   /* an S12 port's LIN glue on the pair bench reads it; not measured on the host */
 
 /* placeholders only: what the reference port's transmit buffers held until a product put its own in (a real port supplies its own text) */
 static const char *const placeholder_identity[HAL_IDENTITY_COUNT] = {

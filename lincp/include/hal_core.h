@@ -66,6 +66,7 @@ typedef struct {
     uint16_t tick_merged, tick_lost; /* ticks run late and merged / ticks the core's timeouts ran slow by */
     uint16_t thr_max, dec_max;       /* longest engine run in an interrupt; longest wait from a PID to the decision (counter ticks) */
     uint16_t tick_run_max;           /* the longest run of lincp_tick() since the start, in ticks of the counter of hal_counter_hz(); 0 where the port does not measure it */
+    uint16_t tick_run_max_op;        /* the longest of those that began and ended in Operation (lincp_in_operation()): without the restarts, which set every signal and page buffer */
     uint8_t  node_state;             /* the core's node state as the driver keeps it */
 } hal_lin_diag_t;
 

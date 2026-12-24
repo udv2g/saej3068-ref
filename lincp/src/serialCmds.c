@@ -73,6 +73,7 @@ static void print_lin_diag(uint8_t ch) {
   PrintConsoleString(" mg=", 0);     PrintConsoleHex(d.tick_merged);
   PrintConsoleString(" ls=", 0);     PrintConsoleHex(d.tick_lost);
   PrintConsoleString(" tk=", 0);     PrintConsoleHex(d.tick_run_max);
+  PrintConsoleString(" to=", 0);     PrintConsoleHex(d.tick_run_max_op);
   PrintConsoleString(" thr=", 0);    PrintConsoleHex(d.thr_max);
   PrintConsoleString(" dec=", 0);    PrintConsoleHex(d.dec_max);
   PrintConsoleString(" st=", 0);     PrintConsoleHex(d.node_state);

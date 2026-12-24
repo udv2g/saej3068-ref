@@ -199,11 +199,11 @@ static void test_lin_diag_command(void) {
     hal_host_reset();
     memset(&d, 0, sizeof d);
     d.tick = 0x1234; d.brk = 0x00010002UL; d.rx_ok = 7; d.tx_ok = 9; d.fe = 1; d.ovr = 2; d.nf = 3; d.csum = 4; d.rdbk = 5; d.berr = 6; d.hdr = 8;
-    d.shrt = 10; d.wake = 11; d.tick_merged = 12; d.tick_lost = 13; d.thr_max = 0x0400; d.dec_max = 0x0020; d.node_state = 2; d.tick_run_max = 0x0ABC;
+    d.shrt = 10; d.wake = 11; d.tick_merged = 12; d.tick_lost = 13; d.thr_max = 0x0400; d.dec_max = 0x0020; d.node_state = 2; d.tick_run_max = 0x0ABC; d.tick_run_max_op = 0x0DEF;
     hal_host.lin_diag[0] = d;
     hal_host.lin_diag_valid[0] = true;
     console_line(">D:A#");
-    CHECK(strstr(hal_host.console, ">D:A tick=1234 brk=00010002 rx=00000007 tx=00000009 fe=01 ovr=02 nf=03 cs=04 rb=05 be=06 hd=08 sh=0A wk=0B mg=0C ls=0D tk=0ABC thr=0400 dec=20 st=02\r\n") != NULL,
+    CHECK(strstr(hal_host.console, ">D:A tick=1234 brk=00010002 rx=00000007 tx=00000009 fe=01 ovr=02 nf=03 cs=04 rb=05 be=06 hd=08 sh=0A wk=0B mg=0C ls=0D tk=0ABC to=0DEF thr=0400 dec=20 st=02\r\n") != NULL,
           "the counters line: '%s'", hal_host.console);
     /* a port without counters says so in one line; a malformed command is refused */
     hal_host.lin_diag_valid[0] = false;

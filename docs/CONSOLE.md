@@ -91,7 +91,7 @@ The ports/s12xet256 [README](../ports/s12xet256/README.md#the-resident-loader) s
 ## The LIN driver's counters
 
 ```
->D:A tick=07D0 brk=00000F3C rx=00000E11 tx=0000012B fe=00 ovr=00 nf=00 cs=00 rb=00 be=00 hd=00 sh=00 wk=00 mg=00 ls=00 tk=12C0 thr=A1 dec=12 st=02
+>D:A tick=07D0 brk=00000F3C rx=00000E11 tx=0000012B fe=00 ovr=00 nf=00 cs=00 rb=00 be=00 hd=00 sh=00 wk=00 mg=00 ls=00 tk=12C0 to=0D20 thr=A1 dec=12 st=02
 ```
 
 (Illustrative values.) Every field is hexadecimal. `brk`, `rx` and `tx` are 32 bits and always print eight digits; the others are 16 bits (`st` 8)
@@ -107,7 +107,7 @@ and print two digits up to FF and four above, so a parser must not assume a widt
 | `hd`, `sh` | sync or PID errors; responses cut short by the next break | 0 |
 | `wk` | wake-ups seen | |
 | `mg`, `ls` | driver ticks run late and merged; ticks the core's time-outs ran slow by | 0; **`mg` that grows means the tick is too long** |
-| `tk` | the longest run of the application's tick since the start, in ticks of the 24 MHz timer counter (both ports): 9 600 (2580) is 400 µs | under 2580 ([TIMING.md](TIMING.md#the-interrupt-budget)) |
+| `tk`, `to` | the longest run of the application's tick since the start, and the longest in Operation (without the restarts, which clear every page buffer), in ticks of the 24 MHz timer counter (both ports): 9 600 (2580) is 400 µs | under 2580 ([TIMING.md](TIMING.md#the-interrupt-budget)) |
 | `thr` | the longest engine run in an interrupt, in ticks of the 24 MHz timer counter (both ports): one byte at 19 200 bit/s is about 12 500 (30D4) | well under one byte time |
 | `dec` | the longest wait from a PID to the decision to respond, in the same ticks | |
 | `st` | the core's node state as the driver keeps it | |

@@ -54,7 +54,7 @@ PP1 and the EV board reworked to PP2; what that run did and did not show is unde
 - **The supply equipment's pilot** is PP6 on PWM channel 6: 1 kHz, high first, one duty step per percent.
   - PP6 high is +12 V, low is −12 V, and an input turns the add-on's output off.
   - The SE holds PP6 high from start-up, so that LIN can run.
-- **The EV** never drives PP6. Its state pins are PA2 (B or C) and PA3 (C).
+- **The EV** never drives PP6. Its state pins are PA2 (state B) and PA3 (state C), one at a time.
 - **The proximity pull-up** (330 Ω from +5 V onto PP) is switched by PH3, low = on. The port drives PH3 in both roles: on in the EV (the vehicle
   inlet's pull-up), off in the SE. `-DBOARD_PROX_PULLUP_ON` or `_OFF` (`--prox-pullup on|off`) overrides that.
   - An EV with nothing on its PP pad reads "disconnected" and will not charge.
@@ -115,8 +115,8 @@ the reference's band (41).
 | K | 7 | `BOARD_PORTK_COMPANION_3V3` | PK7, pin 108: input (the companion computer's 3.3 V is present) |
 | E | 2 | `BOARD_PORTE_PILOT_SUPPLY` | PE2, pin 54: output, high = the pilot's +/-12 V supply on; both roles (the EV's LIN transceiver is fed from it) |
 | E | 3 | `BOARD_PORTE_COMPANION_5V` | PE3, pin 53: the companion computer's 5 V rail; left as the loader set it unless BOARD_PE3_DRIVE_HIGH |
-| A | 2 | `BOARD_PORTA_STATE_B` | PA2, pin 59: output, high = state B or C (the add-on's 3.16 k) |
-| A | 3 | `BOARD_PORTA_STATE_C` | PA3, pin 60: output, high = state C (adds about 976 ohm) |
+| A | 2 | `BOARD_PORTA_STATE_B` | PA2, pin 59: output, high = state B: 3.16 k (J3068 6.2.1.2, Table 6: 3000 ohm) |
+| A | 3 | `BOARD_PORTA_STATE_C` | PA3, pin 60: output, high = state C: 976 ohm, the whole load of state C (Table 6: 3000 ohm with 1400 ohm in parallel, 955 ohm). Never both: 746 ohm |
 | P | 6 | `BOARD_PTP_PILOT_PWM` | PP6, pin 110: SE: PWM channel 6, high = +12 V, low = -12 V, input = the add-on's output off; EV: input |
 | P | 2 | `BOARD_PTP_PILOT_DET` | PP2, pin 2: the pilot edge detector on a reworked board (the EV board of the first bench) |
 | P | 1 | `BOARD_PTP_PILOT_DET` | PP1, pin 3: a digital input fed from CP through 47 k, clamped to 3.3 V and GND (an unreworked board; the SE board of the first bench) |

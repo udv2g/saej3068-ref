@@ -20,6 +20,7 @@
 #include "board_xet256.h"
 #include "s12xet256_port.h"
 
+uint16_t port_tick_run_max_op;   /* the same, of the ticks that began and ended in Operation */
 uint16_t port_tick_run_max;   /* the longest lincp_tick() so far, in counts of the timer: hal_lin_diag_get() */
 
 #ifndef CH_A_ONLY
@@ -207,10 +208,9 @@ void hal_ev_state_set(uint8_t ch, char state) {
     }
     s = hal_irq_save();
     v = (uint8_t)(S12XE_PORTA & (uint8_t)~STATE_PINS);
-    if (state == 'B' || state == 'C') {
+    if (state == 'B') {
         v |= BIT8(BOARD_PORTA_STATE_B);
-    }
-    if (state == 'C') {
+    } else if (state == 'C') {
         v |= BIT8(BOARD_PORTA_STATE_C);
     }
     S12XE_PORTA = v;   /* one write: no state in between */
@@ -459,11 +459,15 @@ void s12xet256_rti_service(void) {
     }
 #endif
     {
+        bool op = lincp_in_operation();
         uint16_t run = S12XE_TCNT;              /* 24 counts a microsecond; it wraps after 2.7 ms */
         lincp_tick();
         run = (uint16_t)(S12XE_TCNT - run);
         if (run > port_tick_run_max) {
             port_tick_run_max = run;
+        }
+        if (op && run > port_tick_run_max_op && lincp_in_operation()) {
+            port_tick_run_max_op = run;
         }
     }
 }

@@ -111,7 +111,8 @@ a soak mean the application's tick is too long** ([TIMING.md](TIMING.md#the-inte
 field by field (`ports/s12g96/src/lin_driver/hal_lin_diag.c`).
 
 `tick_run_max` is not the LIN driver's: it is the longest run of `lincp_tick()` since the start, in ticks of the counter whose rate `hal_counter_hz()` gives. The port reads that counter before
-and after its call of `lincp_tick()` and keeps the largest difference (both S12 ports do, with their 24 MHz timer). A port that does not measure it gives 0.
+and after its call of `lincp_tick()` and keeps the largest difference (both S12 ports do, with their 24 MHz timer). `tick_run_max_op` is the longest of the
+runs that began and ended in Operation (`lincp_in_operation()`). A port that does not measure them gives 0.
 
 ## The board and the product (`hal_j3068.h`)
 
@@ -217,11 +218,12 @@ Available (`identity_ref.c`); a product writes its own.
 ## What the port calls (`lincp.h`)
 
 <!-- BEGIN GENERATED entry-points (tools/gen_docs.py): do not edit by hand -->
-14 functions in `lincp/include/lincp.h`:
+15 functions in `lincp/include/lincp.h`:
 
 * `void lincp_init(void)`
 * `void lincp_data_init(void)`
 * `void lincp_tick(void)`
+* `bool lincp_in_operation(void)`
 * `void lincp_main_step(void)`
 * `void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter)`
 * `void lincp_pilot_window_expired(void)`

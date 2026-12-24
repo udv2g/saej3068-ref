@@ -23,6 +23,7 @@ void lincp_init(void);       /* calls lincp_data_init() first */
 void lincp_data_init(void);  /* sets every object the reference port initialised statically (the S12G96 start-up clears RAM and has no copy-down);
                                 lincp_init() calls it; public so that the host tests can run it on its own */
 void lincp_tick(void);
+bool lincp_in_operation(void);   /* channel A is in Operation: both sides have completed Initialization. For a port that measures the tick (hal_lin_diag_t) */
 void lincp_main_step(void);
 void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter);
 void lincp_pilot_window_expired(void);

@@ -17,6 +17,7 @@
 #include "board_ref.h"
 #include "s12g96_port.h"
 
+uint16_t port_tick_run_max_op;   /* the same, of the ticks that began and ended in Operation */
 uint16_t port_tick_run_max;   /* the longest lincp_tick() so far, in counts of the timer: hal_lin_diag_get() */
 
 #define BIT8(n) ((uint8_t)(1U << (n)))
@@ -303,11 +304,15 @@ void s12g96_sci2_service(void) {
 void s12g96_rti_service(void) {
     S12G_CPMUFLG = S12G_CPMUFLG_RTIF;      /* write 1 to clear; only this flag */
     {
+        bool op = lincp_in_operation();
         uint16_t run = S12G_TCNT;              /* 24 counts a microsecond; it wraps after 2.7 ms */
         lincp_tick();
         run = (uint16_t)(S12G_TCNT - run);
         if (run > port_tick_run_max) {
             port_tick_run_max = run;
+        }
+        if (op && run > port_tick_run_max_op && lincp_in_operation()) {
+            port_tick_run_max_op = run;
         }
     }
 }

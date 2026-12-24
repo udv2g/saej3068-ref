@@ -102,7 +102,7 @@ What makes the tick long:
 * **A restart of the control sequence**, which sets every signal and page buffer to its start value.
 * **Scheduled functions** (time-outs, holds, the lock): at most one in each tick.
 
-Nobody has measured the tick on a part. `>D:A#` shows its longest run (`tk`).
+Nobody has measured the tick on a part. `>D:A#` shows its longest run since the start (`tk`) and in Operation (`to`).
 
 ## Pilot measurement
 

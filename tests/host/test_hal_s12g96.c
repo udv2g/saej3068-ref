@@ -29,6 +29,8 @@ static int checks, failures;
 static unsigned tick_calls, window_calls, edge_calls, rx_calls;
 static struct { uint8_t ch; bool rising; uint16_t counter; } edges[8];
 static char rx_chars[32];
+static bool in_op;
+bool lincp_in_operation(void) { return in_op; }
 static uint16_t tick_takes;   /* counts of the timer that the stand-in for the tick takes */
 void lincp_tick(void) { tick_calls++; S12G_TCNT = (uint16_t)(S12G_TCNT + tick_takes); }
 void lincp_pilot_window_expired(void) { window_calls++; }
@@ -304,13 +306,16 @@ static void test_services(void) {
     /* periodic interrupt */
     R(CPMUFLG) = 0;
     {   /* the longest run of the tick, over a wrap of the timer too; a shorter one does not lower it */
-        extern uint16_t port_tick_run_max;
+        extern uint16_t port_tick_run_max, port_tick_run_max_op;
         unsigned calls = tick_calls;
         port_tick_run_max = 0;
         S12G_TCNT = 65000U; tick_takes = 1000U; s12g96_rti_service();
         CHECK(port_tick_run_max == 1000U, "the tick took 1000 counts, measured %u", (unsigned)port_tick_run_max);
         tick_takes = 10U; s12g96_rti_service();
         CHECK(port_tick_run_max == 1000U, "a shorter tick changed the longest one to %u", (unsigned)port_tick_run_max);
+        CHECK(port_tick_run_max_op == 0U, "a tick outside Operation counted as one in it: %u", (unsigned)port_tick_run_max_op);
+        in_op = true; tick_takes = 300U; s12g96_rti_service(); in_op = false;
+        CHECK(port_tick_run_max_op == 300U && port_tick_run_max == 1000U, "in Operation %u, overall %u", (unsigned)port_tick_run_max_op, (unsigned)port_tick_run_max);
         tick_takes = 0U; tick_calls = calls;
     }
     s12g96_rti_service();

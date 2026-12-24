@@ -225,6 +225,8 @@ void lincp_reset_cause(uint8_t cause) {
 #endif
 }
 
+bool lincp_in_operation(void) { return lin_cp_in_operation(A); }
+
 /* ---- the periodic tick (the reference's RTI interrupt routine) ---------------------------------------------------------- */
 
 void lincp_tick(void) {

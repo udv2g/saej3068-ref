@@ -42,6 +42,8 @@ static int checks, failures;
 static unsigned tick_calls, window_calls, edge_calls, rx_calls;
 static struct { uint8_t ch; bool rising; uint16_t counter; } edges[8];
 static char rx_chars[128];
+static bool in_op;
+bool lincp_in_operation(void) { return in_op; }
 static uint16_t tick_takes;   /* counts of the timer that the stand-in for the tick takes */
 void lincp_tick(void) { tick_calls++; S12XE_TCNT = (uint16_t)(S12XE_TCNT + tick_takes); }
 void lincp_pilot_window_expired(void) { window_calls++; }
@@ -262,7 +264,7 @@ static void test_ev_state_contactor_led_lock(void) {
     after_init();
     R(PORTA) = 0xA5U;
     hal_ev_state_set(0, 'C');
-    CHECK((R(PORTA) & 0x0CU) == 0x0CU, "state C");
+    CHECK((R(PORTA) & 0x0CU) == 0x08U, "state C: PA3 alone (J3068 6.2.1.2, Table 6)");
     hal_ev_state_set(0, 'B');
     CHECK((R(PORTA) & 0x0CU) == 0x04U, "state B");
     hal_ev_state_set(0, 'A');
@@ -366,13 +368,16 @@ static void test_services(void) {
     after_init();
     R(CRGFLG) = 0;
     {   /* the longest run of the tick, over a wrap of the timer too; a shorter one does not lower it */
-        extern uint16_t port_tick_run_max;
+        extern uint16_t port_tick_run_max, port_tick_run_max_op;
         unsigned calls = tick_calls;
         port_tick_run_max = 0;
         S12XE_TCNT = 65000U; tick_takes = 1000U; s12xet256_rti_service();
         CHECK(port_tick_run_max == 1000U, "the tick took 1000 counts, measured %u", (unsigned)port_tick_run_max);
         tick_takes = 10U; s12xet256_rti_service();
         CHECK(port_tick_run_max == 1000U, "a shorter tick changed the longest one to %u", (unsigned)port_tick_run_max);
+        CHECK(port_tick_run_max_op == 0U, "a tick outside Operation counted as one in it: %u", (unsigned)port_tick_run_max_op);
+        in_op = true; tick_takes = 300U; s12xet256_rti_service(); in_op = false;
+        CHECK(port_tick_run_max_op == 300U && port_tick_run_max == 1000U, "in Operation %u, overall %u", (unsigned)port_tick_run_max_op, (unsigned)port_tick_run_max);
         tick_takes = 0U; tick_calls = calls;
     }
     s12xet256_rti_service();
