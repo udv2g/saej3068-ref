@@ -115,7 +115,7 @@ REQS = [
     ("J3068/2 8.3.2.2", "The SeJ3072 CRC page is not sent unless it holds a valid CRC.", "shall"),
     ("J3068/2 8.3.2.3", "SeJ3072CrcStatus tells the EV whether the SE sends a CRC, whether it checks the EV's, and what the last check gave (values of 7.3.38).", "shall"),
     ("J3068 10.5.1.1", "When the SE's control power fails during charging and the EV sees CP level 0 with the proximity circuit connected, the EV prepares to restart; when CP is not 0 again it wakes and proceeds as in 9.4.", "shall"),
-    ("J3068 9.6.2.3", "The SE's Complete follows the EV's: only when it has received all of the EV's Init frames and sees EvStatusInit = Complete does the SE run its compatibility check (nominal voltages against the EV's range, its maximum currents against EvMinCurrentX, frequencies; an SE with a socket-outlet also the plug's coding), and it writes SeStatusInit = Complete once the check passes.", "shall"),
+    ("J3068 9.6.2.3", "The SE's Complete follows the EV's: only when it has received all of the EV's Init frames and sees EvStatusInit = Complete does the SE run its compatibility check (at least one voltage, L1-N or line to line, valid on both sides, nominal voltages against the EV's range, its maximum currents against EvMinCurrentX, frequencies; an SE with a socket-outlet also the plug's coding), and it writes SeStatusInit = Complete once the check passes.", "shall"),
     ("J3068 9.6.3.1", "The EV writes EvStatusInit = Complete only after it has verified that the EV and the SE are compatible.", "shall"),
     ("J3068 8.3.19.1", "At least one EvSupportedVersionX entry holds a valid non-zero version.", "shall"),
     ("J3068 8.3.33.1", "At least one SeSupportedVersionX entry holds a valid non-zero version.", "shall"),

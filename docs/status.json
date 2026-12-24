@@ -25,6 +25,7 @@
     "note": "J3068/1's own index lists 47: it leaves out 5.1.2.1, 5.1.6.1 and 7.2.3.1, which its body numbers."
   },
   "non_conformances": [
+    ["J3068 9.6.2.3", "An SE with a socket-outlet does not compare EvMinCurrentX with the coding of the plug of the cable assembly in it.", "The reference SE has a connector on a cable (case C); the check is for socket-outlets only."],
     ["J3068 10.1", "The SE never runs the go-to-sleep schedule: the state machine has its states, but nothing selects them.", "LIN sleep was not carried over; no scenario puts the SE to sleep."]
   ],
   "limitations": [

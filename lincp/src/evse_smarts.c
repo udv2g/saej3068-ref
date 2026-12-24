@@ -154,14 +154,3 @@ void evse_init_defaults(uint8_t ch, struct evse_state_t *evse_state) {
   se_safety[ch]    = 255U;
   evse_update_duty(evse_state);   /* PWM-CP: never above the coding nor 80 A */
 }
-
-void EVSE_Init(struct evse_state_t *evse_state) {
-  evse_init_current(evse_state);
-}
-
-void evse_init_current(struct evse_state_t *evse_state) {
-  evse_state->set_c                      = evse_state->default_c;
-  evse_state->command_not_received_count = 0;
-
-  evse_update_duty(evse_state);   /* PWM-CP: never above the coding nor 80 A */
-}

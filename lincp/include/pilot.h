@@ -56,7 +56,7 @@ typedef enum {
   CHARGING_DISABLED_FIXED_LOAD = 0x80,   /* SE: a safety limit below EvMinCurrentX while the EV reports a fixed load (info code 0x25): stop as in J3068 9.7.5.1 */
 } CHARGE_CONTROL;
 
-typedef enum {STATE_A=0, STATE_B, STATE_C, STATE_D, STATE_E, STATE_F, STATE_R, STATE_I} PILOT_VOLTAGE ;
+typedef enum {STATE_A=0, STATE_B, STATE_C, STATE_D, STATE_E, STATE_F, STATE_R, STATE_I, STATE_IL} PILOT_VOLTAGE ;   /* STATE_I: between two bands; STATE_IL: the same, below CP level 6 (J3068 Table 9: level 0) */
 
 //typedef enum {IEC_DISCONNECTED=0, IEC_13A, IEC_20A, IEC_32A, IEC_63A, IEC_RESERVED_HIGH, IEC_RESERVED_LOW, IEC_J1772_PRESSED, IEC_J1772_RELEASED, IEC_ERROR_LOW, IEC_ERROR_HIGH} IEC_PROX_VOLTAGE;
 typedef enum {IEC_ERROR_LOW=0, IEC_RESERVED_LOW, IEC_63A, IEC_J1772_RELEASED, IEC_32A, IEC_40A, IEC_J1772_PRESSED, IEC_20A, IEC_13A, IEC_RESERVED_HIGH, IEC_DISCONNECTED, IEC_ERROR_HIGH} IEC_PROX_VOLTAGE;
@@ -181,6 +181,8 @@ bool pilot_check_state_C(uint8_t ch, uint8_t threshold);
 bool pilot_check_state_B(uint8_t ch, uint8_t threshold);
 bool pilot_check_state_E(uint8_t ch, uint8_t threshold);
 bool pilot_check_state_A(uint8_t ch, uint8_t threshold);
+bool pilot_check_below_level_6(uint8_t ch, uint8_t threshold);   /* CP level 0 as J3068 Table 9 has it: anything under 4.5 V, whatever the band */
+bool se_contactor_closed_p(uint8_t ch);     /* SE: the state machine holds the contactor closed */
 
 /*******************************************************
  * Prox

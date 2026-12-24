@@ -28,6 +28,9 @@
 #define STATE_E_NOM                         0x80     // 0 V
 #define STATE_E_MIN                         0x77     // -1.2 V
 
+// J3068 Table 9, line 4: below this is CP level 0 (4.5 V). Used only to tell on which side of level 6 a steady voltage lies; the bands above are as they were
+#define CP_LEVEL_6_LOWEST                   0xA4     // 4.5 V
+
 #define STATE_R_MAX                         0x5E     // -4.3 V
 #define STATE_R_NOM                         0x56     // -5.3 V
 #define STATE_R_MIN                         0x4E     // -6.3 V

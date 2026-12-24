@@ -28,8 +28,6 @@ struct evse_state_t {
 };
 
 void evse_init_defaults(uint8_t ch, struct evse_state_t *evse_state);
-void EVSE_Init(struct evse_state_t *evse_state);
-void evse_init_current(struct evse_state_t *evse_state);
 uint32_t command_evse(struct evse_state_t *evse_state);
 void evse_set_c(struct evse_state_t *evse_state, three_phase_currents_t current);
 void evse_set_d(struct evse_state_t *evse_state, uint8_t current);

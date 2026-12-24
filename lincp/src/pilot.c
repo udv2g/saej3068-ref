@@ -706,10 +706,13 @@ typedef struct {
   EVSE_STATE state;
 } hold_state_info_t;
 
-static uint32_t lr_level9_since[2];   /* when CP level 9 began in the LIN-ready state (0: it has not) */
+static uint32_t lr_away_since[2];     /* when CP left level 6 in the LIN-ready state (0: it has not) */
+
+bool se_contactor_closed_p(uint8_t ch) { return (bool)(Evse_State[ch] == EVSE_LR || Evse_State[ch] == EVSE_C2); }
 
 void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
   static uint8_t contactor_state[2] = {0, 0}, last_contactor_state[2] = {0, 0};
+  bool restart = FALSE;
   contactor_state[ch] = 0; //open
 
   if ((Evse_State[ch] != EVSE_A0) && (Pilot_Voltage[ch] == STATE_A)) {
@@ -810,15 +813,22 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
 
     case EVSE_LR:              //LIN Ready to charge
       contactor_state[ch] = 1; //closed
-      if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch) || pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {   /* 10.8.3.1: CP level 0 interrupts the supply; 9.7.5.1: an ordinary stop only after Trampdown */
-        lr_level9_since[ch] = 0;
+      if (pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {          /* 10.8.3.1: CP level 0 interrupts the supply at once, then the control sequence starts over */
+        restart = TRUE;
+      } else if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch)) {   /* 9.7.4.2, 9.7.5; 9.7.5.1: an ordinary stop only after Trampdown */
         SetEvseState(ch, EVSE_LN);
-      } else if (pilot_check_state_B(ch, FILTER_HIGH_THRESH)) {   /* 9.7.2.6: CP level 9 opens the contactor only after Tglitch */
-        if (!lr_level9_since[ch]) lr_level9_since[ch] = GetCurrentRTITime() | 1U;
-        else if ((uint32_t)(GetCurrentRTITime() - lr_level9_since[ch]) >= T_GLITCH) { lr_level9_since[ch] = 0; SetEvseState(ch, EVSE_LN); }
+      } else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH)) {   /* 9.7.2.6: anything but CP level 6, in a band or between two, opens the contactor after Tglitch */
+        if (!lr_away_since[ch]) {
+          lr_away_since[ch] = GetCurrentRTITime() | 1U;
+        } else if ((uint32_t)(GetCurrentRTITime() - lr_away_since[ch]) >= T_GLITCH) {
+          restart = pilot_check_below_level_6(ch, FILTER_HIGH_THRESH);   /* Table 9: a steady voltage under 4.5 V is CP level 0 too */
+          SetEvseState(ch, EVSE_LN);
+        }
       } else {
-        lr_level9_since[ch] = 0;
+        lr_away_since[ch] = 0;
       }
+      if (restart) SetEvseState(ch, EVSE_LN);
+      if (Evse_State[ch] != EVSE_LR) { lr_away_since[ch] = 0; contactor_state[ch] = 0; }   /* open in this pass, not in the next */
       break;
 
     case EVSE_E0:
@@ -837,6 +847,9 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
     command_contactor(ch, contactor_state[ch]);
   }
   last_contactor_state[ch] = contactor_state[ch];
+#if !defined(EV_CONFIG) && defined(LIN_CHARGE_ENABLE)
+  if (restart) DetermineLINCPState(ch, startLIN);   /* 10.8.3.1, 9.4.1.2: start values and schedule Ver, with the contactor open */
+#endif
 }
 
 void SetEvseState(uint8_t ch, EVSE_STATE newState) {
@@ -866,8 +879,7 @@ void SetEvseState(uint8_t ch, EVSE_STATE newState) {
     case EVSE_B2:
       //$LED3 = OFF;
       //RTM FIXME what should this be
-      evse_set_c(&(evse_state[ch]), evse_state[ch].default_c);
-      SetPilotDutyCycle(ch, evse_state[ch].duty);
+      SetPilotDutyCycle(ch, evse_state[ch].duty);   /* 9.7.3.2: the setting of the energy management stays; the default is for start-up only (evse_init_defaults()) */
       break;
 
     case EVSE_C2:
@@ -899,8 +911,7 @@ void SetEvseState(uint8_t ch, EVSE_STATE newState) {
       (void)0; //make the thing happy
       break;
 
-    case EVSE_LR:
-      evse_init_current(&(evse_state[ch]));
+    case EVSE_LR:   /* 9.7.3.2: the setting of the energy management stays */
       break;
 
     case EVSE_F0:
@@ -950,6 +961,8 @@ uint8_t LookupPilotState(uint8_t byte_value) {
     return STATE_R;
   else if ((byte_value > STATE_F_MIN) && (byte_value < STATE_F_MAX))
     return STATE_F;
+  else if ((byte_value >= STATE_E_MAX) && (byte_value < CP_LEVEL_6_LOWEST))
+    return STATE_IL;
   else
     return STATE_I;
 }
@@ -1378,6 +1391,14 @@ static uint8_t pilot_state_E_func(uint8_t pilot_state) {
 
 bool pilot_check_state_E(uint8_t ch, uint8_t threshold) {
   return filter_check_for_val(&pilot_voltage_filter[ch], TRUE, threshold, pilot_state_E_func);
+}
+
+static uint8_t pilot_below_level_6_func(uint8_t pilot_state) {
+    return (pilot_state == STATE_E) || (pilot_state == STATE_D) || (pilot_state == STATE_IL);
+}
+
+bool pilot_check_below_level_6(uint8_t ch, uint8_t threshold) {
+  return filter_check_for_val(&pilot_voltage_filter[ch], TRUE, threshold, pilot_below_level_6_func);
 }
 
 static uint8_t pilot_state_A_func(uint8_t pilot_state) {

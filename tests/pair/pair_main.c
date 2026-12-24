@@ -812,6 +812,8 @@ static void sc_cp_level_12_while_charging(void) {
     }
 }
 
+static const vb_frame_t *first_response_after(unsigned frame, unsigned long after_us);
+
 /* REQ: J3068 10.8.3.1 */
 static void sc_cp_level_0_while_charging(void) {
     unsigned long t0, t_open, t_deny = 0, n, i;
@@ -833,6 +835,14 @@ static void sc_cp_level_0_while_charging(void) {
     }
     CHECK(t_deny != 0, "SeStatusOp = Deny_V never appeared on the wire after CP level 0");
     if (t_deny) INFO("SeStatusOp = Deny_V on the wire %.1f ms after the pilot went to 0 V", (t_deny - t0) / 1e3);
+    {   /* 10.8.3.1: "... and then restart according to 9.4": every signal at its start value, schedule Ver within TSEstart of the opening */
+        const vb_frame_t *f0 = first_response_after(0, t_open);
+        CHECK(f0 != NULL && frame_start_us(f0) <= t_open + MS(500), "10.8.3.1: the SE did not start schedule Ver within 0.5 s of the opening");
+        if (f0) CHECK(sig(f0, "SeStatusVer") == 0 && sig(f0, "SeStatusInit") == 0 && sig(f0, "SeStatusOp") == 0 && sig(f0, "SeSelectedVersion") == 0xFF, "9.4.1.2: the first SeVersionList after CP level 0 does not carry the start values");
+    }
+    pl.cp_short = 0;
+    run_ms(10000);
+    CHECK(nodes[SE_N]->hal->contactor[0], "no charging within 10 s of the pilot's return");
 }
 
 /* ---- scenarios: what the layer does on its own ------------------------------------------------------------------------------------------- */
@@ -1281,13 +1291,13 @@ static void sc_current_coding(void) {
     if (expect <= 70U) CHECK(bad_23 == 0, "8.3.21.3: the SE offered more than 63 A on L1 or N with L2 or L3 not 0 or Not Available (%u frames)", bad_23);
 }
 
-/* the first time at or after `after_us` that `signal` = `value` on the wire, reading only frames still in the bus log (0 if none) */
+/* the first time at or after `after_us` that `signal` = `value` on the wire, reading only whole frames (a frame still on the wire has zeros where its bytes are missing) that are in the bus log (0 if none) */
 static unsigned long wire_value_since(const char *signal, unsigned value, unsigned long after_us) {
     unsigned long n = vb_frame_count(0), i;
     for (i = 0; i < n; i++) {
         const vb_frame_t *f = vb_frame(0, i);
         unsigned v;
-        if (f && f->nbytes && frame_start_us(f) >= after_us && sig_get(f, signal, &v) && v == value) return frame_start_us(f);
+        if (f && f->nbytes == 9U && frame_start_us(f) >= after_us && sig_get(f, signal, &v) && v == value) return frame_start_us(f);
     }
     return 0;
 }
@@ -2982,6 +2992,142 @@ static void sc_crc_data_stage(void) {
     CHECK(vb_frame_count(0) < 4000UL, "the bus model's frame log (4096 frames) is nearly full: the last frames may be missing from the check");
 }
 
+/* A CP voltage that stays while the contactor is closed; the argument is the voltage in tenths. CP level 12 opens the contactor within TSE_12, CP level 0 at once, and everything else that is
+   not level 6 after Tglitch (1 s), whether it lies in a band of the layer or between two (9.7.2.6, 9.7.4.2, 10.8.3.1, 10.8.4.1, Table 9). Deny_V goes out with the opening, not before. After
+   CP level 0, which is anything under 4.5 V, the SE starts over: start values and schedule Ver within TSEstart. When CP is right again, the pair charges again */
+/* REQ: J3068 9.7.2.6, J3068 9.7.4.2, J3068 10.8.3.1, J3068 10.8.4.1 */
+static void sc_cp_level_held(void) {
+    unsigned v = (unsigned)g_param;
+    int level6 = v >= 50U && v <= 70U, low = v < 45U;
+    unsigned long t0, t_open, t_deny, t_ver;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(500);
+    t0 = t_us;
+    pl.force_on = 1; pl.force_volts = v / 10.0;
+    run_ms(6000);
+    t_open = when('K', 0, t0);
+    t_deny = wire_value_since("SeStatusOp", 0, t0);
+    t_ver = when('P', PICKER_START_VER, t0);
+    if (!t_ver) t_ver = when('P', PICKER_START_VER + 1, t0);      /* StartVer may last for less than one look at it */
+    INFO("CP held at %.1f V: the contactor open after %.0f ms, Deny_V on the wire after %.0f ms, schedule Ver after %.0f ms", v / 10.0, DT_MS(t_open, t0), DT_MS(t_deny, t0), DT_MS(t_ver, t0));
+    if (level6) {
+        CHECK(!t_open && !t_deny && !t_ver, "CP level 6 stopped the supply");
+    } else {
+        CHECK(t_open != 0, "the contactor stays closed with CP at %.1f V", v / 10.0);
+        if (!t_open) return;
+        if (v == 120U) CHECK(t_open <= t0 + MS(100), "10.8.4.1: the contactor opened after TSE_12 (100 ms)");
+        else if (v == 0U) CHECK(t_open <= t0 + MS(200), "10.8.3.1: the contactor did not open at once at CP level 0");
+        else CHECK(t_open >= t0 + MS(1000) && t_open <= t0 + MS(1300), "9.7.2.6: the contactor opened %.0f ms after CP left level 6, not after Tglitch (1 s)", DT_MS(t_open, t0));
+        CHECK(!t_deny || t_deny + MS(20) >= t_open, "Deny_V went out %.0f ms before the contactor opened", DT_MS(t_open, t_deny));
+        if (v < 80U || v > 100U) CHECK(v == 120U || (t_deny != 0 && t_deny <= t_open + MS(300)), "9.7.5: no Deny_V with the opening");
+        if (low) CHECK(t_ver >= t_open && t_ver <= t_open + MS(500), "10.8.3.1, 9.4.1.2: schedule Ver did not start within 0.5 s of the opening");
+        else CHECK(!t_ver, "a restart although CP was not at level 0");
+    }
+    CHECK(!t_open || when('K', 1, t0) == 0, "the contactor closed again with CP at %.1f V", v / 10.0);
+    pl.force_on = 0;
+    run_ms(10000);
+    CHECK(nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C', "no charging within 10 s of CP being right again");
+}
+
+/* The same voltages for 0.8 s, less than Tglitch: nothing happens, not even a Deny_V, which would make the EV stop. CP level 12 and CP level 0 are not ridden through */
+/* REQ: J3068 9.7.2.6 */
+static void sc_cp_level_glitch(void) {
+    static const unsigned V[] = { 15, 20, 30, 43, 78, 90, 102, 105 };
+    unsigned i;
+    unsigned long t0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    for (i = 0; i < sizeof V / sizeof V[0]; i++) {
+        run_ms(1000);
+        t0 = t_us;
+        pl.force_on = 1; pl.force_volts = V[i] / 10.0;
+        run_ms(800);
+        pl.force_on = 0;
+        run_ms(1500);
+        CHECK(when('K', 0, t0) == 0 && when('S', 'B', t0) == 0, "9.7.2.6: 0.8 s at %.1f V opened the contactor or S2", V[i] / 10.0);
+        CHECK(wire_value_since("SeStatusOp", 0, t0) == 0, "9.7.2.6: Deny_V on the wire after 0.8 s at %.1f V", V[i] / 10.0);
+    }
+}
+
+/* every SeAvailableCurrentX on the wire in [from, to) against the values expected on L1, L2, L3 and N; `most`: only that none is above them. Returns the frames looked at */
+static unsigned offers_are(unsigned long from_us, unsigned long to_us, const unsigned want[4], int most, const char *what) {
+    static const char *const X[4] = { "SeAvailableCurrentL1", "SeAvailableCurrentL2", "SeAvailableCurrentL3", "SeAvailableCurrentN" };
+    unsigned long n = vb_frame_count(0), i;
+    unsigned k, frames = 0, bad = 0, got = 0, where = 0;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f || f->id != 2 || f->nbytes != 9U || frame_start_us(f) < from_us || frame_start_us(f) >= to_us) continue;
+        frames++;
+        for (k = 0; k < 4U; k++) { unsigned v = sig(f, X[k]); if (v > 250U || (most ? v > want[k] : v != want[k])) { if (!bad) { got = v; where = k; } bad++; } }
+    }
+    CHECK(frames > 0, "%s: no SeStatus frame", what);
+    CHECK(bad == 0, "%s: %s went out as %u, %s%u expected (%u values wrong)", what, X[where], got, most ? "at most " : "", want[where], bad);
+    return frames;
+}
+
+/* What the SE offers for an EvMinCurrentX of any kind (8.3.21.1, 9.6.2.5, 9.7.3.5): always a number, never above the rating, the coding where it counts, or a safety limit; a setting under a valid
+   EvMinCurrentX is raised to it first. The argument: the EV's EvMinCurrentL1 (255: Not Available), 1000 more when the connection types do not match, so that every coding counts; 2000 more
+   when the EV gives Not Available on L2 and L3 only */
+/* REQ: J3068 8.3.21.1, J3068 9.7.3.1, J3068 9.7.3.5, J3068 9.6.2.5 */
+static void sc_offer_limits(void) {
+    static const unsigned CODING[5] = { 32, 13, 20, 63, 32 }, SAFETY[2] = { 255, 10 }, SETTING[2] = { 48, 6 };
+    unsigned min1 = (unsigned)(g_param % 1000UL), counts = (unsigned)(g_param / 1000UL) & 1U, min23 = ((unsigned)(g_param / 1000UL) & 2U) ? 255U : min1;
+    unsigned c, s, r, k, want[4], first[4] = { 32, 32, 32, 32 };
+    char what[120], cmd[16];
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    if (counts) (void)offers_are(0, t_us, first, 1, "from the first SeStatus on, with a 32 A coding that counts");
+    for (c = 0; c < 5U; c++) for (s = 0; s < 2U; s++) for (r = 0; r < 2U; r++) {
+        unsigned lim = (counts || CODING[c] < 32U) ? CODING[c] : 255U;
+        unsigned long t0;
+        if (SAFETY[s] < lim) lim = SAFETY[s];
+        CHECK(nodes[SE_N]->set_coding(CODING[c]) == 1 && nodes[SE_N]->set_safety_limit(SAFETY[s]) == 1, "a limit was refused");
+        snprintf(cmd, sizeof cmd, ">SI:%02X#", SETTING[r]);
+        console_send(SE_N, cmd);
+        for (k = 0; k < 4U; k++) {
+            unsigned m = (k == 1U || k == 2U) ? min23 : min1;
+            want[k] = SETTING[r];
+            if (m <= 250U && want[k] < m) want[k] = m;
+            if (want[k] > lim) want[k] = lim;
+        }
+        run_ms(400);
+        t0 = t_us;
+        run_ms(400);
+        snprintf(what, sizeof what, "EvMinCurrentL1 %u, L2 and L3 %u, coding %u A, safety limit %u, setting %u A", min1, min23, CODING[c], SAFETY[s], SETTING[r]);
+        (void)offers_are(t0, t_us, want, 0, what);
+    }
+    CHECK(nodes[SE_N]->hal->contactor[0], "the supply was interrupted");
+}
+
+/* The energy management's setting stays until the management changes it (9.7.3.2, 9.7.3.1): it belongs to the station. 10 A set before the plug-in outlasts the plug-in, the closing of the
+   contactor, a pause by either side, a restart by either side, and an unplug with a new plug-in */
+/* REQ: J3068 9.7.3.2, J3068 9.7.3.1 */
+static void sc_setting_stays(void) {
+    static const unsigned TEN[4] = { 10, 10, 10, 10 }, MORE[4] = { 32, 32, 32, 32 };
+    unsigned long t0;
+    bench_start(1000);
+    run_ms(500);
+    console_send(SE_N, ">SI:0A#");
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(2000);
+    (void)offers_are(0, t_us, TEN, 1, "10 A set before the plug-in");
+    CHECK(nodes[EV_N]->avail_amps(0) == 10, "the EV may draw %d A after 10 A were set before the plug-in", nodes[EV_N]->avail_amps(0));
+#define STEP(name, act, wait) do { t0 = t_us; act; run_ms(wait); (void)offers_are(t0, t_us, TEN, 1, name); \
+        CHECK(nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->avail_amps(0) == 10, "%s: charging %d, the EV may draw %d A, 10 A are set", name, nodes[SE_N]->hal->contactor[0], nodes[EV_N]->avail_amps(0)); } while (0)
+    STEP("a pause by the EV", (console_send(EV_N, ">EU:82:S#"), run_ms(2500), console_send(EV_N, ">EU:82:C#")), 3000);
+    STEP("a pause by the SE", (console_send(SE_N, ">EU:82:S#"), run_ms(8000), console_send(SE_N, ">EU:82:C#")), 3000);
+    STEP("a restart by the EV", nodes[EV_N]->poke_selected_version(0xFF), 5000);
+    STEP("a restart by the SE", nodes[SE_N]->poke_selected_version(0xFF), 5000);
+    STEP("an unplug and a new plug-in", (pl.cp_open = 1, run_ms(2000), pl.cp_open = 0), 6000);
+#undef STEP
+    console_send(SE_N, ">SI:20#");
+    run_ms(1000);
+    t0 = t_us;
+    run_ms(500);
+    (void)offers_are(t0, t_us, MORE, 0, "a later setting of 32 A");
+}
+
 /* REQ: J3068 10.5.1.1 */
 static void sc_se_power_outage(void) {
     unsigned long t0, t_open, t_back;
@@ -3385,7 +3531,8 @@ static const scenario_t SCENARIOS[] = {
     { "identity_arrives", sc_identity_arrives }, { "checksum_faults", sc_checksum_faults }, { "ver_outcome", sc_ver_outcome }, { "init_outcome", sc_init_outcome },
     { "se_restarts_on_ev_not_available", sc_se_restarts_on_ev_not_available }, { "se_init_restart_storm", sc_se_init_restart_storm }, { "ev_restarts_on_se_not_available", sc_ev_restarts_on_se_not_available },
     { "schedule_repetition", sc_schedule_repetition }, { "id_protocol", sc_id_protocol }, { "crc_pages", sc_crc_pages }, { "crc_faults", sc_crc_faults }, { "crc_data_stage", sc_crc_data_stage }, { "id_content", sc_id_content }, { "data_values", sc_data_values }, { "current_signals", sc_current_signals }, { "j3068_2_values", sc_j3068_2_values }, { "j3072_pages_on_wire", sc_j3072_pages_on_wire }, { "data_pages_on_wire", sc_data_pages_on_wire }, { "j3072_protocol", sc_j3072_protocol }, { "se_power_outage", sc_se_power_outage }, { "driver_counters", sc_driver_counters }, { "console_commands", sc_console_commands }, { "replug", sc_replug }, { "signal_values", sc_signal_values }, { "op_frames_by_version", sc_op_frames_by_version }, { "init_values_are_valid", sc_init_values_are_valid }, { "init_handshake", sc_init_handshake }, { "bus_fuzz", sc_bus_fuzz }, { "rti_pass_budget", sc_rti_pass_budget }, { "ev_follows_deny_v", sc_ev_follows_deny_v }, { "closing_times", sc_closing_times }, { "ev_stops_and_resumes", sc_ev_stops_and_resumes }, { "se_stops", sc_se_stops }, { "current_adaptation", sc_current_adaptation }, { "se_ramp_down", sc_se_ramp_down }, { "se_resumes_during_ramp_down", sc_se_resumes_during_ramp_down }, { "se_fault_stop", sc_se_fault_stop }, { "se_keeps_ev_minimum", sc_se_keeps_ev_minimum }, { "current_coding", sc_current_coding }, { "coding_tracks", sc_coding_tracks }, { "plug_codings", sc_plug_codings }, { "se_limits_below_ev_minimum", sc_se_limits_below_ev_minimum }, { "pwm_duty_cap", sc_pwm_duty_cap }, { "j1772_proximity", sc_j1772_proximity }, { "ev_init_failure_retries", sc_ev_init_failure_retries }, { "ev_waits_for_tver", sc_ev_waits_for_tver }, { "ev_ramp_down", sc_ev_ramp_down }, { "session_end_by_user", sc_session_end_by_user }, { "watchdog_reset_se", sc_watchdog_reset_se }, { "watchdog_reset_se_nothing_connected", sc_watchdog_reset_se_nothing_connected }, { "watchdog_reset_ev", sc_watchdog_reset_ev },
-    { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
+    { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
+    { "offer_limits", sc_offer_limits }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
     { "bringup", sc_bringup },
 };
 

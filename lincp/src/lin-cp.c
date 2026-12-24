@@ -49,17 +49,30 @@ static l_u8 EvMaxAmpsL1[2], EvMaxAmpsL2[2], EvMaxAmpsL3[2], EvMaxAmpsN[2], EvMin
      work below it, not that charging must be denied. The exception is an EV that reports it needs EvMinCurrentX for a fixed load (Table 15, info
      code 0x25): then the SE stops as in 9.7.5.1 (se_fixed_load_check()). This keeps to 9.6.2.5, which forbids the SE to reduce its offer below
      EvMinCurrentX: here the SE does not reduce it, the cable or the connector limits it (project decision, 2026-12-02).
-   - EvMinCurrentX = Not Available keeps the reference's result. */
+   - EvMinCurrentX = Not Available, or a reserved value, raises nothing; every limit applies all the same.
+   The result is a number (8.3.21.1): Not Available goes out only for a contact the SE does not supply (8.3.21.2). */
 static uint8_t offer_amps(uint8_t req, uint8_t ev_min, uint8_t hard) {
   uint8_t v = req;
-  if (ev_min == NotAvail_8bit) return ((v > 0U) && (v < ev_min)) ? ev_min : v;
-  if ((v > 0U) && (v < ev_min)) v = ev_min;   /* management: never between 0 and the EV's minimum */
-  if (v > hard) v = hard;                     /* safety: never above the limit */
-  return v;
+  if ((ev_min <= MaxValidCurrent) && (v > 0U) && (v < ev_min)) v = ev_min;   /* management: never between 0 and the EV's minimum */
+  if (v > hard) v = hard;                                                    /* safety: never above the limit */
+  return (v > MaxValidCurrent) ? MaxValidCurrent : v;
 }
 
 static bool below_ev_min(uint8_t hard, uint8_t ev_min) {
-  return (ev_min != NotAvail_8bit) && (ev_min > hard);
+  return (ev_min <= MaxValidCurrent) && (ev_min > hard);
+}
+
+/* writes SeAvailableCurrentX from the management's setting; SeAvailableCurrentX = 0 for a stop is written where the stop is handled */
+static void write_offer(uint8_t ch) {
+  three_phase_currents_t c = evse_state[ch].set_c;    /* the management's request, never above the rating (evse_set_c) */
+  uint8_t lim = se_offer_limit(ch);                   /* 9.7.3.5: the coding when it counts, and any safety limit */
+  uint8_t lim23 = se_offer_limit_l2_l3(ch);           /* 8.3.21.3: 63 A where a 63 A coding gives contacts 1 and 4 70 A on two wires */
+  uint8_t l1v = offer_amps(c.C1_L1, EvMinAmpsL1[ch], lim), nv = offer_amps(c.C4_N, EvMinAmpsL1[ch], lim);
+  bool l23_off = (lim23 < lim) && ((l1v > lim23) || (nv > lim23));   /* 8.3.21.3: L1 and N above 63 A only with L2 and L3 at 0 */
+  LW(ch, l_u8, SeAvailableCurrentL1, l1v);  //R#:9.6.2.5, any value between 0 and MinAmps must be MinAmps
+  LW(ch, l_u8, SeAvailableCurrentL2, SP((l23_off ? 0U : offer_amps(c.C2_L2, EvMinAmpsL2[ch], lim23)), NotAvail_8bit));
+  LW(ch, l_u8, SeAvailableCurrentL3, SP((l23_off ? 0U : offer_amps(c.C3_L3, EvMinAmpsL3[ch], lim23)), NotAvail_8bit));
+  LW(ch, l_u8, SeAvailableCurrentN, nv);     //Not having EvMinAmpsN is kind of a problem, this is the only solution for 1p and seems reasonable for 3p
 }
 
 /* 9.7.5.1 for a fixed load: while the EV reports info code 0x25 and the safety limit is below EvMinCurrentX on a contact it uses, the SE does not
@@ -95,6 +108,13 @@ bool lin_cp_two_wire(uint8_t ch) { return two_wire_init[ch] || SP(FALSE, TRUE); 
 #ifdef SE_CONFIG
 static l_u8 EvSelectedVer[2];                                            // Error8bit (used by the supply equipment only)
 #endif
+
+/* 9.6.2.3 and 9.6.3.1, first term: at least one of the two voltages is a valid value (0.1 to 1000.0 V) on both sides. A comparison with a side that is Not Available
+   passes, so without this a pair with no voltage in common would pass every check */
+static bool valid_volts(l_u16 v) { return (v != 0U) && (v <= MaxValidVoltage); }
+static bool voltage_in_common(l_u16 se_ln, l_u16 ev_ln, l_u16 se_ll, l_u16 ev_ll) {
+  return (valid_volts(se_ln) && valid_volts(ev_ln)) || (valid_volts(se_ll) && valid_volts(ev_ll));
+}
 
 static bool pvers_rcvd[2];
 
@@ -377,7 +397,7 @@ void verify_comm_ver(uint8_t ch, uint8_t received_ver, bool op)  {
 }
 
 void InitChecks(uint8_t ch) {
-  bool initComplete = TRUE;    //Assume all checks pass and set to false if one fails
+  bool initComplete = voltage_in_common(SeNomVoltsLN[ch], EvMaxVoltsLN[ch], SeNomVoltsLL[ch], EvMaxVoltsLL[ch]);   /* 9.6.3.1, first term; then assume all checks pass and set to false if one fails */
 
   if (!((SeNomVoltsLN[ch] == NotAvail_16bit) || (EvMaxVoltsLN[ch] == NotAvail_16bit))) {        // Only do the check if neither value is not available
     if(!((EvMaxVoltsLN[ch] <= MaxValidVoltage) && (SeNomVoltsLN[ch] <= EvMaxVoltsLN[ch]))) {    // Only need to check if the larger value is valid
@@ -406,7 +426,7 @@ void InitChecks(uint8_t ch) {
 
 #define LINE_CURRENT_CHECK(l) \
   if (!((SeMaxAmps##l [ch] == NotAvail_8bit) || (EvMinAmps##l [ch] == NotAvail_8bit))) {        /*Only do the check if neither value is not available*/\
-    if (!((SeMaxAmps##l [ch] < MaxValidCurrent) && (SeMaxAmps##l [ch] >= EvMinAmps##l [ch]))) { /*Only need to check if the larger value is valid*/\
+    if (!((SeMaxAmps##l [ch] <= MaxValidCurrent) && (SeMaxAmps##l [ch] >= EvMinAmps##l [ch]))) { /*Only need to check if the larger value is valid*/\
       (void)set_priority_info_code(ch, EVINFOENTRY_AVAILABLE_CURRENT_TOO_LOW);                  \
       initComplete = FALSE;                                                                     \
     }                                                                                           \
@@ -816,10 +836,7 @@ void StartScheduleInit(uint8_t ch) {
 
   LW(ch, l_u16, SeNomVoltageL1N, SeNomVoltsLN[ch]);
   LW(ch, l_u16, SeNomVoltageLL, SP(SeNomVoltsLL[ch],NotAvail_16bit));
-  LW(ch, l_u8, SeAvailableCurrentL1, evse_state[ch].set_c.C1_L1);
-  LW(ch, l_u8, SeAvailableCurrentL2, SP(evse_state[ch].set_c.C2_L2, NotAvail_8bit));
-  LW(ch, l_u8, SeAvailableCurrentL3, SP(evse_state[ch].set_c.C3_L3, NotAvail_8bit));
-  LW(ch, l_u8, SeAvailableCurrentN, evse_state[ch].set_c.C4_N);
+  write_offer(ch);   /* with every limit: until the EV has sent its connection type, the coding counts */
   EvMinVoltsFrame[ch] = NotReceived, EvCurrentsFrame[ch] = NotReceived, EvStatusFrame[ch] = NotReceived;
   EvMaxVoltsFrame[ch] = NotReceived;
 
@@ -1060,7 +1077,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         if ((SeCommVer[ch] != EvSelectedVer[ch]) || (EvStatusVer[ch] != Complete)) {
           SchedulePicker[ch] = StartVer; // Restart if any EvSelectedVersion signal that has arrived has changed: add EvVer 12? Not required to read it otherwise...
         }
-        if ((EvStatusInit[ch] == Complete) && (SeStatusInit[ch] == Error2bit)) {
+        if (((EvStatusInit[ch] == Complete) || !voltage_in_common(SeNomVoltsLN[ch], EvMaxVoltsLN[ch], SeNomVoltsLL[ch], EvMaxVoltsLL[ch])) && (SeStatusInit[ch] == Error2bit)) {
           (void)set_priority_info_code(ch, SEINFOENTRY_INITIALIZATION_FAILS);
         } else {
           (void)clear_info_code(ch, SEINFOENTRY_INITIALIZATION_FAILS); // Clear Se Info Code, this does not clear if it is the last error to clear, that is done below
@@ -1073,10 +1090,9 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
                ((EvMaxVoltsLN[ch] == NotAvail_16bit) || (SeNomVoltsLN[ch] == NotAvail_16bit) || (EvMaxVoltsLN[ch] >= SeNomVoltsLN[ch])) )) {
           EvMaxVoltsFrame[ch] = Incompatible;                                       // Voltage too high
           (void)set_priority_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_HIGH); // Info code meaning Supply Voltage Too High for EV
-        } else if ((EvMaxVoltsLL[ch] > MaxValidVoltage) && (EvMaxVoltsLN[ch] > MaxValidVoltage))        // Both signals are invalid (greater than 1000.0 V)
-        {
+        } else if (!voltage_in_common(SeNomVoltsLN[ch], EvMaxVoltsLN[ch], SeNomVoltsLL[ch], EvMaxVoltsLL[ch])) {   /* 9.6.2.3, first term */
           EvMaxVoltsFrame[ch] = Incompatible;
-          //No appropriate code
+          (void)set_priority_info_code(ch, SEINFOENTRY_INITIALIZATION_FAILS);   //No code says more
         } else {
           (void)clear_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_HIGH);
         }
@@ -1102,13 +1118,11 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         }
       }
       if (LFT(ch, EvMinVoltages)) {
-        ReadEvMinVolts(ch); // Below, one signal can be invalid (>0x2710 or 1000.0 V) but not both
-        if (((EvMinVoltsLL[ch] > SeNomVoltsLL[ch]) && (EvMinVoltsLL[ch] < MaxValidVoltage)) || ((EvMinVoltsLN[ch] > SeNomVoltsLN[ch]) && (EvMinVoltsLN[ch] < MaxValidVoltage))) {
+        ReadEvMinVolts(ch);
+        if (((EvMinVoltsLL[ch] != NotAvail_16bit) && (SeNomVoltsLL[ch] != NotAvail_16bit) && (EvMinVoltsLL[ch] > SeNomVoltsLL[ch])) ||
+            ((EvMinVoltsLN[ch] != NotAvail_16bit) && (SeNomVoltsLN[ch] != NotAvail_16bit) && (EvMinVoltsLN[ch] > SeNomVoltsLN[ch]))) {   /* 9.6.2.3: a side that is Not Available is not compared, on one or on both voltages */
           EvMinVoltsFrame[ch] = Incompatible;
           (void)set_priority_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_LOW); // Info code meaning Supply Voltage Too Low for EV
-        } else if ((EvMinVoltsLL[ch] > MaxValidVoltage) && (EvMinVoltsLN[ch] > MaxValidVoltage)) {
-          EvMinVoltsFrame[ch] = Incompatible;
-          //No appropriate code
         } else {
           EvMinVoltsFrame[ch] = Compatible;
           (void)clear_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_LOW);
@@ -1146,7 +1160,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         LFC(ch, SeStatus);
         if (rampdown_zero_written[ch]) se_rampdown_zero_sent(ch);
       }
-      SeStatusOp[ch] = (se_supply_permitted_p(ch) && (Pilot_Voltage[ch] == STATE_B || Pilot_Voltage[ch] == STATE_C)) ? Permit_V : Deny_V;   /* 9.7.5, 10.8.3.1, 10.8.4.1: Permit_V only while the SE is willing to supply (or ramps down, 9.7.5.1) and CP is at level 9 or 6 */
+      SeStatusOp[ch] = (se_supply_permitted_p(ch) && (se_contactor_closed_p(ch) || Pilot_Voltage[ch] == STATE_B || Pilot_Voltage[ch] == STATE_C)) ? Permit_V : Deny_V;   /* 9.7.5, 10.8.3.1, 10.8.4.1: Permit_V only while the SE is willing to supply (or ramps down, 9.7.5.1) and CP is at level 9 or 6. While the contactor is closed the CP level alone does not take it back: a level that stays wrong opens the contactor after Tglitch (9.7.2.6, pilot.c), and Deny_V goes out with that */
       LW(ch, l_u8, SeStatusOp, SeStatusOp[ch]); // Need to clear this on timeout?
       if (LFT(ch, EvStatus))                    // Check for EV reboot
       {
@@ -1167,16 +1181,8 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
             rampdown_zero_written[ch] = TRUE;
           }
         } else {
-          three_phase_currents_t c = evse_state[ch].set_c;   /* the management's request */
-          uint8_t lim = se_offer_limit(ch);                   /* 9.7.3.5: the coding when it counts, and any safety limit */
-          uint8_t lim23 = se_offer_limit_l2_l3(ch);           /* 8.3.21.3: 63 A where a 63 A coding gives contacts 1 and 4 70 A on two wires */
-          uint8_t l1v = offer_amps(c.C1_L1, EvMinAmpsL1[ch], lim), nv = offer_amps(c.C4_N, EvMinAmpsL1[ch], lim);
-          bool l23_off = (lim23 < lim) && ((l1v > lim23) || (nv > lim23));   /* 8.3.21.3: L1 and N above 63 A only with L2 and L3 at 0 */
           rampdown_zero_written[ch] = FALSE;
-          LW(ch, l_u8, SeAvailableCurrentL1, l1v);  //R#:9.6.2.5, any value between 0 and MinAmps must be MinAmps
-          LW(ch, l_u8, SeAvailableCurrentL2, SP((l23_off ? 0U : offer_amps(c.C2_L2, EvMinAmpsL2[ch], lim23)), NotAvail_8bit));
-          LW(ch, l_u8, SeAvailableCurrentL3, SP((l23_off ? 0U : offer_amps(c.C3_L3, EvMinAmpsL3[ch], lim23)), NotAvail_8bit));
-          LW(ch, l_u8, SeAvailableCurrentN, nv);     //Not having EvMinAmpsN is kind of a problem, this is the only solution for 1p and seems reasonable for 3p
+          write_offer(ch);
         }
       }
       break;

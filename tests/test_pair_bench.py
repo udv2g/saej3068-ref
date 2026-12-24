@@ -108,8 +108,10 @@ SCENARIOS = [(n, n, ()) for n in ("session", "se_starts_ver_in_time", "ev_ready_
                                   "schedule_frames", "ev_no_headers_s2_closed", "se_no_responses_contactor_closed", "se_no_responses_contactor_open", "se_silent_ev_from_plug_in",
                                   "ev_no_headers_s2_open", "cp_level_12_while_charging", "cp_level_0_while_charging", "identity_arrives", "checksum_faults",
                                   "se_restarts_on_ev_not_available", "se_init_restart_storm", "ev_restarts_on_se_not_available", "closing_times", "ev_stops_and_resumes", "se_stops",
-                                  "j3072_times", "no_power_control_offered", "info_code_pages", "cp_glitch_is_ignored", "cp_level_9_stays", "schedule_repetition", "id_protocol", "crc_pages", "crc_data_stage", "id_content", "data_values", "data_pages_on_wire", "current_signals", "current_adaptation", "se_ramp_down", "se_resumes_during_ramp_down", "se_fault_stop", "se_keeps_ev_minimum", "ev_ramp_down", "session_end_by_user", "j3068_2_values", "j3072_pages_on_wire", "j3072_protocol", "se_power_outage", "replug", "signal_values", "init_handshake", "op_frames_by_version", "init_values_are_valid",
+                                  "j3072_times", "no_power_control_offered", "info_code_pages", "cp_glitch_is_ignored", "cp_level_9_stays", "cp_level_glitch", "setting_stays", "schedule_repetition", "id_protocol", "crc_pages", "crc_data_stage", "id_content", "data_values", "data_pages_on_wire", "current_signals", "current_adaptation", "se_ramp_down", "se_resumes_during_ramp_down", "se_fault_stop", "se_keeps_ev_minimum", "ev_ramp_down", "session_end_by_user", "j3068_2_values", "j3072_pages_on_wire", "j3072_protocol", "se_power_outage", "replug", "signal_values", "init_handshake", "op_frames_by_version", "init_values_are_valid",
                                   "driver_counters", "console_commands")]
+SCENARIOS += [("cp_held_at_%d_%d_v" % divmod(v, 10), "cp_level_held", (v,)) for v in (0, 15, 20, 30, 43, 55, 60, 65, 78, 90, 102, 105, 120)]   # a CP voltage that stays (tenths of a volt)
+SCENARIOS += [("offer_limits_ev_minimum_0", "offer_limits", (0,))]
 SCENARIOS += [("crc_wrong", "crc_faults", (1,)), ("crc_page_missing", "crc_faults", (2,)), ("crc_damaged_page", "crc_faults", (3,)), ("crc_never_sent", "crc_faults", (4,)),
               ("current_coding_types_match", "current_coding", (48,)), ("coding_tracks_types_match", "coding_tracks", (48,)), ("plug_codings_reference", "plug_codings", (48,)), ("pwm_duty_cap_reference", "pwm_duty_cap", (32,)), ("ver_outcome_nominal", "ver_outcome", (0,)), ("init_outcome_nominal", "init_outcome", (0,)),
               ("rti_pass_0", "rti_pass_budget", (0,)), ("rti_pass_200", "rti_pass_budget", (200,)), ("rti_pass_400", "rti_pass_budget", (400,)),
@@ -223,7 +225,7 @@ VARIANTS = [
     ("tnolin_4_s", [("include/lin-cp.h", "#define  T_NOLIN       2*RTI_TICKS_PER_SECOND", "#define  T_NOLIN       4*RTI_TICKS_PER_SECOND")],
      "ev_no_headers_s2_closed", (), ("fail", "TEVopen is 3 s")),
     ("se_ignores_cp_12", [("src/pilot.c", "if ((Evse_State[ch] != EVSE_A0) && (Pilot_Voltage[ch] == STATE_A)) {", "if ((Evse_State[ch] != EVSE_A0) && (Pilot_Voltage[ch] == STATE_I)) {")],
-     "cp_level_12_while_charging", (), ("fail", "did not open the contactor when the pilot read +12 V")),
+     "cp_level_12_while_charging", (), ("fail", "TSE_12 is 100 ms")),
     ("se_starts_not_available", [("src/lin-cp.c", "SeStatusVer[ch] = Incomplete; SeStatusInit[ch] = Incomplete; SeStatusOp[ch] =Incomplete; // 3 = Not Available",
                                   "SeStatusVer[ch] = NotAvail_2bit; SeStatusInit[ch] = Incomplete; SeStatusOp[ch] =Incomplete; // 3 = Not Available")],
      "se_starts_ver_in_time", (), ("fail", "start values are 0 0 0")),
@@ -307,6 +309,27 @@ VARIANTS = [
     ("crc_mismatch_in_the_data_stage_used", [("src/paged_crc.c", "page == CRC_PAGE && p->rx_status == CRC_STATUS_MATCH &&", "page == CRC_PAGE &&")], "crc_data_stage", (), ("fail", "took values from cycles")),
     ("se_counts_the_crc_page", [("src/ids_handler.c", "      buffer[0] = se_id_status[ch];\n      buffer[1] = NUM_ID_PGS2SND - 1U + CONTROL_PAGE_COUNTED;", "      buffer[0] = se_id_status[ch];\n      buffer[1] = NUM_ID_PGS2SND + CONTROL_PAGE_COUNTED;")],
      "id_protocol", (), ("fail", "NumIDPages is not the number")),
+    # the offer for every kind of EvMinCurrentX, with connection types that match and that do not (then every coding counts)
+    ("offer_ev_minimum_not_available", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 0xFF")], "offer_limits", (255,), ("pass", None)),
+    ("offer_ev_minimum_not_available_coding_counts", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 0xFF"), ("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")], "offer_limits", (1255,), ("pass", None)),
+    ("offer_ev_minimum_0_coding_counts", [("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")], "offer_limits", (1000,), ("pass", None)),
+    ("offer_ev_minimum_10_not_available_on_l2_l3", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10"), ("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 "),
+                                                    ("src/lin-cp.c", "EvMinAmpsL2[ch] = EV_MIN_CURRENT_L; EvMinAmpsL3[ch] = EV_MIN_CURRENT_L;", "EvMinAmpsL2[ch] = 0xFF; EvMinAmpsL3[ch] = 0xFF;")], "offer_limits", (3010,), ("pass", None)),
+    ("offer_to_a_single_phase_ev", [("include/config.h", "//#define SINGLE_PHASE\n", "#ifdef EV_CONFIG\n#define SINGLE_PHASE\n#endif\n")], "offer_limits", (2000,), ("pass", None)),
+    # the contactor and the current limit as they were before 2026-12-24, one defect at a time
+    ("a_pair_without_a_common_voltage_is_accepted", [("include/config.h", "#define SE_NOMINAL_VOLTAGE_LL 2080", "#define SE_NOMINAL_VOLTAGE_LL 0xFFFF"),
+                                                     ("include/config.h", "#define EV_MAX_VOLTAGE_LN 2770", "#define EV_MAX_VOLTAGE_LN 0xFFFF"), ("include/config.h", "#define EV_MIN_VOLTAGE_LN 1200", "#define EV_MIN_VOLTAGE_LN 0xFFFF"),
+                                                     ("src/lin-cp.c", "  return (valid_volts(se_ln) && valid_volts(ev_ln)) || (valid_volts(se_ll) && valid_volts(ev_ll));", "  return TRUE || (valid_volts(se_ln) && valid_volts(ev_ln)) || (valid_volts(se_ll) && valid_volts(ev_ll));")],
+     "init_outcome", (3,), ("fail", "Complete")),
+    ("offer_without_limits_when_the_minimum_is_not_available", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 0xFF"),
+                                                                ("src/lin-cp.c", "  uint8_t v = req;\n  if ((ev_min", "  uint8_t v = req;\n  if (ev_min == NotAvail_8bit) return (v > 0U) ? 255U : 0U;\n  if ((ev_min")],
+     "offer_limits", (255,), ("fail", "went out as 255")),
+    ("contactor_waits_for_a_level_it_knows", [("src/pilot.c", "} else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH)) {", "} else if (pilot_check_state_B(ch, FILTER_HIGH_THRESH)) {")],
+     "cp_level_held", (78,), ("fail", "the contactor stays closed")),
+    ("no_restart_after_cp_level_0", [("src/pilot.c", "  if (restart) DetermineLINCPState(ch, startLIN);", "  (void)restart;")], "cp_level_held", (0,), ("fail", "10.8.3.1, 9.4.1.2")),
+    ("deny_v_follows_the_cp_level_alone", [("src/lin-cp.c", "(se_contactor_closed_p(ch) || Pilot_Voltage[ch] == STATE_B", "(Pilot_Voltage[ch] == STATE_B")], "cp_level_glitch", (), ("fail", "Deny_V on the wire")),
+    ("the_setting_goes_back_when_the_contactor_closes", [("src/pilot.c", "    case EVSE_LR:   /* 9.7.3.2: the setting of the energy management stays */\n",
+                                                          "    case EVSE_LR:\n      evse_set_c(&(evse_state[ch]), evse_state[ch].default_c);\n")], "setting_stays", (), ("fail", "10 A set before the plug-in")),
     # a peer whose answer the standard has a rule for
     ("ev_selects_a_version_the_se_lacks", [("src/protocol_version_handler.c", "      chosen_pver = pversions_list[i];", "      chosen_pver = 7;")],
      "ver_outcome", (3,), ("pass", None)),
@@ -337,7 +360,7 @@ VARIANTS = [
     ("ev_needs_at_least_10_a", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10")],
      "se_keeps_ev_minimum", (), ("pass", None)),
     ("se_without_the_minimum_clamp", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10"),
-                                      ("src/lin-cp.c", "  if ((v > 0U) && (v < ev_min)) v = ev_min;   /* management: never between 0 and the EV's minimum */\n", "")],
+                                      ("src/lin-cp.c", "  if ((ev_min <= MaxValidCurrent) && (v > 0U) && (v < ev_min)) v = ev_min;   /* management: never between 0 and the EV's minimum */\n", "")],
      "se_keeps_ev_minimum", (), ("fail", "9.6.2.5: the SE wrote SeAvailableCurrentL1 between 0 and EvMinCurrentL1")),
     # 9.7.3.4, 9.7.3.5 (project decision, 2026-12-02): the coding (32 A on the bench's cord) limits the SE's offer and the EV's load unless the connection types rule out an adapter
     ("current_coding_se_type_1_connector", [("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")], "current_coding", (32,), ("pass", None)),
@@ -367,7 +390,7 @@ VARIANTS = [
      ("src/lin-cp.c", "bool lin_cp_two_wire(uint8_t ch) { return two_wire_init[ch] || SP(FALSE, TRUE); }", "bool lin_cp_two_wire(uint8_t ch) { (void)ch; (void)two_wire_init; return SP(FALSE, TRUE); }")],
      "current_coding", (70,), ("fail", "9.7.3.5: the SE offered up to 63 A, expected 70 A")),
     ("current_coding_two_wire_l2_l3_not_zeroed", OUTLET_63 + [SE_CONTACT_1_ONLY,
-     ("src/lin-cp.c", "          bool l23_off = (lim23 < lim) && ((l1v > lim23) || (nv > lim23));", "          bool l23_off = FALSE;")],
+     ("src/lin-cp.c", "  bool l23_off = (lim23 < lim) && ((l1v > lim23) || (nv > lim23));", "  bool l23_off = FALSE;")],
      "current_coding", (70,), ("fail", "8.3.21.3: the SE offered more than 63 A on L1 or N with L2 or L3 not 0 or Not Available")),
     # the coding changes during the session and the limits follow (project decision, 2026-12-02); where the 32 A coding limits, both sides go back to 32 A, not 48 A
     ("coding_tracks_ev_sends_no_type", [("include/config.h", "#define EV_CONNTP CONNTP_TYPE_2\n", "#define EV_CONNTP CONNTP_NOTSPECIFIED\n")], "coding_tracks", (32,), ("pass", None)),
@@ -379,8 +402,8 @@ VARIANTS = [
     ("limits_below_ev_minimum_coding", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16")], "se_limits_below_ev_minimum", (2,), ("pass", None)),
     ("limits_below_ev_minimum_coding_fixed_load", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16")], "se_limits_below_ev_minimum", (3,), ("pass", None)),
     ("se_raises_a_safety_limit_to_the_minimum", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16"),
-                                                 ("src/lin-cp.c", "  if (v > hard) v = hard;                     /* safety: never above the limit */\n",
-                                                  "  if (v > hard) v = hard;                     /* safety: never above the limit */\n  if ((v > 0U) && (v < ev_min)) v = ev_min;\n")],
+                                                 ("src/lin-cp.c", "  if (v > hard) v = hard;                                                    /* safety: never above the limit */\n",
+                                                  "  if (v > hard) v = hard;                                                    /* safety: never above the limit */\n  if ((v > 0U) && (v < ev_min)) v = ev_min;\n")],
      "se_limits_below_ev_minimum", (0,), ("fail", "a safety limit of 10 A (a cable running hot): SeAvailableCurrentL1 should settle at 10 A")),
     ("se_ignores_the_fixed_load", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 16"),
                                    ("src/lin-cp.c", "  bool stop = check_remote_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX) &&", "  bool stop = FALSE &&")],
@@ -512,6 +535,22 @@ INIT_CASES = [  # (name, the macros that differ from INIT_BASE)
     # the 32 A coding with an SE that has a J1772 (type 1) connector: the types do not rule out an adapter, so the coding limits the EV (9.7.3.4)
     ("ev_min_current_32_type_1_connector", {"EV_MIN_CURRENT_L": 32}),
     ("ev_min_current_40_type_1_connector", {"EV_MIN_CURRENT_L": 40}),
+    # Not Available (FFFF, FF) on each signal of the formula, alone and in pairs: a comparison with it passes, but one voltage must be valid on both sides (first term)
+    ("ev_without_ln", {"EV_MAX_VOLTAGE_LN": 65535, "EV_MIN_VOLTAGE_LN": 65535}),
+    ("ev_without_ll", {"EV_MAX_VOLTAGE_LL": 65535, "EV_MIN_VOLTAGE_LL": 65535}),
+    ("ev_without_any_voltage", {"EV_MAX_VOLTAGE_LN": 65535, "EV_MIN_VOLTAGE_LN": 65535, "EV_MAX_VOLTAGE_LL": 65535, "EV_MIN_VOLTAGE_LL": 65535}),
+    ("ev_without_any_maximum", {"EV_MAX_VOLTAGE_LN": 65535, "EV_MAX_VOLTAGE_LL": 65535}),
+    ("ev_without_max_ln", {"EV_MAX_VOLTAGE_LN": 65535}),
+    ("ev_without_min_ln", {"EV_MIN_VOLTAGE_LN": 65535}),
+    ("ev_without_any_minimum", {"EV_MIN_VOLTAGE_LN": 65535, "EV_MIN_VOLTAGE_LL": 65535}),
+    ("se_without_ln", {"SE_NOMINAL_VOLTAGE_LN": 65535}),
+    ("se_without_ll", {"SE_NOMINAL_VOLTAGE_LL": 65535}),
+    ("se_ln_only_ev_ll_only", {"SE_NOMINAL_VOLTAGE_LL": 65535, "EV_MAX_VOLTAGE_LN": 65535, "EV_MIN_VOLTAGE_LN": 65535}),
+    ("se_ll_only_ev_ln_only", {"SE_NOMINAL_VOLTAGE_LN": 65535, "EV_MAX_VOLTAGE_LL": 65535, "EV_MIN_VOLTAGE_LL": 65535}),
+    ("se_ln_only_ev_ln_only", {"SE_NOMINAL_VOLTAGE_LL": 65535, "EV_MAX_VOLTAGE_LL": 65535, "EV_MIN_VOLTAGE_LL": 65535}),
+    ("ev_min_ln_1000_v", {"EV_MIN_VOLTAGE_LN": 10000, "EV_MAX_VOLTAGE_LN": 10000}),
+    ("ev_min_current_not_available", {"EV_MIN_CURRENT_L": 255}),
+    ("se_maximum_250_a", {"SE_MAX_CURRENT_L": 250}),
 ]
 # fixed 2026-11-26: both roles skip a contact the SE does not provide (SeMaxCurrentLx = 0) when they compare the currents, so the case below completes Init
 INIT_KNOWN = {}
@@ -626,9 +665,9 @@ class PairBenchProposals(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "make_proposals.py"), "--check"], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, "run tools/make_proposals.py: " + r.stdout + r.stderr)
 
-    def build(self, tmp, name, edits, ram=False):
+    def build(self, tmp, name, edits, ram=False, layer=os.path.join(ROOT, "lincp")):
         lincp = os.path.join(tmp, name, "lincp")
-        shutil.copytree(os.path.join(ROOT, "lincp"), lincp)
+        shutil.copytree(layer, lincp)
         for rel, old, new in edits:
             path = os.path.join(lincp, rel)
             with open(path, encoding="utf-8") as fh:
@@ -700,11 +739,11 @@ class PairBenchAppliedFixes(PairBenchProposals):
                 self.assertTrue(checks or without or p.get("unobservable"), "%s names no deviation that it removes (nor why the bench cannot show one)" % label)
                 out = PROPOSAL_DATA.reverse_edits(p["edits"])
                 if checks:
-                    exe = self.build(tmp, "without-" + label, out, ram)
+                    exe = self.build(tmp, "without-" + label, out, ram, PROPOSAL_DATA.layer_dir(p))
                     for scenario, args, fixed in checks:
                         problems += self.run_check(exe, "without-" + label, scenario, args, fixed, others_allowed=True)
                 for i, (extra, scenario, args, fixed) in enumerate(without):
-                    exe = self.build(tmp, "without-%s-%d" % (label, i), out + extra["edits"], ram)
+                    exe = self.build(tmp, "without-%s-%d" % (label, i), out + extra["edits"], ram, PROPOSAL_DATA.layer_dir(p))
                     problems += self.run_check(exe, "without-%s-%d" % (label, i), scenario, args, fixed, others_allowed=True)
 
         self.assertEqual(problems, [], "\n\n".join(problems))
