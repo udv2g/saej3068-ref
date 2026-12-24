@@ -56,7 +56,7 @@ All configuration options relevant to fully supported features (including EV/SE 
 Options include:
 - EV or SE (`EV_CONFIG`), and one or two channels (`CH_A_ONLY`)
 - Support for LIN-CP, PWM, or both
-- Support for J1939 signaling (EV only -- configurable message IDs)
+- Support for J1939 signaling (EV only -- configurable addresses; see SAE J1939 (CAN) Support below)
 - Support for single or three phase supplies and type 1 couplers.
 - Nominal/Supported voltages and currents
 - The pin map: leave `PRE_RELEASE_HARDWARE` and `WHITEBOARD_HARDWARE` undefined for the board in `Hardware/`.  They select the pin maps of earlier boards whose design files are not included.
@@ -195,3 +195,24 @@ The Identification stage is sent with a limited subset of generic information (e
 Support for /2 is partial but the mechanisms are included.  Support for the SunSpec tunnel is not yet included.
 
 The LDFs still define frames 13 (`StErrorList`) and 14 (`EvErrorList`), which SAE J3068/1 (Table 1) lists as reserved.  They are in no schedule and no code uses them.  They are left in so that the frame set does not change for anyone who already loads these files.
+
+---
+SAE J1939 (CAN) Support
+---
+An EV build can exchange messages with the vehicle controller and the on-board charger over SAE J1939 at 250 kbit/s.  The options are off in `config.h` as committed:
+
+| Option | Effect |
+| :----- | :----- |
+| `J1939_XMIT` | Sends the inlet, lock, supply voltage and current limit messages |
+| `J1939_REQD_FOR_CHARGE` | Charges only while the vehicle controller permits it (PGN 32768, SPN 10148) |
+| `J1939_SEND_SEINFO` | Adds a proprietary message with the proximity state (needs `J1939_XMIT`) |
+
+An EV build also listens on CAN when these options are off: the charger's current goes into `EvPresentCurrentX`, and a request to charge keeps the wake-up output on.
+
+The addresses are set in `config.h`.  A two-channel EV with `J1939_XMIT` or `J1939_REQD_FOR_CHARGE` needs the address of the second charger, `J1939_CHANNEL_B_INVERTER_ID`.  There is no default, and the build stops until it is set.
+
+Known limits:
+- When charging is not permitted, the current limits are sent as Not Available, not as 0 A (PGN 64213).  A charger that ignores missing values may keep its last limit and go on drawing current.
+- There is no network management.  The software uses its addresses without claiming them (SAE J1939-81), so it does not notice another unit with the same address.  It does not answer requests for a message, and does not refuse the ones it cannot serve (SAE J1939-21); the supply voltage message (PGN 64196) is sent every second instead of on request.
+
+The corrections made to the J1939 code as of 12/26 have been checked on a host computer only.  They have not been built with CodeWarrior or run on a CAN bus.
