@@ -322,8 +322,21 @@ static void test_protocol_version_page(void) {
 #endif
 }
 
+/* mem_init(): every length around the eight that it writes at a time, and nothing beside the object */
+static void test_mem_init(void) {
+    uint8_t b[64];
+    unsigned n, i, bad = 0;
+    for (n = 0; n <= 40U; n++) {
+        memset(b, 0x11, sizeof b);
+        mem_init(b + 3, (uint16_t)n, 0xA5);
+        for (i = 0; i < sizeof b; i++) if (b[i] != ((i >= 3U && i < 3U + n) ? 0xA5 : 0x11)) bad++;
+    }
+    CHECK(bad == 0, "mem_init wrote %u bytes wrong", bad);
+}
+
 int main(void) {
     test_scheduler();
+    test_mem_init();
     test_scheduler_time_accuracy();
     test_tick_period_warning();
     test_console();
