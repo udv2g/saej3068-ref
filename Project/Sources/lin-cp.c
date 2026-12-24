@@ -992,8 +992,9 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         } else {
           (void)clear_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_HIGH);
         }
-        if (!((EvFrequencies[ch] == SeFrequency[ch]) || (EvFrequencies[ch] == FiftyOrSixtyHz))) {
-          EvMaxVoltsFrame[ch] = Incompatible;                               // Will this get fooled if both EvFrequenices and SeFrequency = 0xFF?  Might need another check.
+        // One defined bit in common is enough; only the bits for 50, 60 and 400 Hz are looked at (8.3.3, R#:9.6.2.3)
+        if ((EvFrequencies[ch] == NotAvail_8bit) || (SeFrequency[ch] == NotAvail_8bit) || !(EvFrequencies[ch] & SeFrequency[ch] & 0x07)) {
+          EvMaxVoltsFrame[ch] = Incompatible;
           (void)set_priority_info_code(ch, SEINFOENTRY_FREQUENCY_MISMATCH); // Info code meaning Power Frequency Not Supported by EV
         } else {
           (void)clear_info_code(ch, SEINFOENTRY_FREQUENCY_MISMATCH); // Clear the info code
