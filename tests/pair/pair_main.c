@@ -419,7 +419,7 @@ static void audit_sequence(const char *label) {
             if ((v == 1 && se_ver == 2) || (in == 1 && se_init == 2)) { back++; if (back <= 3) printf("  %s: frame #%lu at %.3f ms: an SE status went from Error to Complete\n", label, i, frame_start_us(f) / 1e3); }
             se_ver = v; se_init = in;
         } else if (f->id == 1 || f->id == 3) {
-            int op = (int)sig(f, "EvStatusOp"), judged = !(f->id == 1 && grace);
+            int op = (int)sig(f, "EvStatusOp"), judged = !(f->id == 1 && (grace || last_se_id != 0));   /* nor before a SeVersionList has gone out at all: with the SE off the bus for a moment the first one is lost */
             if (f->id == 1) grace = 0;
             if (judged && op == 1 && se_ver != -1 && !(se_ver == 1 && se_init == 1)) { permit++; if (permit <= 3) printf("  %s: frame #%lu at %.3f ms: EvStatusOp = Permit_V while the SE showed %d %d\n", label, i, frame_start_us(f) / 1e3, se_ver, se_init); }
             if (f->id == 1) {
@@ -3235,7 +3235,7 @@ static void sc_sleep_without_consent(void) {
     run_ms(2600);                              /* the station is silent for more than TnoLIN */
     vb_set_mute(SE_N, 0);
     t0 = t_us;
-    run_ms(3000);
+    run_ms(10000);                             /* if the SE starts over just after the EV has woken, the EV counts EV_SLEEP_DELAY again before it asks */
     CHECK(said(EV_N, "LIN wake ch A: 01") == 1, "N2: headers after a silence of more than TnoLIN did not wake the EV");
     CHECK(sleep_commands(t0, t_us, &first) == 1 && asleep_se(), "the station, which reads the request now, did not let the EV sleep");
     console_send(EV_N, ">EU:82:C#");

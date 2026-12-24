@@ -30,12 +30,13 @@ static unsigned runs_a, runs_b;
 static uint32_t fn_once(void *p) { (void)p; runs_a++; return 0; }
 static uint32_t fn_every3(void *p) { (void)p; runs_b++; return 3; }
 
-static unsigned masked, runs_c;
-static uint32_t fn_masked(void *p) { (void)p; runs_c++; if (hal_host.irq_depth) masked++; unschedule(fn_once); return 0; }
+static unsigned runs_c;
+static uint32_t fn_cancels(void *p) { (void)p; runs_c++; unschedule(fn_once); return 0; }
 
 static void run_ticks(unsigned n) {
     unsigned i;
-    for (i = 0; i < n; i++) { update_delay_count(); process_delay_table(); }
+    unsigned k;
+    for (i = 0; i < n; i++) { update_delay_count(); process_delay_table(); for (k = 0; k < 26U; k++) run_due_function(); }
 }
 
 static unsigned filler_runs;
@@ -47,14 +48,22 @@ static sfp filler_fns[26] = { filler_0, filler_1, filler_2, filler_3, filler_4, 
     filler_23, filler_24, filler_25 };
 
 static void test_scheduler(void) {
-    /* a function runs as the tick does, with interrupts masked, and one cancelled in the same pass does not run */
-    hal_host_reset(); init_delay_table(); runs_a = runs_c = masked = 0;
-    schedule_and_reset(2, fn_masked, NULL);
+    /* the main loop only counts; the tick runs the functions, one a time, and not one that has been cancelled or started again since its time was over */
+    hal_host_reset(); init_delay_table(); runs_a = runs_b = runs_c = 0;
+    schedule_and_reset(2, fn_cancels, NULL);
     schedule_and_reset(2, fn_once, NULL);
-    run_ticks(3);
-    CHECK(runs_c == 1 && masked == 1, "a scheduled function runs with interrupts masked (%u of %u)", masked, runs_c);
-    CHECK(runs_a == 0, "a function that was cancelled before its turn ran");
-    CHECK(hal_host.irq_depth == 0, "interrupt mask balanced after a scheduled function");
+    schedule_and_reset(2, fn_every3, NULL);
+    update_delay_count(); update_delay_count(); update_delay_count(); process_delay_table();
+    CHECK(runs_a + runs_b + runs_c == 0, "the main loop ran a scheduled function");
+    schedule_and_reset(2, fn_every3, NULL);
+    run_due_function();
+    CHECK(runs_c == 1 && runs_a + runs_b == 0, "the tick runs one function (%u, %u, %u)", runs_c, runs_a, runs_b);
+    run_due_function(); run_due_function(); run_due_function();
+    CHECK(runs_a == 0, "a function that was cancelled after its time was over ran");
+    CHECK(runs_b == 0, "a function that was started again after its time was over ran");
+    run_ticks(2);
+    CHECK(runs_b == 1 && runs_a == 0 && runs_c == 1, "the one started again runs in its new time (%u, %u, %u)", runs_b, runs_a, runs_c);
+    CHECK(hal_host.irq_depth == 0, "interrupt mask balanced");
     hal_host_reset(); init_delay_table(); runs_a = runs_b = 0;
     schedule_and_reset(5, fn_once, NULL);
     schedule_and_reset(3, fn_every3, NULL);

@@ -37,6 +37,7 @@ static DelayItem delay_table[DELAY_TABLE_SIZE];
 /* Elapsed time since start, in whole milliseconds, plus the microseconds not yet a millisecond. Written by the tick only. */
 static volatile uint32_t elapsed_ms;
 static volatile uint32_t elapsed_us_rem;
+static volatile bool due;   /* there may be entries whose time is over */
 /* What the main loop has already accounted for. */
 static uint32_t last_read_ms;
 
@@ -87,6 +88,7 @@ void init_delay_table(void) {
   elapsed_ms = 0;
   elapsed_us_rem = 0;
   last_read_ms = 0;
+  due = FALSE;
 }
 
 /* Add the function unless it is already scheduled and not cancelled; if it is, leave its timer running. */
@@ -142,48 +144,47 @@ static uint32_t get_elapsed_time(void) {
   return delta;
 }
 
-static void decrement_time_remaining(DelayItem *d, uint32_t millis_elapsed) {
-  if (d->flags & TIMER_FLAG_CANCELED) d->time_remaining = 0;
-  if (d->time_remaining != 0) {
-    if (d->time_remaining <= millis_elapsed) d->time_remaining = 0;
-    else d->time_remaining -= millis_elapsed;
-  }
-}
-
-/* The functions run from the main loop, but on what the tick works on as well: the state machines, the LIN signals (a write reads, changes and writes back a byte that signals share) and the information
-   codes. So they run as the tick does, with interrupts masked, and one that the tick has cancelled meanwhile does not run any more. They must be as short as the tick's own work. */
-static void process_delay_entry(DelayItem *d) {
-  if (d->time_remaining == 0 && lock_entry(d)) {
-    hal_irq_state_t s = hal_irq_save();
-    /* the time is tested again after the lock, and the function pointer must be set */
-    if (d->func != NULL && d->time_remaining == 0) {
-      if ((d->flags & TIMER_FLAG_CANCELED) == 0) {
-        uint32_t resch_time = d->func(d->argptr);
-        if (resch_time != 0) {
-          d->time_remaining = resch_time;
-          unlock_entry(d);
-        } else {
-          clear_delay_item(d); /* not rescheduled */
-        }
-      } else {
-        clear_delay_item(d); /* cancelled */
-      }
-    } else {
-      unlock_entry(d);
-    }
-    hal_irq_restore(s);
-  }
-}
-
+/* The main loop counts the time down, an entry at a time with interrupts masked: the tick sets the same 32-bit value. An entry whose time is over is marked as due. */
 void process_delay_table(void) {
   uint8_t i;
   uint32_t millis_elapsed = get_elapsed_time();
-  if (millis_elapsed > 0) {
-    for (i = 0; i < DELAY_TABLE_SIZE; i++) {
-      if (delay_table[i].flags & TIMER_FLAG_ALLOCATED) {
-        decrement_time_remaining(&delay_table[i], millis_elapsed);
-        process_delay_entry(&delay_table[i]);
+  if (millis_elapsed == 0) return;
+  for (i = 0; i < DELAY_TABLE_SIZE; i++) {
+    DelayItem *d = &delay_table[i];
+    if (d->flags & TIMER_FLAG_ALLOCATED) {
+      hal_irq_state_t s = hal_irq_save();
+      if ((d->flags & (TIMER_FLAG_LOCKED | TIMER_FLAG_ALLOCATED)) == TIMER_FLAG_ALLOCATED) {
+        if (d->flags & TIMER_FLAG_CANCELED) {
+          clear_delay_item(d);
+        } else if (d->time_remaining > millis_elapsed) {
+          d->time_remaining -= millis_elapsed;
+        } else {
+          d->time_remaining = 0;
+          due = TRUE;
+        }
       }
+      hal_irq_restore(s);
     }
   }
+}
+
+/* The functions work on what the tick works on: the state machines, the LIN signals (a write reads, changes and writes back a byte that signals share), the information codes. So they run in the tick, at
+   most one in each, which bounds what they add to its time. One that has been cancelled or started again since its time was over does not run. */
+void run_due_function(void) {
+  uint8_t i;
+  if (!due) return;
+  for (i = 0; i < DELAY_TABLE_SIZE; i++) {
+    DelayItem *d = &delay_table[i];
+    if ((d->flags & (TIMER_FLAG_LOCKED | TIMER_FLAG_CANCELED | TIMER_FLAG_ALLOCATED)) == TIMER_FLAG_ALLOCATED && d->time_remaining == 0 && d->func != NULL && lock_entry(d)) {
+      uint32_t resch_time = d->func(d->argptr);
+      if (resch_time != 0) {
+        d->time_remaining = resch_time;
+        unlock_entry(d);
+      } else {
+        clear_delay_item(d); /* not rescheduled */
+      }
+      return;
+    }
+  }
+  due = FALSE;
 }

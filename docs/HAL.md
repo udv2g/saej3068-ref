@@ -64,7 +64,7 @@ half needs nothing of the other, and that no file of `lincp/` touches a register
 ### hal_irq_save
 
 `hal_irq_state_t hal_irq_save(void)`: mask interrupts and return the mask as it was. **Nesting-safe**: a save inside a saved region, and its
-restore, leave the mask masked. Called by the scheduler around the updates of its table that the tick also touches and around each callback, and by the calls and console
+restore, leave the mask masked. Called by the scheduler around the updates of its table that the tick also touches, and by the calls and console
 commands of the main loop that change what the tick reads.
 S12G96: reads the CCR's I bit, then `SEI`. Host: counts the depth; the tests require it to be 0 whenever the application returns.
 

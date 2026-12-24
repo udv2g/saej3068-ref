@@ -298,6 +298,7 @@ void lincp_tick(void) {
 #endif
 #endif
 
+  run_due_function();   /* at most one scheduled function a tick; a restart it asks for is the next pass's work */
   update_delay_count();
 }
 
@@ -381,7 +382,7 @@ void lincp_main_step(void) {
     console_rx_flag = FALSE;
   }
 
-  process_delay_table(); /* execute scheduled events, with interrupts masked */
+  process_delay_table(); /* the scheduled functions whose time is over run in the tick */
 
   now = GetCurrentRTITime();                             /* the pilot and proximity filters take longer than an interrupt may wait, so they are no scheduled event */
   if ((uint32_t)(now - filters_at) >= PROCESS_FILTERS_DELAY) {

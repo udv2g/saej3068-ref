@@ -60,15 +60,15 @@ is pinned to), so the core and its driver need no locking of their own.
 | Context | Called by the port | What `lincp/` does there |
 |---|---|---|
 | start-up | once, after the port's hardware set-up, with interrupts masked | `lincp_init()`: every object of the layer is set by code (`lincp_data_init()`), then the LIN interfaces, the scheduler, the pilot, the start-up state of the outputs |
-| periodic tick, every 1 ms (`LINCP_TICK_US`) | the tick interrupt | `lincp_tick()`: the EV or SE pilot state machine of each channel; arms the pilot edge capture (channel A on tick 0 of 4, channel B on tick 2); samples proximity every second tick; runs the LIN-CP state machine every 20 ticks; the SE's `l_sch_tick` (the LIN schedule) every tick; advances the scheduler's clock |
+| periodic tick, every 1 ms (`LINCP_TICK_US`) | the tick interrupt | `lincp_tick()`: the EV or SE pilot state machine of each channel; arms the pilot edge capture (channel A on tick 0 of 4, channel B on tick 2); samples proximity every second tick; runs at most one scheduled function whose time is over; runs the LIN-CP state machine every 20 ticks; the SE's `l_sch_tick` (the LIN schedule) every tick; advances the scheduler's clock |
 | pilot edge | the edge-capture interrupt, after `hal_pilot_edge_arm()` | `lincp_pilot_edge()`: from the counter values of a rising, a falling and the next rising edge, the pilot's high and low voltages (sampled 6 µs after the edge), and on the EV the period and duty |
 | sample window, about 1.3 ms | the window timer's interrupt | `lincp_pilot_window_expired()`: no edge in time means a steady pilot (no PWM); the level is sampled as it is |
 | console receive | the console UART's receive interrupt | `lincp_console_rx()`: collects a line; the main loop parses it |
-| main loop | the port's `for (;;)` loop | `lincp_main_step()`: a received console command, the scheduler's due callbacks (`process_delay_table()`), every 10 ms the pilot and proximity filters, one line of the other side's information codes if they have changed, the EV's vehicle wake line |
+| main loop | the port's `for (;;)` loop | `lincp_main_step()`: a received console command, the scheduler's countdown (`process_delay_table()`), every 10 ms the pilot and proximity filters, one line of the other side's information codes if they have changed, the EV's vehicle wake line |
 
-The **scheduler** (`scheduler.c`) is a table of 25 delayed callbacks. The tick counts time down in true milliseconds (it keeps the remainder
-of `hal_tick_period_us()`); the callbacks run from the main loop **with interrupts masked**, because the tick works on the same state machines and LIN signals, and
-a callback that the tick has cancelled meanwhile does not run. So a callback must be as short as the tick's own work. Most of the application's timing (time-outs, holds, retries, the lock's drive
+The **scheduler** (`scheduler.c`) is a table of 25 delayed functions. The tick counts true milliseconds (it keeps the remainder of `hal_tick_period_us()`), the main loop counts the
+functions' times down, and the tick runs the ones whose time is over, at most one in each tick: they work on the same state machines and LIN signals as the tick. A function that has been cancelled or
+started again meanwhile does not run. Most of the application's timing (time-outs, holds, retries, the lock's drive
 pulses) is a scheduled callback. [TIMING.md](TIMING.md) lists the timers.
 
 ## Start-up

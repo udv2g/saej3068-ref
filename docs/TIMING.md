@@ -100,6 +100,7 @@ What makes the tick long:
 * **Console text.** Every character that the tick prints costs time. Changes in the other side's information codes are printed by the main loop, a line at a time; two full lists that differ make over
   100 lines. In `many_code_changes` the pair bench has seen up to 88 characters from one tick.
 * **A restart of the control sequence**, which sets every signal and page buffer to its start value.
+* **Scheduled functions** (time-outs, holds, the lock): at most one in each tick.
 
 Nobody has measured the tick on a part. `>D:A#` shows its longest run (`tk`).
 

@@ -553,7 +553,7 @@ VARIANTS = [
     ("ev_never_sleeps_on_pwm", [("src/lin_sleep.c", "} else if (pwm && silent &&", "} else if (FALSE &&")], "sleep_on_pwm", (), ("fail", "N3")),
     ("ev_does_not_see_the_pwm_begin", [("src/lin_sleep.c", "} else if (pwm_begins && silent) {", "} else if (FALSE) {")], "sleep_on_pwm", (), ("fail", "N4")),
     ("ev_with_a_fault_sleeps_before_its_error", [("src/lin_sleep.c", "if (header && lin_cp_ev_error_sent(ch)) ask(ch);", "fall_asleep(ch, SLEEP_UNASKED);")], "internal_fault", (1,), ("fail", "no EvStatusOp = Error")),
-    ("ev_counts_pages_sent_while_asleep", [("src/lin-cp.c", "  LFC(ch, EvID);          /* and", "  /* and")], "cp_level_0_while_charging", (), ("fail", "did not begin with the first page")),
+    ("ev_counts_pages_sent_while_asleep", [("src/lin-cp.c", "  LFC(ch, EvID);          /* and", "  /* and"), ("src/lin-cp.c", "    if (EvStatusInit[ch] == Complete) on_id_frame_xmit(ch);", "    on_id_frame_xmit(ch);")], "cp_level_0_while_charging", (), ("fail", "did not begin with the first page")),
     ("ev_wakes_for_every_pause", [("include/config.h", "#define EV_UNCONDITIONAL_MAX 3 ", "#define EV_UNCONDITIONAL_MAX 100 ")], "sleep_never_let", (), ("fail", "N7")),
     ("se_offers_only_version_2", [("src/protocol_version_handler.c", "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };",
                                    "#ifdef EV_CONFIG\nconst uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#else\n"

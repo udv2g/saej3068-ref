@@ -19,7 +19,8 @@ void schedule_if_unscheduled(uint32_t, sfp, void *);
 //call this before using the items_list
 void init_delay_table(void);
 void unschedule(sfp);
-void process_delay_table(void);
+void process_delay_table(void);   /* main loop: counts the time down */
+void run_due_function(void);      /* tick: runs one function whose time is over */
 /* the tick: lincp_tick() calls this once per tick; elapsed time is kept in microseconds from hal_tick_period_us() */
 void update_delay_count(void);
 
