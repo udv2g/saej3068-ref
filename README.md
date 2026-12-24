@@ -6,7 +6,7 @@ It can also be configured for SAE J1772/IEC 61851-1 Annex A, but this is not the
 
 Initial support for SAE J3068/1 has been added as of 2/24. Preliminary support for SAE J3068/2 is added as of 11/24.  See below.  
 
-Corrections to version selection, the timeouts, restarts and the paged exchange were made as of 11/26, and Protocol Version 252 (SAE J3068/2) is no longer enabled by default.  This revision was built with CodeWarrior for both targets and run as an EV and SE pair on MC9S12G96 hardware in the one-channel configurations, at Protocol Versions 3, 2 and 252.  The EV ran on the board in `Hardware/`.  The SE ran on another MC9S12G96 board with a different pin map, so the SE pin assignments of the board in `Hardware/` were not exercised.  The two-channel configurations and the S12X target were built but not run.
+Corrections to version selection, the timeouts, restarts and the paged exchange were made as of 11/26, and Protocol Version 252 (SAE J3068/2) is no longer enabled by default.  That revision was built with CodeWarrior for both targets and run as an EV and SE pair on MC9S12G96 hardware in the one-channel configurations, at Protocol Versions 3, 2 and 252.  The EV ran on the board in `Hardware/`.  The SE ran on another MC9S12G96 board with a different pin map, so the SE pin assignments of the board in `Hardware/` were not exercised.  The two-channel configurations and the S12X target were built but not run.
 
 ---
 Hardware
@@ -215,4 +215,4 @@ Known limits:
 - When charging is not permitted, the current limits are sent as Not Available, not as 0 A (PGN 64213).  A charger that ignores missing values may keep its last limit and go on drawing current.
 - There is no network management.  The software uses its addresses without claiming them (SAE J1939-81), so it does not notice another unit with the same address.  It does not answer requests for a message, and does not refuse the ones it cannot serve (SAE J1939-21); the supply voltage message (PGN 64196) is sent every second instead of on request.
 
-The corrections made to the J1939 code as of 12/26 have been checked on a host computer only.  They have not been built with CodeWarrior or run on a CAN bus.
+The corrections made to the J1939 code as of 12/26 have been checked on a host computer.  The two-channel SE, and the two-channel EV with all three options off and with all three on, have been built with CodeWarrior for both targets.  The corrections have not been run on a board or on a CAN bus.
