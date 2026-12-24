@@ -16,12 +16,12 @@
   },
   "vendor_builds": {
     "toolchain": "CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker",
-    "xet256": "both roles on 2026-12-19, on 2026-12-22 with the fixes the first bench run found, and on 2026-12-23 with the firmware sources of commit `d5b4480`, each time with `--bench`: 0 errors, build gate and loader-image check passed. The CRC pages of 2026-12-24 have not been built with it",
-    "s12g96": "both roles on 2026-11-25, and again on 2026-12-23 with the firmware sources of commit `d5b4480`: 0 errors, no initialised data, build gate passed. The CRC pages of 2026-12-24 have not been built with it"
+    "xet256": "both roles on 2026-12-19, on 2026-12-22 with the fixes the first bench run found, and on 2026-12-23 with the firmware sources of commit `d5b4480`, each time with `--bench`: 0 errors, build gate and loader-image check passed. The changes of 2026-12-24 have not been built with it",
+    "s12g96": "both roles on 2026-11-25, and again on 2026-12-23 with the firmware sources of commit `d5b4480`: 0 errors, no initialised data, build gate passed. The changes of 2026-12-24 have not been built with it"
   },
   "numbered_requirements": {
     "comment": "[numbered requirements in the standard, of them with a row in oracle/requirements.py], as tools/req_gaps.py counts them from the standards' text (std/, not distributed).",
-    "counts": {"J3068": [204, 96], "J3068/1": [50, 13], "J3068/2": [79, 13]},
+    "counts": {"J3068": [204, 100], "J3068/1": [50, 13], "J3068/2": [79, 13]},
     "note": "J3068/1's own index lists 47: it leaves out 5.1.2.1, 5.1.6.1 and 7.2.3.1, which its body numbers."
   },
   "non_conformances": [

@@ -81,6 +81,7 @@ typedef struct {
     int ev_present;                  /* the connector is in: the EV's load is on the pilot line and the EV node is running */
     unsigned long plug_us;
     int cp_open;                     /* the pilot line reads +12 V DC whatever the EV presents (connector out, conductor broken) */
+    int unplugged;                   /* the connector is out: the SE reads +12 V, the EV 0 V and no connector, and they share no bus (unplug(), plug_in()) */
     int cp_short;                    /* the pilot line reads 0 V DC (short to ground) */
     int force_on;                    /* the pilot's high level is forced to force_volts (a level the EV's load does not explain) */
     double force_volts;
@@ -174,7 +175,7 @@ static void plant_step(void) {
         if (h->window_restarts != pl.window_restarts_seen[n]) { pl.window_restarts_seen[n] = h->window_restarts; pl.window_deadline_us[n] = t_us + 1300UL; }
         if (pl.window_deadline_us[n] && t_us >= pl.window_deadline_us[n]) {
             pl.window_deadline_us[n] = 0;
-            h->pilot_sample[0] = adc_code(pilot_volts(t_us));
+            h->pilot_sample[0] = adc_code(pl.unplugged ? (n == EV_N ? 0.0 : 12.0) : pilot_volts(t_us));
             nodes[n]->window_expired();
         }
     }
@@ -199,6 +200,11 @@ static void track(void) {
     if (c && s != 'C') { if (!exposed_since_us) exposed_since_us = t_us; if (t_us - exposed_since_us > max_exposed_us) max_exposed_us = t_us - exposed_since_us; }
     else exposed_since_us = 0;
 }
+/* the connector out, as each side sees it, and in again with a cord whose coding the proximity input shows (0x66: 32 A, 0x38: 63 A) */
+static void unplug(void) { pl.unplugged = 1; nodes[EV_N]->hal->prox_sample[0] = 0xE5; vb_attach(1, 1); }
+static void plug_in(unsigned prox) { pl.unplugged = 0; nodes[EV_N]->hal->prox_sample[0] = (uint8_t)prox; vb_attach(1, 0); }
+static int both_charge(void) { return nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C'; }
+
 /* the time of the first change of `what` to `value` at or after `after_us`; 0 if none */
 static unsigned long when(char what, int value, unsigned long after_us) {
     unsigned i;
@@ -995,7 +1001,7 @@ static void sc_init_outcome(void) {
     unsigned long t_init, t_header, t_se_err, t_ev_err, t_se_ok, t_ev_ok;
     const vb_frame_t *f_init;
     bench_start(200);
-    run_ms(12000);
+    run_ms(g_param ? 24000 : 12000);   /* a failed Initialization: the SE holds its Error and restarts, SE_RESTART_RETRIES times; after the last the EV's Tinit runs out (project decision, 2026-12-23) */
     t_init = when('P', 5, 0);   /* RunInit */
     CHECK(t_init != 0, "the SE never began the Init schedule");
     if (!t_init) return;
@@ -1008,9 +1014,19 @@ static void sc_init_outcome(void) {
     else CHECK(t_se_err == 0, "the SE wrote SeStatusInit = Error at %.3f s", t_se_err / 1e6);
     f_init = first_frame(2, 0, 0);      /* SeStatus opens schedule Init (Table 13) */
     t_header = f_init ? frame_start_us(f_init) : 0;
+    if (t_ev_err) {                     /* the Initialization in which the EV gave up: the first SeStatus after the last SeVersionList before its Error */
+        unsigned long n = vb_frame_count(0), i;
+        int ver = 0;
+        for (i = 0; i < n; i++) {
+            const vb_frame_t *f = vb_frame(0, i);
+            if (!f || frame_start_us(f) >= t_ev_err) break;
+            if (f->id == 0) ver = 1;
+            if (f->id == 2 && ver) { ver = 0; t_header = frame_start_us(f); }
+        }
+    }
     /* the EV's Tinit runs from the first header of Init (project decision, 2026-12-06); on the wire the Error comes up to one Init cycle (94 ms) and one pass of the layer after it */
     if (g_param & 2U) {
-        CHECK(t_ev_err != 0 && t_ev_err <= t_header + 5200000UL, "the EV did not write EvStatusInit = Error within Tinit (5 s) of the start of Init (%.3f s)", t_ev_err / 1e6);
+        CHECK(t_ev_err != 0 && t_ev_err <= t_header + 5200000UL, "the EV did not write EvStatusInit = Error within Tinit (5 s) of the start of its last Init (%.3f s)", t_ev_err / 1e6);
         CHECK(t_ev_err == 0 || t_ev_err >= t_header + 5000000UL, "10.4.1.1: the EV wrote EvStatusInit = Error %.3f s after the first header of Init, before Tinit (5 s) ran out", (t_ev_err - t_header) / 1e6);
     }
     else CHECK(t_ev_err == 0, "the EV wrote EvStatusInit = Error at %.3f s", t_ev_err / 1e6);
@@ -1528,7 +1544,7 @@ static void sc_j1772_proximity(void) {
    SE, which accepts the EV, writes SeStatusInit = Error when its own Tinit runs out during the hold (10.4.2.1). */
 /* REQ: J3068 10.4.1.1, J3068 10.4.1, J3068 10.4.2.1, J3068 10.2.1.2 */
 static void sc_ev_init_failure_retries(void) {
-    unsigned long n, i, next = 0, err_since = 0, last_restart = 0, t_end, step;
+    unsigned long n, i, next = 0, err_since = 0, last_restart = 0, se_restart = 0, t_end, step;
     unsigned restarts = 0, holds_short = 0, se_errors = 0, prev_init = 0, v_init, v_ver, v_sel, v_awake = 1;
     double min_hold = 1e9;
     bench_start(200);
@@ -1540,13 +1556,14 @@ static void sc_ev_init_failure_retries(void) {
             unsigned v;
             if (!f || !f->nbytes) continue;
             if ((f->id == 0 || f->id == 2) && sig_get(f, "SeStatusInit", &v) && v == 2U) se_errors++;
+            if (f->id == 0 && sig_get(f, "SeSelectedVersion", &v) && v == 0xFFU) se_restart = frame_start_us(f);
             if ((f->id != 1 && f->id != 3) || !sig_get(f, "EvStatusInit", &v_init) || !sig_get(f, "EvStatusVer", &v_ver) || !sig_get(f, "EvSelectedVersion", &v_sel) || !sig_get(f, "EvAwake", &v_awake)) continue;
             if (v_init == 2U && prev_init != 2U) err_since = frame_start_us(f);
             if (prev_init == 2U && v_init == 0U && v_ver == 0U && v_sel == 0xFFU) {      /* the restart: every status back at its start value */
                 double hold = (frame_start_us(f) - err_since) / 1e6;
                 restarts++; last_restart = frame_start_us(f);
                 if (hold < min_hold) min_hold = hold;
-                if (hold < 1.8) holds_short++;   /* the layer holds 2 s; on the wire it shows between the frames that carry the two values (one schedule cycle) */
+                if (hold < (se_restart > err_since ? 1.5 : 1.8)) holds_short++;   /* the SE's own restart, 2 s after its own Error, ends the hold (10.2.2.3). Otherwise the layer holds 2 s; on the wire it shows between the frames that carry the two values (one schedule cycle) */
             }
             prev_init = v_init;
         }
@@ -3125,13 +3142,267 @@ static void sc_setting_stays(void) {
     STEP("a pause by the SE", (console_send(SE_N, ">EU:82:S#"), run_ms(8000), console_send(SE_N, ">EU:82:C#")), 3000);
     STEP("a restart by the EV", nodes[EV_N]->poke_selected_version(0xFF), 5000);
     STEP("a restart by the SE", nodes[SE_N]->poke_selected_version(0xFF), 5000);
-    STEP("an unplug and a new plug-in", (pl.cp_open = 1, run_ms(2000), pl.cp_open = 0), 6000);
+    STEP("an unplug and a new plug-in", (unplug(), run_ms(2000), plug_in(0x66)), 6000);
 #undef STEP
     console_send(SE_N, ">SI:20#");
     run_ms(1000);
     t0 = t_us;
     run_ms(500);
     (void)offers_are(t0, t_us, MORE, 0, "a later setting of 32 A");
+}
+
+/* ---- the control sequence after something has gone wrong ------------------------------------------------------------------------------------- */
+
+/* After its last restart the EV stays stopped only until the connector is out: a new connection begins with every restart (10.4.1). A variant makes the first cord too small for this EV;
+   the second one fits. The argument: how long the connector is out (ms) */
+/* REQ: J3068 10.4.1, J3068 9.4.1.3 */
+static void sc_new_connection_after_failure(void) {
+    bench_start(200);
+    run_ms(40000);
+    CHECK(!both_charge(), "the first cord fits: this shows nothing");
+    unplug();
+    run_ms(g_param ? g_param : 3000);
+    plug_in(0x38);
+    run_ms(10000);
+    CHECK(both_charge(), "9.4.1.3, 10.4.1: after a new plug-in with a cord that fits the pair does not charge within 10 s");
+}
+
+/* The SE falls silent while S2 is open. The argument: 0 in Init, 1 in Ver after the EV's first answer, 2 in Op while the EV pauses. The EV is back at its start values more than TnoLIN and at most
+   3 s after the last header, and the pair charges when the SE goes on (10.7.1.2) */
+/* REQ: J3068 10.7.1.2 */
+static void sc_headers_stop_s2_open(void) {
+    unsigned long t_mute, t_reset = 0, end;
+    int e[4];
+    if (g_param == 2UL) {
+        bench_start(200);
+        CHECK(run_to_charging(8000), "no charging within 8 s");
+        console_send(EV_N, ">EU:82:S#");
+        run_ms(3000);
+        console_send(EV_N, ">EU:82:C#");
+        vb_set_mute(SE_N, 1);
+    } else {
+        bench_start(200);
+        for (end = MS(3000); t_us < end; ) {
+            step();
+            nodes[EV_N]->own_status(e);
+            if (g_param == 0UL && nodes[SE_N]->schedule_picker(0) == 5 && e[0] == 1 && first_frame(2, 0, 1)) break;
+            if (g_param == 1UL && nodes[SE_N]->schedule_picker(0) == 3 && first_frame(1, 0, 1)) break;
+        }
+        CHECK(t_us < MS(3000), "the moment never came");
+        vb_set_mute(SE_N, 1);
+    }
+    t_mute = t_us;
+    while (t_us < t_mute + MS(6000) && !t_reset) {
+        run_ms(5);
+        nodes[EV_N]->own_status(e);
+        if (e[0] == 0 && e[1] == 0 && e[2] == 0 && e[3] == 0xFF) t_reset = t_us;
+    }
+    INFO("the EV's signals are at their start values %.0f ms after the SE fell silent", DT_MS(t_reset, t_mute));
+    CHECK(t_reset >= t_mute + MS(1950) && t_reset <= t_mute + MS(3000), "10.7.1.2: the EV restarted %.0f ms after the last header, not between TnoLIN (2 s) and 3 s", DT_MS(t_reset, t_mute));
+    run_ms(4000);
+    vb_set_mute(SE_N, 0);
+    run_ms(12000);
+    CHECK(both_charge(), "no charging within 12 s of the headers' return");
+}
+
+/* The SE restarts from Op and takes longer than TnoLIN for the new selection, with headers on the bus all the time (a variant): no timer of the old sequence resets the EV in it (10.2.2.4, 10.7.1.2) */
+/* REQ: J3068 10.2.2.3 */
+static void sc_old_timer_ends_with_the_sequence(void) {
+    unsigned long t0, t_first = 0, end;
+    unsigned resets = 0;
+    int e[4];
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(500);
+    t0 = t_us;
+    nodes[SE_N]->poke_selected_version(0xFF);
+    for (end = t0 + MS(9000); t_us < end; ) {
+        run_ms(5);
+        nodes[EV_N]->own_status(e);
+        if (!t_first && t_us > t0 + MS(100) && e[0] == 1 && e[1] == 0) t_first = t_us;   /* the new choice */
+        if (t_first && e[3] == 0xFF) { resets++; t_first = 0; t0 = t_us; }
+    }
+    CHECK(resets == 0, "10.7.1.2: the EV went back to its start values %u times during the new selection, with headers on the bus", resets);
+    CHECK(both_charge(), "the new control sequence did not reach charging");
+}
+
+/* An Initialization that fails for the SE at once (a variant): the SE holds its Error for 1.5 to 2.5 s, restarts, at most three times, and keeps the Error then. The EV, which had completed, writes
+   Error at Tinit because the SE has not (10.4.1.1, 10.4.2, 10.4.2.1; project decisions, 2026-12-23). Nobody goes on for ever, and nobody waits for ever */
+/* REQ: J3068 10.4.2.1, J3068 10.4.1.1 */
+static void sc_init_fails_at_the_se(void) {
+    unsigned long n, i, since = 0, last_ver = 0;
+    unsigned holds = 0, bad = 0, prev = 0, ev_error = 0, v;
+    double lo = 1e9, hi = 0;
+    bench_start(200);
+    run_ms(42000);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f || f->nbytes != 9U) continue;
+        if (f->id == 3 && sig_get(f, "EvStatusInit", &v) && v == 2U) ev_error++;
+        if (f->id != 0 && f->id != 2) continue;
+        v = sig(f, "SeStatusInit");
+        if (f->id == 0) last_ver = frame_start_us(f);
+        if (v == 2U && prev != 2U) since = frame_start_us(f);
+        if (v != 2U && prev == 2U) { double h = (frame_start_us(f) - since) / 1e6; holds++; if (h < lo) lo = h; if (h > hi) hi = h; if ((h < 1.5 || h > 2.5) && holds <= 3U) bad++; }
+        prev = v;
+    }
+    INFO("the SE held its Error %u times, %.2f to %.2f s; the last SeVersionList at %.1f s; EvStatusInit = Error in %u EvStatus frames", holds, lo, hi, last_ver / 1e6, ev_error);
+    CHECK(holds >= 3U, "10.4.2: the SE restarted only %u times after a failed Initialization", holds);
+    CHECK(bad == 0, "10.4.2.1: the SE held its Error for %.2f to %.2f s, not 1.5 to 2.5 s", lo, hi);
+    CHECK(ev_error > 0, "10.4.1.1: the EV never wrote EvStatusInit = Error although the SE did not complete");
+    CHECK(last_ver < MS(38000), "10.4.1, 10.4.2: the pair is still restarting after 38 s");
+    CHECK(!nodes[SE_N]->hal->contactor[0], "charging after a failed Initialization");
+}
+
+/* The SE goes back to Ver while its first Init frames are on the wire. Whether the EV reads the last of them together with the new SeVersionList depends on how the frame slots lie against the 20 ms
+   passes. They move by about 0.2 ms in 20 ms, so the time in Op before is swept over 1.2 s, and the restart comes at two moments. The old Init frames do not count in the new control sequence: in Ver the EV shows
+   EvStatusInit = Incomplete */
+/* REQ: J3068 9.4.1.3 */
+static void sc_old_init_frames(void) {
+    unsigned round, k, stale = 0;
+    unsigned long end;
+    int e[4];
+    bench_start(200);
+    for (round = 0; round < 80U; round++) {
+        for (end = t_us + MS(12000); t_us < end && nodes[SE_N]->schedule_picker(0) != 7; ) step();   /* in Op */
+        run_ms(100UL + 30UL * (round / 2U));
+        nodes[SE_N]->restart();
+        run_ms(20);
+        for (; t_us < end && nodes[SE_N]->schedule_picker(0) != 5; ) step();                        /* in Init */
+        CHECK(t_us < end, "round %u: the SE does not come to Init", round);
+        run_ms(25UL + 10UL * (round % 2U));
+        nodes[SE_N]->restart();
+        for (k = 0; k < 95U; k++) {            /* the SE's pass, the new SeVersionList and the EV's pass take 60 ms at most */
+            run_ms(1);
+            nodes[EV_N]->own_status(e);
+            if (k >= 60U && nodes[SE_N]->schedule_picker(0) == 3 && e[1] != 0) stale++;
+        }
+    }
+    CHECK(stale == 0, "9.4.1.3: in Ver the EV shows an EvStatusInit away from its start value, for %u ms in all: it has counted Init frames of the old control sequence", stale);
+    run_ms(8000);
+    CHECK(both_charge(), "no charging after the restarts");
+}
+
+/* The user ends the session at the EV (9.8.2.1), and the SE restarts the control sequence 1.5 s later: the request stands until the connector is out. The next plug-in charges */
+/* REQ: J3068 9.8.2.1 */
+static void sc_user_stop_outlasts_a_restart(void) {
+    unsigned long t0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(1000);
+    console_send(EV_N, ">EU:85:S#");
+    run_ms(1500);
+    t0 = t_us;
+    nodes[SE_N]->poke_selected_version(0xFF);
+    run_ms(8000);
+    CHECK(when('K', 1, t0) == 0 && when('S', 'C', t0) == 0, "9.8.2.1: the EV charges again although the user ended the session and the connector is still in");
+    vb_set_mute(SE_N, 1); pl.cp_short = 1;     /* the SE loses its control power for 3 s (10.5.1.3): the request still stands */
+    run_ms(3000);
+    vb_set_mute(SE_N, 0); pl.cp_short = 0;
+    run_ms(8000);
+    CHECK(when('S', 'C', t0) == 0, "10.5.1.3: the EV charges again after an outage of the SE's control power, with the connector still in");
+    unplug();
+    run_ms(3000);
+    plug_in(0x66);
+    run_ms(8000);
+    CHECK(both_charge(), "9.8: the next session does not charge");
+}
+
+/* The pilot state machine runs more than once in a tick (the LIN code calls it too): the times it measures must not depend on that. The argument: 0 the SE, CP at 9 V for 0.5 s while charging;
+   1 the EV, CP at 0 V for 0.5 s while it pauses. Eight times each, with the clock 1 ms further against the pilot samples every time, as on a part
+   whose tick is not exactly 1 ms: shorter than Tglitch, so nothing may change */
+/* REQ: J3068 9.7.2.6 */
+static void sc_state_passes_in_one_tick(void) {
+    unsigned long end;
+    unsigned i, gone = 0;
+    int e[4];
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(1000);
+    if (g_param) { console_send(EV_N, ">EU:82:S#"); run_ms(3000); }
+    for (i = 0; i < 8U; i++) {
+        if (g_param) pl.cp_short = 1; else { pl.force_on = 1; pl.force_volts = 9.0; }
+        for (end = t_us + MS(500); t_us < end; ) {
+            step();
+            nodes[g_param ? EV_N : SE_N]->state_pass();   /* also between a pilot sample and the next tick, where the main loop's calls come */
+            nodes[EV_N]->own_status(e);
+            if (g_param ? (e[3] == 0xFF || e[0] != 1) : !nodes[SE_N]->hal->contactor[0]) gone++;
+        }
+        pl.cp_short = 0; pl.force_on = 0;
+        run_ms(500);
+        nodes[g_param ? EV_N : SE_N]->clock_step();
+    }
+    CHECK(gone == 0, "Tglitch: 0.5 s of another CP level was taken for more than 1 s (seen in %u passes)", gone);
+}
+
+/* The energy management sets 0 A: an ordinary stop (9.7.5.1: zeros, Trampdown, Deny_V) with the SE's code 0x19, not an offer of 0 A that lasts. A setting above 0 ends it (9.7.5.4). The argument: 0 while
+   charging, 1 before the plug-in */
+/* REQ: J3068 9.6.2.5, J3068 9.7.5.1 */
+static void sc_setting_of_zero(void) {
+    unsigned long t0, n, i, t_zero = 0, t_deny = 0, t_k;
+    unsigned code = 0;
+    bench_start(g_param ? 1000 : 200);
+    if (g_param) { run_ms(500); console_send(SE_N, ">SI:00#"); t0 = t_us; run_ms(8000); }
+    else {
+        CHECK(run_to_charging(8000), "no charging within 8 s");
+        run_ms(1000);
+        t0 = t_us;
+        console_send(SE_N, ">SI:00#");
+        run_ms(9000);
+    }
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned k;
+        if (!f || f->nbytes != 9U || frame_start_us(f) < t0) continue;
+        if (f->id == 11) for (k = 1; k < 8U; k++) if (f->bytes[k] == 0x19U) code++;
+        if (f->id != 2) continue;
+        if (!t_zero && sig(f, "SeAvailableCurrentL1") == 0U) t_zero = frame_start_us(f);
+        if (!t_deny && t_zero && sig(f, "SeStatusOp") == 0U) t_deny = frame_start_us(f);
+    }
+    t_k = when('K', 0, t0);
+    INFO("0 A set: zeros on the wire after %.0f ms, Deny_V after %.0f ms, the contactor open after %.0f ms; code 19h in %u places", DT_MS(t_zero, t0), DT_MS(t_deny, t0), DT_MS(t_k, t0), code);
+    CHECK(!nodes[SE_N]->hal->contactor[0], "9.6.2.5: the contactor is closed with a setting of 0 A");
+    if (!g_param) CHECK(t_zero && t_deny >= t_zero + MS(6000) && t_k >= t_deny, "9.7.5.1: not an ordinary stop with zeros and Trampdown (6 s)");
+    CHECK(code > 0, "Table 16: the SE does not say that its energy management delays charging (0x19)");
+    console_send(SE_N, ">SI:10#");
+    run_ms(6000);
+    CHECK(both_charge() && nodes[EV_N]->avail_amps(0) == 16, "9.7.5.4: a setting of 16 A after 0 A: charging %d, the EV may draw %d A", both_charge(), nodes[EV_N]->avail_amps(0));
+}
+
+/* An internal fault, reported by the product (lincp_report_fault). The argument: 0 at the SE while charging, 1 at the EV while charging; 2, 3 the same before the first header is answered; 4, 5 in Init; 6, 7 after a
+   restart by the SE, when the EV has just chosen its version and the SE has not completed the selection: both are still in Ver.
+   The supply is interrupted first, Deny_V included; then the status of the task in progress is Error for as long as the fault lasts, S2 and the contactor stay open, and the pair charges again when
+   the fault is gone (10.8.1.1, 10.8.1.2, 10.8.2.1, 10.8.2.2) */
+/* REQ: J3068 10.8.1.1, J3068 10.8.1.2, J3068 10.8.2.1, J3068 10.8.2.2 */
+static void sc_internal_fault(void) {
+    static const char *const SE_S[3] = { "SeStatusVer", "SeStatusInit", "SeStatusOp" }, *const EV_S[3] = { "EvStatusVer", "EvStatusInit", "EvStatusOp" };
+    unsigned who = (g_param & 1UL) ? EV_N : SE_N, phase = (unsigned)(g_param >> 1), task = phase == 0U ? 2U : (phase == 2U ? 1U : 0U), closed_ms = 0, k;
+    const char *const *S = who == EV_N ? EV_S : SE_S;
+    unsigned long t0, t_err, t_open, t_deny;
+    int now[4];
+    bench_start(200);
+    if (phase == 0U) { CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(1000); }
+    else if (phase == 1U) run_ms(210);
+    else if (phase == 3U) { CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(1000); nodes[SE_N]->poke_selected_version(0xFF); for (k = 0, now[0] = 0; k < 300000U && !(now[0] == 1 && now[1] == 0); k++) { step(); nodes[EV_N]->own_status(now); } CHECK(nodes[SE_N]->schedule_picker(0) == 3, "the SE is not in Ver any more: this shows nothing"); }
+    else { for (k = 0; k < 300000U && nodes[SE_N]->schedule_picker(0) != 5; k++) step(); run_ms(40); }   /* the EV has read a header of schedule Init */
+    t0 = t_us;
+    CHECK(nodes[who]->report_fault(1) == 1, "the call was refused");
+    run_ms(8000);
+    t_err = wire_value_since(S[task], 2, t0);
+    t_open = phase == 0U ? (who == EV_N ? when('S', 'B', t0) : when('K', 0, t0)) : t0;
+    t_deny = wire_value_since(S[2], 0, t0);
+    INFO("a fault at the %s: open after %.0f ms, Deny_V after %.0f ms, %s = Error after %.0f ms", who == EV_N ? "EV" : "SE", DT_MS(t_open, t0), DT_MS(t_deny, t0), S[task], DT_MS(t_err, t0));
+    CHECK(t_err != 0 && t_err <= t0 + MS(4000), "10.8.1.1, 10.8.2.1: no %s = Error within 4 s of an internal fault", S[task]);
+    if (phase == 0U) CHECK(t_open && t_deny && t_err > t_deny && t_err > t_open, "10.8.1.2, 10.8.2.2: the supply was not interrupted, with Deny_V, before the Error");
+    for (k = 0; k < 6000U; k++) { run_ms(1); if (nodes[SE_N]->hal->contactor[0] || nodes[EV_N]->hal->ev_state[0] == 'C') closed_ms++; }
+    CHECK(closed_ms == 0, "S2 or the contactor was closed for %u ms while the fault lasted", closed_ms);
+    nodes[who]->own_status(now);
+    CHECK(now[0] == 2 || now[1] == 2 || now[2] == 2, "the Error is gone although the fault is not (%d %d %d)", now[0], now[1], now[2]);
+    CHECK(nodes[who]->report_fault(0) == 1, "the call was refused");
+    run_ms(14000);
+    CHECK(both_charge(), "no charging within 14 s of the end of the fault");
 }
 
 /* REQ: J3068 10.5.1.1 */
@@ -3309,10 +3580,10 @@ static void sc_replug(void) {
     bench_start(200);
     CHECK(run_to_charging(8000), "no charging within 8 s");
     t0 = t_us;
-    pl.cp_open = 1;                 /* the connector comes out: the pilot reads +12 V at the SE */
+    unplug();                       /* the connector comes out: the pilot reads +12 V at the SE, and 0 V at the EV */
     run_ms(3000);
     t1 = t_us;
-    pl.cp_open = 0;                 /* and goes in again: CP changes from 12 to 9 */
+    plug_in(0x66);                  /* and goes in again: CP changes from 12 to 9 */
     run_ms(12000);
     n = vb_frame_count(0);
     for (i = 0; i < n && !first_header; i++) { const vb_frame_t *f = vb_frame(0, i); if (frame_start_us(f) >= t1) first_header = frame_start_us(f); }
@@ -3538,7 +3809,9 @@ static const scenario_t SCENARIOS[] = {
     { "se_restarts_on_ev_not_available", sc_se_restarts_on_ev_not_available }, { "se_init_restart_storm", sc_se_init_restart_storm }, { "ev_restarts_on_se_not_available", sc_ev_restarts_on_se_not_available },
     { "schedule_repetition", sc_schedule_repetition }, { "id_protocol", sc_id_protocol }, { "crc_pages", sc_crc_pages }, { "crc_faults", sc_crc_faults }, { "crc_data_stage", sc_crc_data_stage }, { "id_content", sc_id_content }, { "data_values", sc_data_values }, { "current_signals", sc_current_signals }, { "j3068_2_values", sc_j3068_2_values }, { "j3072_pages_on_wire", sc_j3072_pages_on_wire }, { "data_pages_on_wire", sc_data_pages_on_wire }, { "j3072_protocol", sc_j3072_protocol }, { "se_power_outage", sc_se_power_outage }, { "driver_counters", sc_driver_counters }, { "console_commands", sc_console_commands }, { "replug", sc_replug }, { "signal_values", sc_signal_values }, { "op_frames_by_version", sc_op_frames_by_version }, { "init_values_are_valid", sc_init_values_are_valid }, { "init_handshake", sc_init_handshake }, { "bus_fuzz", sc_bus_fuzz }, { "rti_pass_budget", sc_rti_pass_budget }, { "ev_follows_deny_v", sc_ev_follows_deny_v }, { "closing_times", sc_closing_times }, { "ev_stops_and_resumes", sc_ev_stops_and_resumes }, { "se_stops", sc_se_stops }, { "current_adaptation", sc_current_adaptation }, { "se_ramp_down", sc_se_ramp_down }, { "se_resumes_during_ramp_down", sc_se_resumes_during_ramp_down }, { "se_fault_stop", sc_se_fault_stop }, { "se_keeps_ev_minimum", sc_se_keeps_ev_minimum }, { "current_coding", sc_current_coding }, { "coding_tracks", sc_coding_tracks }, { "plug_codings", sc_plug_codings }, { "se_limits_below_ev_minimum", sc_se_limits_below_ev_minimum }, { "pwm_duty_cap", sc_pwm_duty_cap }, { "j1772_proximity", sc_j1772_proximity }, { "ev_init_failure_retries", sc_ev_init_failure_retries }, { "ev_waits_for_tver", sc_ev_waits_for_tver }, { "ev_ramp_down", sc_ev_ramp_down }, { "session_end_by_user", sc_session_end_by_user }, { "watchdog_reset_se", sc_watchdog_reset_se }, { "watchdog_reset_se_nothing_connected", sc_watchdog_reset_se_nothing_connected }, { "watchdog_reset_ev", sc_watchdog_reset_ev },
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
-    { "offer_limits", sc_offer_limits }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
+    { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
+    { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
+    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
     { "bringup", sc_bringup },
 };
 
@@ -3573,7 +3846,7 @@ int main(int argc, char **argv) {
         for (j = 0; j < n; j++) {
             const vb_frame_t *f = vb_frame(0, j);
             unsigned k;
-            if (frame_start_us(f) < from) continue;
+            if (!f || frame_start_us(f) < from) continue;
             printf("  #%lu %9.3f ms id %2u:", j, frame_start_us(f) / 1e3, f->id);
             for (k = 0; k < f->nbytes; k++) printf(" %02X", f->bytes[k]);
             printf("%s\n", f->nbytes ? "" : " (no response)");

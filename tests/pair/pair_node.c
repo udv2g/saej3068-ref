@@ -6,6 +6,7 @@
  */
 #include "pair_node.h"
 #include "lincp.h"
+#include "scheduler.h"
 #include "lin-cp.h"
 #include "ids_handler.h"
 #include "globals.h"
@@ -343,6 +344,39 @@ static int n_set_fixed_load(int needs) {
 #endif
 }
 
+static void n_own_status(int o[4]) {
+#ifdef ROLE_EV
+    o[0] = (int)l_u8_rd_LI0_EvStatusVer_EvStatus(); o[1] = (int)l_u8_rd_LI0_EvStatusInit_EvStatus(); o[2] = (int)l_u8_rd_LI0_EvStatusOp_EvStatus(); o[3] = (int)l_u8_rd_LI0_EvSelectedVersion_EvStatus();
+#else
+    o[0] = (int)l_u8_rd_LI0_SeStatusVer_SeStatus(); o[1] = (int)l_u8_rd_LI0_SeStatusInit_SeStatus(); o[2] = (int)l_u8_rd_LI0_SeStatusOp_SeStatus(); o[3] = (int)l_u8_rd_LI0_SeSelectedVersion_SeStatus();
+#endif
+}
+
+static void n_state_pass(void) {
+#ifdef ROLE_EV
+    DetermineEvState(0, NO_CODE);
+#else
+    DetermineEvseState(0, NO_CODE);
+#endif
+}
+
+static void n_clock_step(void) { update_delay_count(); }
+
+static void n_restart(void) {
+#ifndef ROLE_EV
+    SchedulePicker[0] = StartVer;
+#endif
+}
+
+static int n_report_fault(int fault) {
+#ifdef LINCP_REPORT_FAULT
+    return lincp_report_fault(0, fault != 0) ? 1 : 0;
+#else
+    (void)fault;
+    return 0;                         /* a layer without the call */
+#endif
+}
+
 static int n_pwm_duty_for(unsigned amps) {
 #ifdef ROLE_EV
     (void)amps;
@@ -363,6 +397,6 @@ static int n_pwm_duty_for(unsigned amps) {
 #endif
 
 const pair_node_t *PAIR_NODE_GETTER(void) {
-    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_pwm_duty_for };
+    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_own_status, n_state_pass, n_clock_step, n_restart, n_report_fault, n_pwm_duty_for };
     return &node;
 }

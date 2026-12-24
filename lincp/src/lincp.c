@@ -160,6 +160,16 @@ bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps) {
 #endif
 }
 
+bool lincp_report_fault(uint8_t ch, bool fault) {
+  if (ch > 1U) return FALSE;
+  if (fault) {
+    disable_desire_to_charge(ch, CHARGING_DISABLED_ERROR);
+  } else {
+    enable_desire_to_charge(ch, CHARGING_DISABLED_ERROR);
+  }
+  return TRUE;
+}
+
 bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min) {
 #ifdef EV_CONFIG
   if (ch > 1U) return FALSE;

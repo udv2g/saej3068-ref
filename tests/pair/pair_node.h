@@ -40,6 +40,11 @@ typedef struct {
     int (*set_fixed_load)(int needs);         /* EV: lincp_ev_set_fixed_load(0, needs), 1 if taken; SE, or a layer without it: 0 / -1 */
     void (*poke_info_page)(unsigned page, const unsigned char entry[6]);   /* write the node's own information-code page signals (EvInfoList or SeInfoList), as a peer with a list of its own would */
     int (*cert_time_rx)(const char *std_name, unsigned long long *v);      /* 1: the certification time the layer holds as received from the peer; 0: not a time of the peer's */
+    void (*own_status)(int out[4]);           /* the node's own status signals as it would send them now: Ver, Init, Op, selected version */
+    void (*state_pass)(void);                 /* one more pass of the pilot state machine in the same tick, as the LIN code makes them */
+    void (*clock_step)(void);                 /* the scheduler's clock goes on by one tick more: another phase between it and the pilot samples */
+    void (*restart)(void);                    /* SE: the control sequence starts over at its next pass, as after any reason of its own */
+    int (*report_fault)(int fault);           /* lincp_report_fault(0, fault): 1 if taken */
     int (*pwm_duty_for)(unsigned amps);       /* SE: the PWM duty (%) evse_set_c() gives a request of `amps` on a copy of channel 0's state (nothing of the node changes); EV: -1 */
 } pair_node_t;
 

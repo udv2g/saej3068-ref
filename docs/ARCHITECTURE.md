@@ -115,7 +115,7 @@ sequenceDiagram
     Note over SE,EV: EvStatusOp = Permit_V and CP level 6 in schedule Op, so the SE closes the contactor within TSEclose (3 s) (9.7.2.5)
     EV->>SE: EvPresentCurrents: EvPresentCurrentX
     Note over SE,EV: ID and data pages (Op3, Op252), certification pages (Op252), SeInfoList and EvInfoList in every schedule
-    Note over SE,EV: TnoLIN (2 s): the EV rearms it on every header once Init is complete, the SE on every EV response after the first
+    Note over SE,EV: TnoLIN (2 s): the EV rearms it on every header, the SE on every EV response after the first
 ```
 
 | Step | Where in `lincp/` |
@@ -149,7 +149,7 @@ stateDiagram-v2
     Ver --> Init: the EV's choice is supported and EvStatusVer = Complete
     Init --> Op: every EV Init frame compatible and EvStatusInit = Complete
     Ver --> Ver: restart after SeStatusVer = Error held 2 s, or TnoLIN after the EV's first response
-    Init --> Ver: restart when EvSelectedVersion or EvStatusVer changes, when the EV completes after SeStatusInit = Error, or on TnoLIN
+    Init --> Ver: restart when EvSelectedVersion or EvStatusVer changes, after SeStatusInit = Error held 2 s (at most 3 times), or on TnoLIN
     Op --> Ver: restart when EvSelectedVersion, EvStatusVer or EvStatusInit changes, or on TnoLIN (currents 0, Deny_V)
     Ver --> Idle: stopLIN (pilot.c, SE states A0 and B1)
     Init --> Idle: stopLIN
@@ -179,17 +179,23 @@ stateDiagram-v2
     Chosen --> Hold: Tver runs out before the SE completes, EvStatusVer = Error
     InInit --> InitOK: the SE's ratings suit the EV, EvStatusInit = Complete
     InInit --> Hold: Tinit runs out, EvStatusInit = Error
+    InitOK --> Hold: Tinit runs out before the SE completes, EvStatusInit = Error
+    Chosen --> Wait: TnoLIN, start values
+    InInit --> Wait: TnoLIN, start values
+    InitOK --> Wait: TnoLIN, start values
     InInit --> Chosen: SeVersionList again (the SE restarted), Tinit cancelled, the choice kept
     InitOK --> EvOp: SeStatusInit = Complete
     InitOK --> Wait: SeVersionList again (the SE restarted), start values
     Hold --> Wait: every signal to its start value (the restart request), at most 3 times per connection
     Hold --> Stopped: after the third restart
-    Stopped --> Wait: CP level 0 ends the connection
+    Stopped --> Wait: the connector is out (CP level 0 and proximity)
     EvOp --> Wait: SeVersionList again (the SE restarted), or TnoLIN (2 s without a header, S2 opens), start values
 ```
 
 The EV's Tinit starts at the first header of schedule Init, not when the EV chooses the version in Ver, and a SeVersionList cancels it
-([CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard), the reading of 2026-12-06).
+([CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard), the reading of 2026-12-06). It runs until both sides have completed. CP level 0 for longer than
+Tglitch leads from every state to "waits for SeVersionList", with start values (9.4.1.3), but for "stopped", which needs the connector out. An internal
+fault with S2 open holds the EV where it is, with Error in the status of the task in progress.
 
 ## The LIN configuration
 

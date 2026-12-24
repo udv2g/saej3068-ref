@@ -27,7 +27,7 @@ the command applies to channel A. Fields are fixed width: `>SI:20#` is valid, `>
 |---|---|---|
 | `>EU:hh:S#`, `>EU:hh:S:B#` | both | **stop**: set the charge-disable cause `hh` (below); the node stops charging for that reason |
 | `>EU:hh:C#`, `>EU:hh:C:B#` | both | clear the cause `hh`; the node may charge again once no cause is left |
-| `>SI:hh#`, `>SI:hh:B#` | SE | the current the SE may offer, `hh` amperes on every conductor (an energy-management request). `>SI:20#` is 32 A |
+| `>SI:hh#`, `>SI:hh:B#` | SE | the current the SE may offer, `hh` amperes on every conductor (an energy-management request). `>SI:20#` is 32 A; `>SI:00#` is an ordinary stop, until a setting above 0 |
 | `>SI:h1:h2:h3:h4#`, `>SI:h1:h2:h3:h4:B#` | SE | the same per conductor: L1, L2, L3, N. The PWM offer is the smallest of the four |
 | `>IC:hh:S#`, `>IC:hh:S:B#` | both | set information code `hh` in this node's information list |
 | `>IC:hh:P#` | both | set it as a priority code |
@@ -41,9 +41,9 @@ Charge-disable causes for `>EU:`:
 |---|---|---|
 | `81` | sleeping | ordinary stop: ramp-down, then Deny_V |
 | `82` | on request (the user, or energy management) | ordinary stop: ramp-down, then Deny_V |
-| `83` | error | at once |
-| `84` | residual current device tripped | at once |
-| `85` | unlock requested (the EV's user ends the session) | ordinary stop: ramp-down, then Deny_V |
+| `83` | internal fault (`lincp_report_fault`): once the supply is off, the status of the task in progress is Error until the cause is cleared | at once |
+| `84` | residual current device tripped; shown as Error like `83` | at once |
+| `85` | unlock requested (the EV's user ends the session); on the EV it stands until the connector is out | ordinary stop: ramp-down, then Deny_V |
 
 On the EV, any cause makes it write EvStatusOp = Deny_V and open S2. Information codes are the values of J3068 Table 15 (EV) and Table 16 (SE);
 `lincp/include/info_codes.h` names them.

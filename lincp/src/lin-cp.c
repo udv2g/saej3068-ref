@@ -87,6 +87,22 @@ static void se_fixed_load_check(uint8_t ch) {
     enable_desire_to_charge(ch, CHARGING_DISABLED_FIXED_LOAD);
   }
 }
+
+/* The energy management's setting is 0 A on every line contact: an ordinary stop (9.7.5.1: zeros, Trampdown, Deny_V), not an offer of 0 A that lasts, which 9.6.2.5 does not allow below
+   EvMinCurrentX. The SE says why (Table 16, 0x19) and supplies again when the setting allows it (9.7.5.4). */
+static bool setting_0[2];
+static void se_setting_check(uint8_t ch) {
+  bool zero = (bool)((evse_state[ch].set_c.C1_L1 == 0U) && (evse_state[ch].set_c.C2_L2 == 0U) && (evse_state[ch].set_c.C3_L3 == 0U));
+  if (zero == setting_0[ch]) return;
+  setting_0[ch] = zero;
+  if (zero) {
+    disable_desire_to_charge(ch, CHARGING_DISABLED_SETTING_0);
+    (void)set_priority_info_code(ch, SEINFOENTRY_EMS_CHARGING_DELAYED);
+  } else {
+    enable_desire_to_charge(ch, CHARGING_DISABLED_SETTING_0);
+    (void)clear_info_code(ch, SEINFOENTRY_EMS_CHARGING_DELAYED);
+  }
+}
 #endif
 //do not use
 //l_u8 SeAvailableAmpsL1 = 254, SeAvailableAmpsL2 = 254, SeAvailableAmpsL3 = 254, l_u8 SeAvailableAmpsN = 254;
@@ -217,6 +233,11 @@ static void ev_selection_failed(uint8_t ch, bool in_init) {
   schedule_and_reset(EV_FAIL_HOLD, fail_hold_end(ch), NULL);
 }
 
+/* J3068 10.8.1.1: an internal fault with S2 open shows as Error in the status of the task in progress, for as long as it lasts. The selection and the Initialization stand still
+   meanwhile (no Tver, no Tinit: it is no failed negotiation), and end with a restart when the fault is gone. In Op the status goes back to Deny_V or Permit_V */
+enum { FAULT_NOT_SHOWN = 0, FAULT_IN_VER, FAULT_IN_INIT, FAULT_IN_OP };
+static uint8_t fault_shown[2];
+
 static void ev_fail_hold_end(uint8_t ch) {
   fail_holding[ch] = FALSE;
   if (fail_retries[ch] < EV_RESTART_RETRIES) {
@@ -342,6 +363,7 @@ void InitializeLINvariables(uint8_t ch) {
 #endif
 
 void __op_timeout(uint8_t ch)  {
+  if (fail_holding[ch] || fail_stopped[ch]) return;   /* 10.7.1.2: S2 is open. The Error's own time ends with start values; after the last retry the EV has asked for sleep */
   SeAvailAmps[ch].pwm   = 0;
   SeAvailAmps[ch].C1_L1 = 0;
   SeAvailAmps[ch].C2_L2 = 0;
@@ -351,6 +373,7 @@ void __op_timeout(uint8_t ch)  {
   LW(ch, l_u8, EvStatusOp, EvStatusOp[ch]);
   DetermineEvState(ch, BSC_TIMEOUT); // Also need to clear variables to request to get back to Ver
   schedule_if_unscheduled(CONNECTION_CLEAR_TIME, clear_last_connection(ch), NULL);    //Don't tell the next station about this one's failures
+  unschedule(version_timeout(ch));   /* 9.4.1.3: the next header begins a new selection */
   InitializeLINvariables(ch);
   (void)set_priority_info_code(ch, EVINFOENTRY_NO_LIN);
   //PrintConsoleString("\r\n  LIN Timeout in Op schedule \t",0);
@@ -367,6 +390,46 @@ uint32_t op_timeoutB(void * a)  {
 }
 
 #define op_timeout(x) ((x) ? op_timeoutB : op_timeoutA)
+
+/* CP level 0 (pilot.c): the control sequence is over. No timer of it runs on, no frame of it counts in the next one, every signal is at its start value */
+void lin_cp_ev_start_values(uint8_t ch) {
+  unschedule(op_timeout(ch));
+  unschedule(version_timeout(ch));
+  unschedule(fail_hold_end(ch));
+  fail_holding[ch] = FALSE;
+  fault_shown[ch] = FAULT_NOT_SHOWN;
+  LFC(ch, SeVersionList);
+  LFC(ch, SeStatus);
+  LFC(ch, SeNomVoltages);
+  LFC(ch, SeMaxCurrents);
+  SeAvailAmps[ch].pwm = SeAvailAmps[ch].C1_L1 = SeAvailAmps[ch].C2_L2 = SeAvailAmps[ch].C3_L3 = SeAvailAmps[ch].C4_N = 0;
+  InitializeLINvariables(ch);
+}
+
+static void show_fault(uint8_t ch) {
+  if (!charging_fault_p(ch) || ev_s2_closed_p(ch)) {      /* 10.8.1.2: with S2 closed the supply ends first, as in 9.7.4 */
+    if (fault_shown[ch] == FAULT_IN_VER || fault_shown[ch] == FAULT_IN_INIT) InitializeLINvariables(ch);   /* the fault is gone: a restart (10.2.1.2) */
+    fault_shown[ch] = FAULT_NOT_SHOWN;
+    return;
+  }
+  if (LFT(ch, SeVersionList) && fault_shown[ch] != FAULT_IN_VER) {   /* the SE is in Ver: the other statuses at their start values */
+    if (fault_shown[ch] != FAULT_NOT_SHOWN || EvStatusInit[ch] != Incomplete) InitializeLINvariables(ch);
+    EvStatusVer[ch] = Incomplete;
+  }
+  if (EvStatusInit[ch] == Complete && SeStatusInit[ch] == Complete) {
+    fault_shown[ch] = FAULT_IN_OP;                        /* EvStatusOp is written at the end of the pass */
+  } else if (EvStatusVer[ch] == Complete && SeStatusVer[ch] == Complete) {   /* both have completed Ver. With its own choice only, the EV is still in it */
+    fault_shown[ch] = FAULT_IN_INIT;
+    EvStatusInit[ch] = Error2bit;
+    LW(ch, l_u8, EvStatusInit, EvStatusInit[ch]);
+  } else {
+    fault_shown[ch] = FAULT_IN_VER;
+    EvStatusVer[ch] = Error2bit;
+    LW(ch, l_u8, EvStatusVer, EvStatusVer[ch]);
+  }
+  unschedule(version_timeout(ch));
+  unschedule(init_timeout(ch));
+}
 
 void verify_comm_ver(uint8_t ch, uint8_t received_ver, bool op)  {
   if (SeCommVer[ch] != received_ver)  {
@@ -451,9 +514,7 @@ void InitChecks(uint8_t ch) {
     initComplete = FALSE;
   }
 
-  if (initComplete) {
-    fail_retries[ch] = 0;      /* Init succeeded: a later failure counts its retries afresh */
-    unschedule(init_timeout(ch));
+  if (initComplete) {          /* Tinit runs on until the SE has completed too (10.4.1.1; project decision, 2026-12-23) */
     EvStatusInit[ch] = Complete;
     LW(ch, l_u8, EvStatusInit, EvStatusInit[ch]);
   }
@@ -464,8 +525,14 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 #pragma MESSAGE DISABLE C2705
 #endif
   uint8_t chosen_pver = NotAvail_8bit;
+  l_u16 lin_word = (ch) ? l_ifc_read_status(LI1) : l_ifc_read_status(LI0);   /* read once a pass: reading it resets it */
 
-  if (LFT(ch, SeVersionList) && (fail_holding[ch] || fail_stopped[ch])) {   /* holding an Error, or stopped: no new selection, no new Tver */
+  /* 10.7.1.1, 10.7.1.2: TnoLIN counts from the last header, whichever frame and in every schedule: the core's status word (read-reset, LIN 2.2A 7.2.5.8) shows a processed frame since
+     the last pass. A header after a restart starts it again, so nothing of the old sequence is left in it */
+  if (lin_word & 0x0003U) schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
+  show_fault(ch);
+
+  if (LFT(ch, SeVersionList) && (fail_holding[ch] || fail_stopped[ch] || fault_shown[ch])) {   /* holding an Error, or stopped: no new selection, no new Tver */
     LW(ch, l_u8, EvStatusVer, EvStatusVer[ch]);
   } else if (LFT(ch, SeVersionList)) {
     //LFC(ch, SeVersionList);
@@ -483,6 +550,12 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     SeStatusInit[ch]          = LR(ch, l_u8, SeStatusInit_SeVersionList);
     SeStatusOp[ch]            = LR(ch, l_u8, SeStatusOp_SeVersionList);
     SeCommVer[ch]             = LR(ch, l_u8, SeSelectedVersion_SeVersionList);
+    if (SeStatusVer[ch] != Complete) {   /* the SE is in the selection: Init frames read so far, in this pass too, are of the control sequence before (9.4.1.3) */
+      LFC(ch, SeNomVoltages);
+      LFC(ch, SeMaxCurrents);
+      SeNomVoltagesRcvd[ch] = FALSE;
+      SeMaxCurrentsRcvd[ch] = FALSE;
+    }
 
     if ((SeStatusVer[ch] == Incomplete || EvCommVer[ch] != NotAvail_8bit) && SeStatusInit[ch] == Incomplete && SeStatusOp[ch] == Deny_V) {
       chosen_pver = rcv_protocol_version_page(ch);
@@ -524,7 +597,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
      take up to Tver to complete. SeStatus opens that schedule; the other two are the SE's Init frames, should the first SeStatus be lost. An EV that
      holds an Error, or has stopped, shows it in one of the two statuses. */
   if ((LFT(ch, SeStatus) || LFT(ch, SeNomVoltages) || LFT(ch, SeMaxCurrents)) &&
-      EvStatusVer[ch] == Complete && EvStatusInit[ch] == Incomplete) {
+      EvStatusVer[ch] == Complete && EvStatusInit[ch] == Incomplete && !fault_shown[ch]) {
     schedule_if_unscheduled(T_INIT, init_timeout(ch), NULL);
   }
 
@@ -574,7 +647,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     LFC(ch, SeJ3072);
   }
 
-  if ((SeNomVoltagesRcvd[ch] && SeMaxCurrentsRcvd[ch]) && ((SeNomVoltsLN[ch] != NotAvail_16bit) || (SeNomVoltsLL[ch] != NotAvail_16bit)) && !fail_holding[ch] && !fail_stopped[ch])  {  // Perform initialization checks only after all information has been read to prevent unread data from bypassing checks R#:9.6.3.1
+  if ((SeNomVoltagesRcvd[ch] && SeMaxCurrentsRcvd[ch]) && ((SeNomVoltsLN[ch] != NotAvail_16bit) || (SeNomVoltsLL[ch] != NotAvail_16bit)) && !fail_holding[ch] && !fail_stopped[ch] && !fault_shown[ch])  {  // Perform initialization checks only after all information has been read to prevent unread data from bypassing checks R#:9.6.3.1
     InitChecks(ch);
     // Clear any Restart info codes
     (void)clear_info_code(ch, EVINFOENTRY_NO_LIN);
@@ -621,18 +694,15 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     }
 
     if ((SeStatusInit[ch] == Complete) && (EvStatusInit[ch] == Complete)) { //schedule is op
-      schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
+      unschedule(init_timeout(ch));   /* both have completed: the Initialization has succeeded */
+      fail_retries[ch] = 0;           /* a later failure counts its retries afresh */
     }
 
   }
-  /* 10.7.1.1: TnoLIN counts from the last header, whichever frame: the core's status word (read-reset, LIN 2.2A 7.2.5.8) shows a processed frame since the last pass */
-  if ((SeStatusInit[ch] == Complete) && (EvStatusInit[ch] == Complete) && (((ch) ? l_ifc_read_status(LI1) : l_ifc_read_status(LI0)) & 0x0003U)) {
-    schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
-  }
   if ((EvStatusInit[ch] == Complete) && (SeStatusInit[ch] == Complete) ) {
-    EvStatusOp[ch] = desire_to_charge_p(ch) ? Permit_V : Deny_V;   /* 9.7.4: Deny_V when the EV interrupts the supply */
+    EvStatusOp[ch] = (fault_shown[ch] == FAULT_IN_OP) ? Error2bit : (desire_to_charge_p(ch) ? Permit_V : Deny_V);   /* 9.7.4: Deny_V when the EV interrupts the supply; 10.8.1.1: Error for an internal fault, once S2 is open */
     LW(ch, l_u8, EvStatusOp, EvStatusOp[ch]);
-  } else if (EvStatusOp[ch] == Permit_V) {   /* J3068 8.3.17.2: Permit_V only while SeStatusVer and SeStatusInit are Complete (the schedule is Op) */
+  } else if (EvStatusOp[ch] != Deny_V) {   /* J3068 8.3.17.2: Permit_V only while SeStatusVer and SeStatusInit are Complete (the schedule is Op) */
     EvStatusOp[ch] = Deny_V;
     LW(ch, l_u8, EvStatusOp, EvStatusOp[ch]);
   }
@@ -703,6 +773,14 @@ uint32_t ver_holdB(void * a)  {
 }
 
 #define ver_hold(x) ((x) ? ver_holdB : ver_holdA)
+
+/* J3068 10.4.2, 10.4.2.1: the SE holds SeStatusInit = Error on the wire for T_INIT_HOLD, then restarts the control sequence, at most SE_RESTART_RETRIES times ("for a limited number of
+   retries"); after the last the Error stays (project decision, 2026-12-23). The count starts again when an Initialization succeeds and when the connector is out. */
+static uint32_t init_error_since[2];   /* 0: no Error of the Initialization on the wire */
+static uint8_t init_restarts[2];
+
+enum { DENY_TO_SEND = 0, DENY_WRITTEN, DENY_SENT };
+static uint8_t fault_deny[2];          /* an internal fault in Op: how far Deny_V, which goes out before the Error, has come */
 
 void __op_timeout(uint8_t ch)  {
   LW(ch, l_u8, SeAvailableCurrentL1, 0);
@@ -936,12 +1014,15 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     SchedulePicker[ch] = StartNull; //else if (SchedulePickerMessage == continueLin), no action needed.
     //my_peer.valid_p = 0;
   }
+  se_setting_check(ch);
   switch (SchedulePicker[ch]) //done with async messages, continue normal operation
   {
     case StartNull:
       unschedule(op_timeout(ch));   /* no control sequence: no TnoLIN (J3068 10.7.2 applies to a running sequence) */
       unschedule(ver_hold(ch));
       InitializeLINvariables(ch);
+      init_restarts[ch] = 0;
+      init_error_since[ch] = 0;
       lin_Restart[ch] = FALSE;  //disconnect means this is not a restart
       ver_Restart[ch] = FALSE;
       mcu_Restart[ch] = FALSE;
@@ -963,8 +1044,10 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       unschedule(ver_hold(ch));
       LFC(ch, EvVersionList);   /* 9.4.1.2, 9.5.2.3: the new selection acts on the EV's frames of this schedule only, not on one read before the restart */
       LFC(ch, EvStatus);
+      init_error_since[ch] = 0;
       InitializeLINvariables(ch); // reinit if a restart
       clear_all_info_codes(ch); // Clear any info codes from a previous connection
+      if (setting_0[ch]) (void)set_priority_info_code(ch, SEINFOENTRY_EMS_CHARGING_DELAYED);   /* still so */
       if (lin_Restart[ch])  {
         (void)set_priority_info_code(ch, SEINFOENTRY_NO_LIN);
         lin_Restart[ch] = FALSE;
@@ -1018,7 +1101,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
                    for Init) and completes in the new sequence */
                 ver_Restart[ch] = TRUE;
                 SchedulePicker[ch] = StartVer;
-              } else if (EvStatusVer[ch] == Complete) {
+              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {
                 SeCommVer[ch] = EvCommVer[ch]; // SE accepts EV's choice
                 //LW(ch,l_u8,SeInfoEntry1,NotAvail_8bit); // Clear any info code that might have been set previously
                 //LW(ch,l_u8,SeInfoEntry2,NotAvail_8bit);
@@ -1042,7 +1125,11 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
           }
         }
       }             // End of "if LFT(ch,EvVersionList)"   IE end of processing Version schedule signals
-      if (SeStatusVer[ch] == Error2bit && SchedulePicker[ch] == RunVer) {
+      if (charging_fault_p(ch) && SchedulePicker[ch] == RunVer) {   /* 10.8.2.1: an internal fault. Its Error stays for as long as the fault lasts, then the hold time runs */
+        SeStatusVer[ch] = Error2bit;
+        unschedule(version_timeout(ch));
+        unschedule(ver_hold(ch));
+      } else if (SeStatusVer[ch] == Error2bit && SchedulePicker[ch] == RunVer) {
         schedule_if_unscheduled(T_VER_HOLD, ver_hold(ch), NULL);   /* 10.3.2.1: the Error holds for a limited time, then a restart (project decision, 2026-12-21) */
       }
       /* J3068 10.3.2.1: the statuses go out on every pass, so an Error that Tver wrote is on the wire while the EV is silent too */
@@ -1096,7 +1183,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         } else {
           (void)clear_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_HIGH);
         }
-        if (!((EvFrequencies[ch] == SeFrequency[ch]) || (EvFrequencies[ch] == FiftyOrSixtyHz))) {
+        if ((EvFrequencies[ch] == NotAvail_8bit) || (SeFrequency[ch] == NotAvail_8bit) || !(EvFrequencies[ch] & SeFrequency[ch])) {   /* 9.6.2.3: bit by bit, the EV may accept more than one */
           EvMaxVoltsFrame[ch] = Incompatible;                               // Will this get fooled if both EvFrequenices and SeFrequency = 0xFF?  Might need another check.
           (void)set_priority_info_code(ch, SEINFOENTRY_FREQUENCY_MISMATCH); // Info code meaning Power Frequency Not Supported by EV
         } else {
@@ -1130,9 +1217,10 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       }
       if (SchedulePicker[ch] == StartVer) {
         /* J3068 10.2.1.3: a restart noted above (the EV's version or status changed) is not overridden by the move to Op in the same pass */
-      } else if ((EvMaxVoltsFrame[ch] == Compatible) && (EvCurrentsFrame[ch] == Compatible) && (EvMinVoltsFrame[ch] == Compatible) && (EvStatusInit[ch] == Complete) && (SeStatusInit[ch] == Error2bit)) {
-        /* J3068 10.4.2.1, 10.4.2: an Error this sequence has written is not turned into Complete; the SE restarts (10.2.2, 9.4.1.2) */
-        SchedulePicker[ch] = StartVer;
+      } else if (charging_fault_p(ch)) {
+        SeStatusInit[ch] = Error2bit;                                      /* 10.8.2.1: an internal fault, with the contactor open */
+      } else if (SeStatusInit[ch] == Error2bit) {
+        /* 10.4.2.1: an Error this sequence has written is not turned into Complete (9.6.2.6 has no way back either); the SE restarts after the hold time, below */
       } else if ((EvMaxVoltsFrame[ch] == Compatible) && (EvCurrentsFrame[ch] == Compatible) && (EvMinVoltsFrame[ch] == Compatible) && (EvStatusInit[ch] == Complete)) // 9.6.2.3: all EV Init frames read AND EvStatusInit = Complete read
       {
         SeStatusInit[ch] = Complete;
@@ -1147,10 +1235,20 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
           DetermineEvseState(ch, BSC_FAILED);
         }
       }
+      if (SeStatusInit[ch] != Error2bit || charging_fault_p(ch)) {
+        init_error_since[ch] = 0;                                          /* a fault holds its Error for as long as it lasts; the hold time starts when it is gone */
+      } else if (!init_error_since[ch]) {
+        init_error_since[ch] = GetCurrentRTITime() | 1U;
+      } else if ((SchedulePicker[ch] == RunInit) && (init_restarts[ch] < SE_RESTART_RETRIES) && ((uint32_t)((GetCurrentRTITime() | 1U) - init_error_since[ch]) >= T_INIT_HOLD)) {
+        init_restarts[ch]++;
+        ver_Restart[ch] = TRUE;
+        SchedulePicker[ch] = StartVer;                                     /* 10.2.2, 9.4.1.2 */
+      }
       WriteSeStatus(ch);
 
       break;      // End of case RunInit
     case StartOp: // Triggers change to Op schedule
+      init_restarts[ch] = 0;
       unschedule(init_timeout(ch));
       StartScheduleOp(ch);
       SchedulePicker[ch] = RunOp;
@@ -1159,14 +1257,24 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       if (LFT(ch, SeStatus)) {                  /* 9.7.5.1: Trampdown counts from the frame that carried SeAvailableCurrentX = 0 */
         LFC(ch, SeStatus);
         if (rampdown_zero_written[ch]) se_rampdown_zero_sent(ch);
+        if (fault_deny[ch] == DENY_WRITTEN) fault_deny[ch] = DENY_SENT;
       }
       SeStatusOp[ch] = (se_supply_permitted_p(ch) && (se_contactor_closed_p(ch) || Pilot_Voltage[ch] == STATE_B || Pilot_Voltage[ch] == STATE_C)) ? Permit_V : Deny_V;   /* 9.7.5, 10.8.3.1, 10.8.4.1: Permit_V only while the SE is willing to supply (or ramps down, 9.7.5.1) and CP is at level 9 or 6. While the contactor is closed the CP level alone does not take it back: a level that stays wrong opens the contactor after Tglitch (9.7.2.6, pilot.c), and Deny_V goes out with that */
+      /* 10.8.2.1, 10.8.2.2: an internal fault. The supply is interrupted first, which includes Deny_V on the wire (9.7.5); then the status is Error for as long as the fault lasts */
+      if (!charging_fault_p(ch) || se_contactor_closed_p(ch)) {
+        fault_deny[ch] = DENY_TO_SEND;
+      } else if (fault_deny[ch] == DENY_SENT) {
+        SeStatusOp[ch] = Error2bit;
+      } else {
+        SeStatusOp[ch] = Deny_V;
+        if (fault_deny[ch] == DENY_TO_SEND) { fault_deny[ch] = DENY_WRITTEN; }
+      }
       LW(ch, l_u8, SeStatusOp, SeStatusOp[ch]); // Need to clear this on timeout?
       if (LFT(ch, EvStatus))                    // Check for EV reboot
       {
         schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
         ReadEvStatus(ch);
-        if ((SeCommVer[ch] != EvSelectedVer[ch]) || (EvStatusVer[ch] != Complete) || (EvStatusInit[ch] != Complete)) {
+        if (((SeCommVer[ch] != EvSelectedVer[ch]) || (EvStatusVer[ch] != Complete) || (EvStatusInit[ch] != Complete)) && !se_waits_for_pilot_p(ch)) {   /* at CP level 0 the SE waits for the pilot, and starts over then (10.8.3.1) */
           SchedulePicker[ch] = StartVer; // Restart if EvSelectedVersion or EvStatus has changed
         }
         LINPermitVoltage[ch] = (LR(ch, l_u8, EvStatusOp_EvStatus) == Permit_V); // = 1 when contactor closure is allowed

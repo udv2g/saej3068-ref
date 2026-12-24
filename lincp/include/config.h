@@ -176,6 +176,7 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
                                                    and 0 A while S3 is pressed. Without it such a connector gives 0 A. No effect with TYPE_I_COUPLER. */
 #define EV_FAIL_HOLD (2*RTI_TICKS_PER_SECOND)   /* J3068 10.3.1.1, 10.4.1.1: how long the EV holds its Error (communication goes on) before it requests a restart */
 #define EV_RESTART_RETRIES 3                    /* J3068 10.4.1: restarts after a failed selection or Init, per connection; after the last, the EV requests sleep and stops */
+#define SE_RESTART_RETRIES 3                    /* J3068 10.4.2: the SE's restarts after a failed Init, per connection; after the last it keeps its Error */
 
 /****<DO NOT MODIFY******/
 #if defined(SINGLE_PHASE) || defined(TYPE_I_COUPLER)

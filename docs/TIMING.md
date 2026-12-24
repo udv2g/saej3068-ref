@@ -40,6 +40,7 @@ As the application defines them (`lincp/include/lin-cp.h`), with the clauses eac
 | `T_VER` | 5 s | 10.3.1.1, 10.3.2.1 | SE and EV timeout before Version selection fails |
 | `T_VER_HOLD` | 2 s | 10.3.2.1 | SE time to hold SeStatusVer = Error before it restarts (project decision, 2026-12-21) |
 | `T_INIT` | 5 s | 10.4.1.1, 10.4.2.1 | SE and EV timeout before initialization fails |
+| `T_INIT_HOLD` | 2 s | 10.4.2.1 | SE time to hold SeStatusInit = Error before it restarts (project decision, 2026-12-23) |
 | `T_NOLIN` | 2 s | 10.7.1.1, 10.7.1.2 | EV min time to wait before opening S2, no LIN Headers |
 | `T_SE_12` | 100 ms | 10.8.4.1 | SE max time to open the Contactor, SE detects CP Level 12 |
 | `T_EV_unlocked` | 100 ms | 10.8.5.1 | EV max time to stop drawing current if unexpectedly unlocked. |
