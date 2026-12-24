@@ -42,8 +42,8 @@ Charge-disable causes for `>EU:`:
 | `81` | sleeping | ordinary stop: ramp-down, then Deny_V |
 | `82` | on request (the user, or energy management) | ordinary stop: ramp-down, then Deny_V |
 | `83` | internal fault (`lincp_report_fault`): once the supply is off, the status of the task in progress is Error until the cause is cleared | at once |
-| `84` | residual current device tripped; shown as Error like `83` | at once |
-| `85` | unlock requested (the EV's user ends the session); on the EV it stands until the connector is out | ordinary stop: ramp-down, then Deny_V |
+| `84` | residual current device tripped; shows as Deny_V, not as Error | at once |
+| `85` | unlock requested (the EV's user ends the session); on the EV it stands until the connector is out, and a reset of the EV forgets it | ordinary stop: ramp-down, then Deny_V |
 
 On the EV, any cause makes it write EvStatusOp = Deny_V and open S2. Information codes are the values of J3068 Table 15 (EV) and Table 16 (SE);
 `lincp/include/info_codes.h` names them.

@@ -97,13 +97,15 @@ taken out again by a public variant of `tests/test_pair_bench.py`:
 | J3068 8.3.21.1, 9.6.2.5, 9.7.3.5 | an EvMinCurrentX that is Not Available raises nothing, and the coding and the safety limit always apply, also in schedule Init. Before, the SE then offered Not Available on every contact, without a limit (2026-12-24) |
 | J3068 9.7.3.1, 9.7.3.2 | the current setting of the energy management stays when the contactor closes; before, it went back to the default (2026-12-24) |
 | J3068 9.6.2.3, 9.6.3.1 | Initialization completes only if one voltage, L1-N or line to line, is valid on both sides; 250 A and an EV without minimum voltages are accepted, a minimum of 1000.0 V is compared (2026-12-24) |
-| J3068 9.4.1.3, 10.4.1, 6.3.2.1 | the EV acts on CP level 0 in every state: S2 opens, every signal goes to its start value, and with the connector out the restarts count afresh. Before, an EV that had used up its restarts stayed stopped after a new plug-in (2026-12-24) |
+| J3068 9.4.1.3, 10.4.1, 6.3.2.1 | the EV acts on CP level 0 (under 4.5 V) in every state: S2 opens, every signal goes to its start value, and the restarts count afresh. Before, an EV that had used up its restarts stayed stopped after a new plug-in (2026-12-24) |
 | J3068 10.4.1.1, 10.4.2.1 | after a failed Initialization the SE holds its Error 2 s and restarts, at most 3 times, and the EV's Tinit runs until both sides have completed. Before, the two could wait for each other without end (2026-12-24) |
 | J3068 10.7.1.2, 10.2.2.4 | the EV's TnoLIN runs in every schedule, from the first header. Before, it ran in Op only, and one left over from Op could reset the EV during the next selection (2026-12-24) |
 | J3068 9.4.1.3 | Initialization frames of the old control sequence do not count in the new one: before, an EV that read the last of them together with the first SeVersionList showed EvStatusInit = Complete in schedule Ver (2026-12-24) |
+| J3068 10.3.2.1, 10.7.2.2 | an EV that chooses a version late does not shorten the SE's Error, and at CP level 0 the SE waits for the pilot also when no LIN answers come (2026-12-24) |
+| J3068 11.1, Table 15 | the EV's codes for a restart (0x13 to 0x18) stay until an EvInfoList has carried them. Before, the choice of a version could remove them unsent (2026-12-24) |
 | J3068 9.6.2.3, 8.3.3 | the SE compares EvFrequencies bit by bit. Before, an EV rated for 60 and 400 Hz, or for all three, was refused at 60 Hz (2026-12-24) |
 | J3068 9.8.2.1, 10.5.1.3 | the user's request to end the session stands until the connector is out. Before, a restart by the SE forgot it, and the EV charged again (2026-12-24) |
-| J3068 9.7.5.1, 9.6.2.5 | a setting of 0 A is an ordinary stop with info code 0x19. Before, the SE offered 0 A with Permit_V for as long as it lasted (2026-12-24) |
+| J3068 9.7.5.1, 9.6.2.5 | a setting of 0 A, on every line or on a contact on which the EV needs current, is an ordinary stop with info code 0x19. Before, the SE offered 0 A with Permit_V for as long as it lasted (2026-12-24) |
 | J3068 10.8.1, 10.8.2 | an internal fault shows as Error in the status of the task in progress, on both sides, and the product has a call to report one (`lincp_report_fault`). Before, only Deny_V showed (2026-12-24) |
 | J3068 9.5.2.2 | with `PWM_CHARGE_ENABLE`, the SE falls back to PWM 1.4 s after its first header, not 2.0 s (2026-12-23) |
 

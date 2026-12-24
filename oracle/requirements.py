@@ -82,7 +82,7 @@ REQS = [
     ("J3068 10.7.1.1", "With S2 closed and no LIN header for more than TnoLIN (2 s, also the least the EV waits, Table 14) the EV commands interruption of the AC supply within TEVopen (3 s) of the last header.", "shall"),
     ("J3068 10.7.1.2", "With S2 open, no sleep agreed and no header for more than TnoLIN, the EV restarts (9.4.1.3) and is ready when the SE resumes headers.", "shall"),
     ("J3068 10.7.2.1", "With the contactor closed and no LIN response for more than TnoLIN (2 s, also the least the SE waits, Table 14) the SE interrupts the AC supply within TSEopen (3 s) of the last response.", "shall"),
-    ("J3068 10.7.2.2", "With the contactor open and no response for more than TnoLIN the SE restarts (9.4.1.2) and is ready to continue when the EV resumes responding.", "shall"),
+    ("J3068 10.7.2.2", "With the contactor open and no response for more than TnoLIN the SE restarts (9.4.1.2) and is ready to continue when the EV resumes responding. Here it does so when the pilot is back, not while CP is at level 0 (project decision, 2026-12-24).", "shall"),
     ("J3068 10.8.4.1", "The SE that detects CP level 12 with the contactor closed opens it within TSE_12 (100 ms) and writes SeStatusOp = Deny_V.", "shall"),
     ("J3068 8.5.1.2", "Every schedule has a repetition period that is not a whole number of periods of the mains.", "shall"),
     ("J3068 8.5.1.3", "In the Op schedule SeStatus and EvStatus are sent at least nine times per second.", "shall"),

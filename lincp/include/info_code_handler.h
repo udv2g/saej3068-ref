@@ -7,6 +7,7 @@
 bool set_info_code(uint8_t ch, uint8_t code);
 bool set_priority_info_code(uint8_t ch, uint8_t code);
 bool clear_info_code(uint8_t ch, uint8_t code);
+void clear_info_codes_but_restarts(uint8_t ch);
 void clear_all_info_codes(uint8_t ch);
 void clear_info_code_when_sent(uint8_t ch, uint8_t code);   /* remove the code after the first transmitted page that carries it */
 void info_code_data_init(void); /* the buffers the reference port initialised statically; called by lincp_data_init() */

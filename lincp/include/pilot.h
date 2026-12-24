@@ -100,7 +100,7 @@ void init_communication_structs(void);
 
 bool desire_to_charge_p(uint8_t);
 bool charging_wanted_p(uint8_t ch);         /* as desire_to_charge_p, but a start delay, a request to unlock and a fixed load at a safety limit do not count against it */
-bool charging_fault_p(uint8_t ch);          /* an internal fault or a residual-current trip has been reported (J3068 10.8.1, 10.8.2) */
+bool charging_fault_p(uint8_t ch);          /* an internal fault has been reported (J3068 10.8.1, 10.8.2) */
 bool ev_s2_closed_p(uint8_t ch);            /* EV: the state machine holds S2 closed */
 void disable_desire_to_charge (uint8_t ch, CHARGE_CONTROL cause);
 void enable_desire_to_charge (uint8_t ch, CHARGE_CONTROL cause);
@@ -189,6 +189,7 @@ bool pilot_check_state_E(uint8_t ch, uint8_t threshold);
 bool pilot_check_state_A(uint8_t ch, uint8_t threshold);
 bool pilot_check_below_level_6(uint8_t ch, uint8_t threshold);   /* CP level 0 as J3068 Table 9 has it: anything under 4.5 V, whatever the band */
 bool se_contactor_closed_p(uint8_t ch);     /* SE: the state machine holds the contactor closed */
+bool se_cp_level_0_p(uint8_t ch);           /* SE: CP is at level 0, or has been and is not back yet */
 bool se_waits_for_pilot_p(uint8_t ch);      /* SE: CP level 0 has interrupted the supply, and the pilot is not back yet (J3068 10.8.3.1) */
 
 /*******************************************************

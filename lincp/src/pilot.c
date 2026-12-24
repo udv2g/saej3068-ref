@@ -136,9 +136,9 @@ void pilot_init(void) {
  * Desire to Charge
  ********************************************************/
 
-#define CHARGE_CONTROL_FAULTS (CHARGING_DISABLED_ERROR | CHARGING_DISABLED_RCD)
+#define CHARGE_CONTROL_FAULTS (CHARGING_DISABLED_ERROR | CHARGING_DISABLED_RCD)   /* the supply is interrupted at once */
 
-bool charging_fault_p(uint8_t ch) { return (bool)((charge_control[ch] & CHARGE_CONTROL_FAULTS) != 0); }
+bool charging_fault_p(uint8_t ch) { return (bool)((charge_control[ch] & CHARGING_DISABLED_ERROR) != 0); }
 bool ev_s2_closed_p(uint8_t ch) { return (bool)(Ev_State[ch] == EV_LR || Ev_State[ch] == EV_C2); }
 
 bool desire_to_charge_p(uint8_t ch) {
@@ -440,12 +440,13 @@ static uint32_t _transition_ev_stateB(void *param) {
 
 #ifdef EV_CONFIG
 static uint32_t ev_cp0_since[2];   /* when CP level 0 began (0: it has not) */
+static bool ev_cp0[2];             /* it has lasted for longer than Tglitch, and CP is not back */
+static uint32_t ev_out_since[2];   /* when the connector went out (0: it is in) */
 
-/* the proximity input shows no connector; a build that does not read it (DISABLE_PROX_CHECKING) has only CP level 0 to go by */
+/* the proximity input shows no connector. A build that does not read it (DISABLE_PROX_CHECKING) has only CP level 0 to go by */
 static bool ev_connector_out_p(uint8_t ch) {
 #ifdef DISABLE_PROX_CHECKING
-  (void)ch;
-  return TRUE;
+  return pilot_check_below_level_6(ch, FILTER_HIGH_THRESH);
 #else
   return !evse_prox_present_p(ch);
 #endif
@@ -461,22 +462,34 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
   last_ready_flags_ptr = (ch ? &last_ready_flagsB : &last_ready_flagsA);
 
 #ifdef EV_CONFIG
-  /* J3068 6.3.2.1, 9.4.1.3, 10.5.1.1: CP level 0 for longer than Tglitch, in any state: the SE has lost its power, or the connector is out. S2 opens and every signal goes back to
-     its start value; what follows is a new start. The filter must read 0 V in 10 of 12 samples for the whole time, so the dominant bits of LIN do not count (Table 9, note 2) */
-  if (!pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {
+  /* J3068 6.3.2.1, 9.4.1.3, 10.5.1.1: CP level 0 (Table 9: under 4.5 V) for longer than Tglitch, in any state: the SE has lost its power, or the connector is out. S2 opens and every
+     signal goes back to its start value; what follows is a new start, with every restart (10.4.1). The filter must read it in 10 of 12 samples for the whole time, so the dominant bits
+     of LIN do not count (Table 9, note 2). CP is back when at most 2 of 12 samples read it, at any other level. | 1 on both sides: this runs more than once in a tick, and the
+     start may be 1 ms ahead */
+  if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1) ||
+      (!ev_cp0[ch] && !pilot_check_below_level_6(ch, FILTER_HIGH_THRESH))) {
     ev_cp0_since[ch] = 0;
+    ev_cp0[ch] = FALSE;
   } else if (!ev_cp0_since[ch]) {
     ev_cp0_since[ch] = GetCurrentRTITime() | 1U;
-  } else if ((uint32_t)((GetCurrentRTITime() | 1U) - ev_cp0_since[ch]) >= T_GLITCH) {   /* | 1 on both sides: this runs more than once in a tick, and the start may be 1 ms ahead */
-    if (Ev_State[ch] != EV_E) {
-      SetEvState(ch, EV_E);
-      lin_cp_ev_start_values(ch);
-      if (!ev_connector_out_p(ch)) ev_sleep_power_lost(ch);   /* 10.5.1.1 */
+  } else if (!ev_cp0[ch] && (uint32_t)((GetCurrentRTITime() | 1U) - ev_cp0_since[ch]) >= T_GLITCH) {
+    ev_cp0[ch] = TRUE;
+    if (_transition_scheduled_p(ch)) {      /* a delayed opening of S2 must not bring the old state back */
+      _transition_scheduled_p(ch) = 0;
+      unschedule(_transition_ev_state(ch));
     }
-    if (ev_connector_out_p(ch)) {   /* the connection session is over (9.8): the next one starts with every restart (10.4.1) and without the user's request to end the last one */
-      lin_cp_ev_connection_ended(ch);
-      enable_desire_to_charge(ch, CHARGING_DISABLED_UNLOCK_REQ);
-    }
+    SetEvState(ch, EV_E);
+    lin_cp_ev_start_values(ch);
+    if (!ev_connector_out_p(ch)) ev_sleep_power_lost(ch);   /* 10.5.1.1 */
+  }
+  /* 9.8: the connector is out for longer than Tglitch: the connection session is over, and with it the user's request to end it and what was remembered of the station */
+  if (!ev_connector_out_p(ch)) {
+    ev_out_since[ch] = 0;
+  } else if (!ev_out_since[ch]) {
+    ev_out_since[ch] = GetCurrentRTITime() | 1U;
+  } else if ((uint32_t)((GetCurrentRTITime() | 1U) - ev_out_since[ch]) >= T_GLITCH) {
+    lin_cp_ev_connection_ended(ch);
+    enable_desire_to_charge(ch, CHARGING_DISABLED_UNLOCK_REQ);
   }
 #endif
 
@@ -580,14 +593,12 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
       }
       break;
     case EV_E:
-      if ((Pilot_Voltage[ch] == STATE_A) ||
-          (Pilot_Voltage[ch] == STATE_B) ||
-          (Pilot_Voltage[ch] == STATE_F)) {
 #ifdef EV_CONFIG
+      if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1)) {   /* CP is back, at any level but 0 */
         ev_sleep_power_back(ch);
-#endif
         SetEvState(ch, EV_B1);   /* 9.4.1.3: ready for headers at once. Not through EV_A, whose outputs make the SE read an unplugged connector */
       }
+#endif
       break;
     case EV_LN:
 #ifndef LIN_CHARGE_ENABLE
@@ -753,6 +764,7 @@ static uint32_t lr_away_since[2];     /* when CP left level 6 in the LIN-ready s
 static bool cp0_wait[2];              /* CP level 0 has interrupted the supply: the SE waits for the pilot, then starts over */
 
 bool se_waits_for_pilot_p(uint8_t ch) { return cp0_wait[ch]; }
+bool se_cp_level_0_p(uint8_t ch) { return (bool)(cp0_wait[ch] || pilot_check_below_level_6(ch, FILTER_HIGH_THRESH)); }
 
 void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
   static uint8_t contactor_state[2] = {0, 0}, last_contactor_state[2] = {0, 0};

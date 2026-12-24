@@ -108,7 +108,7 @@ SCENARIOS = [(n, n, ()) for n in ("session", "se_starts_ver_in_time", "ev_ready_
                                   "schedule_frames", "ev_no_headers_s2_closed", "se_no_responses_contactor_closed", "se_no_responses_contactor_open", "se_silent_ev_from_plug_in",
                                   "ev_no_headers_s2_open", "cp_level_12_while_charging", "cp_level_0_while_charging", "identity_arrives", "checksum_faults",
                                   "se_restarts_on_ev_not_available", "se_init_restart_storm", "ev_restarts_on_se_not_available", "closing_times", "ev_stops_and_resumes", "se_stops",
-                                  "j3072_times", "no_power_control_offered", "info_code_pages", "cp_glitch_is_ignored", "cp_level_9_stays", "cp_level_glitch", "setting_stays", "old_init_frames", "user_stop_outlasts_a_restart", "schedule_repetition", "sleep_ev_wakes", "sleep_vehicle_silent", "sleep_on_pwm", "sleep_se_wakes", "sleep_command_lost", "sleep_without_consent", "sleep_never_let", "sleep_unasked", "sleep_asked_while_supplying", "sleep_unplugged", "id_protocol", "crc_pages", "crc_data_stage", "id_content", "data_values", "data_pages_on_wire", "current_signals", "current_adaptation", "se_ramp_down", "se_resumes_during_ramp_down", "se_fault_stop", "se_keeps_ev_minimum", "ev_ramp_down", "session_end_by_user", "j3068_2_values", "j3072_pages_on_wire", "j3072_protocol", "se_power_outage", "replug", "signal_values", "init_handshake", "op_frames_by_version", "init_values_are_valid",
+                                  "j3072_times", "no_power_control_offered", "info_code_pages", "cp_glitch_is_ignored", "cp_level_9_stays", "cp_level_glitch", "setting_stays", "old_init_frames", "rcd_trip", "setting_per_contact", "user_stop_outlasts_a_restart", "schedule_repetition", "sleep_ev_wakes", "sleep_vehicle_silent", "sleep_on_pwm", "sleep_se_wakes", "sleep_command_lost", "sleep_without_consent", "sleep_never_let", "sleep_unasked", "sleep_asked_while_supplying", "sleep_unplugged", "id_protocol", "crc_pages", "crc_data_stage", "id_content", "data_values", "data_pages_on_wire", "current_signals", "current_adaptation", "se_ramp_down", "se_resumes_during_ramp_down", "se_fault_stop", "se_keeps_ev_minimum", "ev_ramp_down", "session_end_by_user", "j3068_2_values", "j3072_pages_on_wire", "j3072_protocol", "se_power_outage", "replug", "signal_values", "init_handshake", "op_frames_by_version", "init_values_are_valid",
                                   "driver_counters", "console_commands")]
 SCENARIOS += [("cp_held_at_%d_%d_v" % divmod(v, 10), "cp_level_held", (v,)) for v in (0, 15, 20, 30, 43, 55, 60, 65, 78, 90, 102, 105, 120)]   # a CP voltage that stays (tenths of a volt)
 SCENARIOS += [("headers_stop_in_init", "headers_stop_s2_open", (0,)), ("headers_stop_in_ver", "headers_stop_s2_open", (1,)), ("headers_stop_in_a_pause", "headers_stop_s2_open", (2,)),
@@ -119,6 +119,7 @@ SCENARIOS += [("offer_limits_ev_minimum_0", "offer_limits", (0,))]
 SCENARIOS += [("sleep_wake_block_lost", "sleep_command_lost", (1,)), ("sleep_command_other_first_byte", "sleep_unasked", (1,)), ("sleep_command_other_data", "sleep_unasked", (2,)),
               ("sleep_unplugged_short", "sleep_unplugged", (700,))]
 # another EV's wake-up signal 0, 3 and 10 ms after the command, the command at three places against the SE's 20 ms pass; and the SE's own reason while its command is on the way
+SCENARIOS += [("ev_reads_level_0_%d_ms" % k, "ev_reads_level_0", (k,)) for k in (800, 1500)] + [("dead_bus_at_level_0_%d" % k, "dead_bus_at_level_0", (k,)) for k in range(3)]
 SCENARIOS += [("sleep_se_own_fault", "sleep_se_own_reason", (0,)), ("sleep_se_no_energy", "sleep_se_own_reason", (1,))]
 SCENARIOS += [("sleep_s2_toggle_%d" % k, "sleep_s2_toggle", (k,)) for k in (10, 300, 3500)] + [("sleep_power_loss_%d" % k, "sleep_power_loss", (k,)) for k in range(3)]
 SCENARIOS += [("sleep_random_%d" % k, "sleep_random", (k,)) for k in range(8)]
@@ -237,7 +238,8 @@ SE_COMPLETES_VER_LATE = [("src/lin-cp.c", "              } else if (EvStatusVer[
 STUCK_REQUEST = ("src/lin_sleep.c", "(ev_sleep[ch].state == EV_LIN_ASKING) ? 0 : 1", "(ev_sleep[ch].state == EV_LIN_ASKING) ? 0 : 0")
 INLET_LOCK = ("include/config.h", "#define INLET_LOCK_TYPE NONE", "#define INLET_LOCK_TYPE FOUR_WIRE")
 SE_BLIND_TO_CP_0 = ("src/lin_sleep.c", "(p->cp0 && Pilot_Voltage[ch] == STATE_B)", "(FALSE)")
-EV_IGNORES_CP_0 = ("src/pilot.c", "  if (!pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {\n    ev_cp0_since", "  if (TRUE) {\n    ev_cp0_since")   # our EV starts over at CP level 0 and so makes the SE start over too
+EV_IGNORES_CP_0 = ("src/pilot.c", "  if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1) ||\n", "  if (TRUE ||\n")   # our EV starts over at CP level 0 and so makes the SE start over too
+EV_CHOOSES_ANYWAY = ("src/lin-cp.c", "    if ((SeStatusVer[ch] == Incomplete || EvCommVer[ch] != NotAvail_8bit) && SeStatusInit", "    if ((TRUE) && SeStatusInit")
 SMALL_CORD_MIN = ("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 40")          # with a type 1 connector the 32 A coding counts: no Initialization
 SMALL_CORD_TYPE = ("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")
 SE_REFUSES = ("src/lin-cp.c", "        if ((EvFrequencies[ch] == NotAvail_8bit) || (SeFrequency[ch]", "        if (TRUE || (EvFrequencies[ch] == NotAvail_8bit) || (SeFrequency[ch]")
@@ -360,7 +362,7 @@ VARIANTS = [
     ("se_refuses_what_the_ev_accepts", [SE_REFUSES], "init_fails_at_the_se", (), ("pass", None)),
     ("se_slow_in_the_second_selection", [SE_SLOW], "old_timer_ends_with_the_sequence", (), ("pass", None)),
     # ... and the behaviour from before 2026-12-24, one defect at a time
-    ("ev_ignores_cp_level_0", [EV_IGNORES_CP_0], "user_stop_outlasts_a_restart", (), ("fail", "9.8: the next session")),
+    ("ev_ignores_cp_level_0", [EV_IGNORES_CP_0], "ev_reads_level_0", (1500,), ("fail", "Table 9")),
     ("se_never_restarts_a_failed_init", [SE_REFUSES, ("include/config.h", "#define SE_RESTART_RETRIES 3 ", "#define SE_RESTART_RETRIES 0 ")], "init_fails_at_the_se", (), ("fail", "10.4.2.1: the SE held its Error for")),
     ("ev_forgets_tinit_when_it_has_completed", [SE_REFUSES, ("src/lin-cp.c", "    EvStatusInit[ch] = Complete;\n    LW(ch, l_u8, EvStatusInit, EvStatusInit[ch]);\n", "    unschedule(init_timeout(ch));\n    EvStatusInit[ch] = Complete;\n    LW(ch, l_u8, EvStatusInit, EvStatusInit[ch]);\n")],
      "init_fails_at_the_se", (), ("fail", "10.4.1.1")),
@@ -374,8 +376,24 @@ VARIANTS = [
      "state_passes_in_one_tick", (1,), ("fail", "Tglitch: 0.5 s")),
     ("ev_shows_its_fault_in_the_wrong_task", [("src/lin-cp.c", "  } else if (EvStatusVer[ch] == Complete && SeStatusVer[ch] == Complete) {", "  } else if (EvStatusVer[ch] == Complete) {")], "internal_fault", (7,), ("fail", "away from its start value")),
     ("ev_counts_init_frames_of_the_old_sequence", [("src/lin-cp.c", "      LFC(ch, SeNomVoltages);\n      LFC(ch, SeMaxCurrents);\n      SeNomVoltagesRcvd[ch] = FALSE;\n      SeMaxCurrentsRcvd[ch] = FALSE;\n", "")], "old_init_frames", (), ("fail", "Init frames of the old control sequence")),
+    ("ev_keeps_the_users_request_after_an_unplug", [("src/pilot.c", "    enable_desire_to_charge(ch, CHARGING_DISABLED_UNLOCK_REQ);\n", "")], "user_stop_outlasts_a_restart", (), ("fail", "9.8: the next session")),
+    ("se_restarts_during_the_evs_error", [SMALL_CORD_MIN, SMALL_CORD_TYPE], "se_restart_ends_the_hold", (), ("pass", None)),
+    ("ev_goes_on_with_its_error", [SMALL_CORD_MIN, SMALL_CORD_TYPE, ("src/lin-cp.c", "(fail_holding[ch] || fail_stopped[ch]) && EvStatusVer[ch] == Complete) ev_take_part_again(ch);", "FALSE) ev_take_part_again(ch);")],
+     "se_restart_ends_the_hold", (), ("fail", "10.2.2.3")),
+    ("ev_needs_10_a_on_every_line", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10")], "setting_per_contact", (1,), ("pass", None)),
+    ("se_offers_0_a_on_a_contact_the_ev_needs", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10"), ("src/lin-cp.c", "return (bool)(ev_min != 0U && ev_min < Error8bit);", "(void)ev_min; return FALSE;")],
+     "setting_per_contact", (1,), ("fail", "9.6.2.5")),
+    ("se_forgets_its_stop_in_sleep", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10"), ("src/lin-cp.c", "    return (bool)(setting_0[ch] && SchedulePicker[ch] != StartNull", "    return (bool)(FALSE && setting_0[ch] && SchedulePicker[ch] != StartNull")],
+     "setting_per_contact", (1,), ("fail", "the SE woke the EV")),
+    ("ev_takes_only_1_v_for_level_0", [("src/pilot.c", "      (!ev_cp0[ch] && !pilot_check_below_level_6(ch, FILTER_HIGH_THRESH))) {", "      (!ev_cp0[ch] && !pilot_check_state_E(ch, FILTER_HIGH_THRESH))) {")], "ev_reads_level_0", (1500,), ("fail", "Table 9")),
+    ("se_restarts_at_level_0_without_answers", [("src/lin-cp.c", "  if (se_cp_level_0_p(A)) return T_NOLIN;\n", "")], "dead_bus_at_level_0", (1,), ("fail", "10.7.2.2")),
+    ("ev_drops_its_restart_code_too_early", [("src/lin-cp.c", "        clear_info_codes_but_restarts(ch);", "        clear_all_info_codes(ch);")], "dead_bus_at_level_0", (2,), ("fail", "0x16")),
+    ("another_ev_chooses_during_the_ses_error", [EV_CHOOSES_ANYWAY], "late_choice_keeps_the_error", (), ("pass", None)),
+    ("a_late_choice_ends_the_error", [EV_CHOOSES_ANYWAY, ("src/lin-cp.c", "              if (SeStatusVer[ch] == Error2bit) {\n", "              if (SeStatusVer[ch] == Error2bit) {\n                if (EvStatusVer[ch] == Complete) SchedulePicker[ch] = StartVer;\n")], "late_choice_keeps_the_error", (), ("fail", "10.3.2.1")),
+    ("a_residual_current_trip_counts_as_a_fault", [("src/pilot.c", "(charge_control[ch] & CHARGING_DISABLED_ERROR) != 0", "(charge_control[ch] & CHARGE_CONTROL_FAULTS) != 0")], "rcd_trip", (), ("fail", "residual-current trip")),
+    ("se_shows_its_error_before_s2_opens", [("src/lin-cp.c", " && (Pilot_Voltage[ch] == STATE_B || (uint32_t)(GetCurrentRTITime() - fault_deny_at[ch]) >= T_SEOPEN)) {", ") {")], "internal_fault", (0,), ("fail", "before the EV had opened S2")),
     ("se_offers_0_a_for_ever", [("src/lin-cp.c", "  if (zero == setting_0[ch]) return;", "  if (zero || !zero) return;")], "setting_of_zero", (0,), ("fail", "with a setting of 0 A")),
-    ("se_hides_an_internal_fault", [("src/lin-cp.c", "        SeStatusOp[ch] = Error2bit;\n", "        SeStatusOp[ch] = Deny_V;\n")], "internal_fault", (0,), ("fail", "no SeStatusOp = Error")),
+    ("se_hides_an_internal_fault", [("src/lin-cp.c", "        SeStatusOp[ch] = Error2bit;                    /* once S2", "        SeStatusOp[ch] = Deny_V;                    /* once S2")], "internal_fault", (0,), ("fail", "no SeStatusOp = Error")),
     # a peer whose answer the standard has a rule for
     ("ev_selects_a_version_the_se_lacks", [("src/protocol_version_handler.c", "      chosen_pver = pversions_list[i];", "      chosen_pver = 7;")],
      "ver_outcome", (3,), ("pass", None)),
@@ -501,7 +519,7 @@ VARIANTS = [
     ("se_does_not_see_s2", [("src/lin_sleep.c", "(p->level9_last && Pilot_Voltage[ch] == STATE_C)", "(FALSE)")], "sleep_s2_toggle", (300,), ("fail", "W9")),
     ("se_never_tries_again", [("src/lin_sleep.c", "(p->retry && since(p->at, SE_RETRY_WAKE))", "(FALSE)")], "sleep_se_wakes", (), ("fail", "W7")),
     ("se_tries_again_and_again", [("src/lin_sleep.c", "        p->retried = TRUE;\n", "")], "sleep_se_wakes", (), ("fail", "W7")),
-    ("ev_stays_awake_without_power", [("src/pilot.c", "      if (!ev_connector_out_p(ch)) ev_sleep_power_lost(ch); ", "      ")], "sleep_power_loss", (0,), ("fail", "P1")),
+    ("ev_stays_awake_without_power", [("src/pilot.c", "    if (!ev_connector_out_p(ch)) ev_sleep_power_lost(ch); ", "    ")], "sleep_power_loss", (0,), ("fail", "P1")),
     ("se_does_not_see_cp_level_0", [SE_BLIND_TO_CP_0], "sleep_power_loss", (1,), ("pass", None)),   # the EV's own block of signals helps (as after a reboot) ...
     ("nobody_wakes_after_cp_level_0", [SE_BLIND_TO_CP_0, ("src/lin_sleep.c", "  p->boot = TRUE;\n  p->boot_level9 = TRUE;\n", "")], "sleep_power_loss", (1,), ("fail", "of the pilot's return")),   # ... and without it nobody does
     ("ev_gives_a_silent_vehicle_no_time", [("src/lin_sleep.c", "(cause == WAKE_BY_HEADERS && !p->vehicle_silent)", "(cause == WAKE_BY_HEADERS)")], "sleep_vehicle_silent", (), ("fail", "W5")),
@@ -614,6 +632,9 @@ INIT_CASES = [  # (name, the macros that differ from INIT_BASE)
     ("ev_frequency_60_and_400", {"EV_FREQUENCIES": 6}),
     ("ev_frequency_50_60_and_400", {"EV_FREQUENCIES": 7}),
     ("ev_frequency_400_only", {"EV_FREQUENCIES": 4}),
+    ("ev_frequency_50_and_400", {"EV_FREQUENCIES": 5}),
+    ("ev_frequency_60_and_a_reserved_bit", {"EV_FREQUENCIES": 0x82}),
+    ("se_50_hz_ev_50_60_and_400", {"SE_FREQUENCY": "FiftyHz", "EV_FREQUENCIES": 7}),
     ("ev_min_current_32_the_cord", {"EV_MIN_CURRENT_L": 32}),
     ("ev_min_current_40_above_the_cord", {"EV_MIN_CURRENT_L": 40}),
     ("ev_min_current_48_the_se_maximum", {"EV_MIN_CURRENT_L": 48}),
@@ -650,7 +671,7 @@ INIT_EXTRA = {   # cases that also change the layer's source (the SE's contact c
     "ev_min_current_32_type_1_connector": {"edits": [("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")], "types_match": False},
     "ev_min_current_40_type_1_connector": {"edits": [("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")], "types_match": False},
 }
-INIT_FREQ = {"FiftyHz": 1, "SixtyHz": 2, "FiftyOrSixtyHz": 3, 4: 4, 6: 6, 7: 7}
+INIT_FREQ = {"FiftyHz": 1, "SixtyHz": 2, "FiftyOrSixtyHz": 3, 4: 4, 5: 5, 6: 6, 7: 7, 0x82: 0x82}
 CORD_AMPS = 32      # the rating the bench's proximity pin shows (pair_main.c: prox_sample 0x66, the layer's 32 A band)
 # the default configuration: an SE with a J3068 AC6 connector (case C) and an EV with a J3068 AC6 inlet, so the 32 A coding may be exceeded (9.7.3.4, Table 10)
 INIT_TYPES_MATCH = True

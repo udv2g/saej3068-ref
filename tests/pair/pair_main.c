@@ -81,6 +81,7 @@ typedef struct {
     int ev_present;                  /* the connector is in: the EV's load is on the pilot line and the EV node is running */
     unsigned long plug_us;
     int cp_open;                     /* the pilot line reads +12 V DC whatever the EV presents (connector out, conductor broken) */
+    double ev_reads;                 /* the EV alone reads this voltage (its own fault); 0: it reads the line. Give 0.1 for 0 V */
     int unplugged;                   /* the connector is out: the SE reads +12 V, the EV 0 V and no connector, and they share no bus (unplug(), plug_in()) */
     unsigned station_pwm;            /* a PWM station: its pilot oscillates, whatever the SE under test does, high for this many us of each ms (a multiple of the 10 us step); 0: none */
     int cp_short;                    /* the pilot line reads 0 V DC (short to ground) */
@@ -176,7 +177,7 @@ static void plant_step(void) {
         if (h->window_restarts != pl.window_restarts_seen[n]) { pl.window_restarts_seen[n] = h->window_restarts; pl.window_deadline_us[n] = t_us + 1300UL; }
         if (pl.window_deadline_us[n] && t_us >= pl.window_deadline_us[n]) {
             pl.window_deadline_us[n] = 0;
-            h->pilot_sample[0] = adc_code(pl.unplugged ? (n == EV_N ? 0.0 : 12.0) : pilot_volts(t_us));
+            h->pilot_sample[0] = adc_code(pl.unplugged ? (n == EV_N ? 0.0 : 12.0) : (n == EV_N && pl.ev_reads > 0.0 ? pl.ev_reads : pilot_volts(t_us)));
             nodes[n]->window_expired();
         }
     }
@@ -3717,6 +3718,128 @@ static void sc_sleep_random(void) {
     CHECK(charging(), "U1: a new plug-in does not charge");
 }
 
+/* The EV alone reads a CP level 0 (4 V: under 4.5 V, Table 9) while the pair charges. The argument: how long (ms). Up to Tglitch nothing happens; after it S2 opens and the EV starts over (9.4.1.3) */
+/* REQ: J3068 9.4.1.3 */
+static void sc_ev_reads_level_0(void) {
+    unsigned long t0, t_s2;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(500);
+    t0 = t_us;
+    pl.ev_reads = 4.0; run_ms(g_param); pl.ev_reads = 0.0;
+    run_ms(300);
+    t_s2 = when('S', 'B', t0);
+    INFO("CP level 0 at the EV for %lu ms: S2 opened after %.0f ms", g_param, DT_MS(t_s2, t0));
+    if (g_param < 900UL) CHECK(t_s2 == 0 && wire_value_since("EvStatusOp", 0, t0) == 0, "9.7.2.7: the EV acted on a glitch of %lu ms", g_param);
+    else CHECK(t_s2 >= t0 + MS(950) && t_s2 <= t0 + MS(1200), "6.3.2.1, Table 9: S2 did not open after Tglitch (1 s) of CP level 0");
+    run_ms(8000);
+    CHECK(both_charge(), "no charging within 8 s of the end");
+}
+
+/* The SE has no control power: 0 V and a dead bus. The argument: 0 for 3 s while charging, 1 for 5 s from the beginning of
+   Initialization, 2 for 1.75 s from 0.25 s after the plug-in. While CP is at level 0 the SE does not start schedule Ver,
+   although no LIN answer comes for more than TnoLIN (project decision, 2026-12-24). When it is back the pair charges, and the EV says why it has restarted (Table 15, 0x16) */
+/* REQ: J3068 10.7.2.2, J3068 10.5.1.1 */
+static void sc_dead_bus_at_level_0(void) {
+    unsigned long t0, t_back, n, i;
+    unsigned k, code = 0;
+    bench_start(200);
+    if (g_param == 0UL) { CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(500); }
+    else if (g_param == 1UL) { for (k = 0; k < 300000U && nodes[SE_N]->schedule_picker(0) != 5; k++) step(); }
+    else run_ms(450);
+    t0 = t_us;
+    pl.cp_short = 1; vb_attach(1, 1);
+    run_ms(g_param == 0UL ? 3000 : (g_param == 1UL ? 5000 : 1750));
+    t_back = t_us;
+    CHECK(when('P', 3, t0 + MS(100)) == 0, "10.7.2.2: the SE started schedule Ver %.0f ms after CP fell to level 0, with CP still there", DT_MS(when('P', 3, t0 + MS(100)), t0));
+    pl.cp_short = 0; vb_attach(1, 0);
+    run_ms(8000);
+    CHECK(both_charge(), "no charging within 8 s of the pilot's return");
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f || f->id != 12 || f->nbytes != 9U || frame_start_us(f) < t_back) continue;
+        for (k = 1; k < 8U; k++) if (f->bytes[k] == 0x16U) code++;
+    }
+    CHECK(code > 0, "10.5.1.1, Table 15: the EV did not report its restart after the outage (0x16)");
+}
+
+/* An EV that comes onto the bus only after the SE's Tver: its choice (a variant: our own EV makes none while the SE shows an Error) does not shorten the time for which the SE shows SeStatusVer = Error (1.5 to 2.5 s), and the pair charges after the restart */
+/* REQ: J3068 10.3.2.1 */
+static void sc_late_choice_keeps_the_error(void) {
+    unsigned long n, i, since = 0;
+    unsigned v, prev = 0, holds = 0;
+    double hold = 0;
+    bench_start(200);
+    vb_attach(1, 1);
+    for (i = 0; i < 900UL && wire_value_since("SeStatusVer", 2, 0) == 0; i++) run_ms(10);
+    run_ms(200);
+    vb_attach(1, 0);
+    run_ms(9000);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f || f->id != 0 || f->nbytes != 9U) continue;
+        v = sig(f, "SeStatusVer");
+        if (v == 2U && prev != 2U) since = frame_start_us(f);
+        if (v != 2U && prev == 2U && !holds++) hold = (frame_start_us(f) - since) / 1e6;
+        prev = v;
+    }
+    INFO("the SE showed its Error for %.2f s", hold);
+    CHECK(holds > 0 && hold >= 1.5 && hold <= 2.5, "10.3.2.1: the SE held SeStatusVer = Error for %.2f s, not 1.5 to 2.5 s, after an EV had chosen late", hold);
+    CHECK(both_charge(), "no charging after the restart");
+}
+
+/* The SE restarts while the EV holds the Error of a failed Initialization (a variant makes it fail): the EV starts over at once and takes part again (10.2.2.3) */
+/* REQ: J3068 10.2.2.3 */
+static void sc_se_restart_ends_the_hold(void) {
+    unsigned long t0, t_choice = 0;
+    int e[4] = { 0, 0, 0, 0 };
+    unsigned k;
+    bench_start(200);
+    for (k = 0; k < 9000U && e[1] != 2; k++) { run_ms(1); nodes[EV_N]->own_status(e); }
+    CHECK(e[1] == 2, "the EV's Initialization did not fail: this shows nothing");
+    run_ms(200);
+    t0 = t_us;
+    nodes[SE_N]->restart();
+    for (k = 0; k < 1500U && !t_choice; k++) { run_ms(1); nodes[EV_N]->own_status(e); if (e[0] == 1 && e[1] == 0) t_choice = t_us; }
+    INFO("the EV has chosen a version again %.0f ms after the SE's restart", DT_MS(t_choice, t0));
+    CHECK(t_choice && t_choice <= t0 + MS(300), "10.2.2.3: the EV went on with its Error after the SE's restart");
+}
+
+/* A trip of the residual-current device is not an internal fault: the supply stops at once with Deny_V, and no status shows Error */
+/* REQ: J3068 10.8.2.2 */
+static void sc_rcd_trip(void) {
+    unsigned long t0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(1000);
+    t0 = t_us;
+    console_send(SE_N, ">EU:84:S#");
+    run_ms(5000);
+    CHECK(when('K', 0, t0) && when('K', 0, t0) <= t0 + MS(100), "the contactor did not open at once");
+    CHECK(wire_value_since("SeStatusOp", 0, t0) != 0 && wire_value_since("SeStatusOp", 2, t0) == 0, "a residual-current trip shows as SeStatusOp = Error, or without Deny_V");
+}
+
+/* The setting per contact: L2 and L3 at 0 A, L1 and N at 16 A. An EV that needs nothing on them goes on, single-phase; one that needs 10 A there (a variant, argument 1) gets an ordinary stop */
+/* REQ: J3068 9.6.2.5 */
+static void sc_setting_per_contact(void) {
+    unsigned long t0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(500);
+    t0 = t_us;
+    console_send(SE_N, ">SI:10:00:00:10#");
+    run_ms(9500);
+    if (g_param == 0UL) CHECK(both_charge() && nodes[EV_N]->avail_amps(0) == 16 && nodes[EV_N]->avail_amps(1) == 0, "9.7.3.1: no single-phase supply (L1 %d A, L2 %d A)", nodes[EV_N]->avail_amps(0), nodes[EV_N]->avail_amps(1));
+    else CHECK(when('K', 0, t0) >= t0 + MS(6000) && !nodes[SE_N]->hal->contactor[0], "9.6.2.5: 0 A is offered on a contact on which the EV needs 10 A, and the SE does not stop");
+    run_ms(15000);                             /* the SE sleeps meanwhile, and must not take its stop back because it no longer knows what the EV needs */
+    if (g_param) CHECK(said(SE_N, "LIN wake") == 0, "the SE woke the EV although it has nothing to offer");
+    console_send(SE_N, ">SI:10#");
+    run_ms(8000);
+    CHECK(both_charge() && nodes[EV_N]->avail_amps(1) == 16, "9.7.5.4: no three-phase supply after a setting of 16 A");
+}
+
 /* A CP voltage that stays while the contactor is closed; the argument is the voltage in tenths. CP level 12 opens the contactor within TSE_12, CP level 0 at once, and everything else that is
    not level 6 after Tglitch (1 s), whether it lies in a band of the layer or between two (9.7.2.6, 9.7.4.2, 10.8.3.1, 10.8.4.1, Table 9). Deny_V goes out with the opening, not before. After
    CP level 0, which is anything under 4.5 V, the SE waits for the pilot, and within TSEstart of its return it starts over with start values and schedule Ver (project decision, 2026-12-24).
@@ -4101,6 +4224,7 @@ static void sc_internal_fault(void) {
     t_deny = wire_value_since(S[2], 0, t0);
     INFO("a fault at the %s: open after %.0f ms, Deny_V after %.0f ms, %s = Error after %.0f ms", who == EV_N ? "EV" : "SE", DT_MS(t_open, t0), DT_MS(t_deny, t0), S[task], DT_MS(t_err, t0));
     CHECK(t_err != 0 && t_err <= t0 + MS(4000), "10.8.1.1, 10.8.2.1: no %s = Error within 4 s of an internal fault", S[task]);
+    if (phase == 0U && who == SE_N) CHECK(when('S', 'B', t0) && t_err >= when('S', 'B', t0), "10.8.2.2, 9.7.5.2: SeStatusOp = Error went out before the EV had opened S2 on Deny_V");
     if (phase == 0U) CHECK(t_open && t_deny && t_err > t_deny && t_err > t_open, "10.8.1.2, 10.8.2.2: the supply was not interrupted, with Deny_V, before the Error");
     for (k = 0; k < 6000U; k++) { run_ms(1); if (nodes[SE_N]->hal->contactor[0] || nodes[EV_N]->hal->ev_state[0] == 'C') closed_ms++; }
     CHECK(closed_ms == 0, "S2 or the contactor was closed for %u ms while the fault lasted", closed_ms);
@@ -4522,7 +4646,8 @@ static const scenario_t SCENARIOS[] = {
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
-    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
+    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
+    { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact }, { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
     { "bringup", sc_bringup },
 };
 

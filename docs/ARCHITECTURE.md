@@ -187,13 +187,14 @@ stateDiagram-v2
     InitOK --> Wait: SeVersionList again (the SE restarted), start values
     Hold --> Wait: every signal to its start value (the restart request), at most 3 times per connection
     Hold --> Stopped: after the third restart
-    Stopped --> Wait: the connector is out (CP level 0 and proximity)
+    Stopped --> Wait: CP level 0, or one attempt when the SE restarts
+    Hold --> Wait: the SE restarts after a failed Init, start values
     EvOp --> Wait: SeVersionList again (the SE restarted), or TnoLIN (2 s without a header, S2 opens), start values
 ```
 
 The EV's Tinit starts at the first header of schedule Init, not when the EV chooses the version in Ver, and a SeVersionList cancels it
 ([CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard), the reading of 2026-12-06). It runs until both sides have completed. CP level 0 for longer than
-Tglitch leads from every state to "waits for SeVersionList", with start values (9.4.1.3), but for "stopped", which needs the connector out. An internal
+Tglitch leads from every state to "waits for SeVersionList", with start values and every restart (9.4.1.3). An internal
 fault with S2 open holds the EV where it is, with Error in the status of the task in progress.
 
 ### LIN sleep and wake-up

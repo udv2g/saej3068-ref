@@ -41,6 +41,8 @@ bool ev_sleep_service(uint8_t ch, uint16_t word);
 void ev_sleep_boot(uint8_t ch);                    /* power-up or a reset */
 void ev_sleep_init(uint8_t ch);                    /* the connection has ended */
 void ev_sleep_ask_after_failure(uint8_t ch);       /* ask now, without EV_SLEEP_DELAY (10.1.1.1): the last restart of a failed negotiation is used up */
+void ev_sleep_withdraw(uint8_t ch);                /* the station has started over instead of letting the EV sleep: the EV takes part again */
+void ev_sleep_session_works(uint8_t ch);           /* both sides have completed Initialization */
 bool ev_sleep_no_headers(uint8_t ch);              /* TnoLIN has run out: TRUE when the EV had asked, so that it sleeps instead of restarting (10.7.1.2) */
 void ev_sleep_power_lost(uint8_t ch);              /* CP level 0 for longer than Tglitch, the connector in: asleep, without a request or a command */
 void ev_sleep_power_back(uint8_t ch);              /* CP level 0 is over */

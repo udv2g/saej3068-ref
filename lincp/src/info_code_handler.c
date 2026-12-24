@@ -148,7 +148,7 @@ bool clear_info_code(uint8_t ch, uint8_t code) {
 #ifdef __HIWARE__
 #pragma MESSAGE DISABLE C5909 //Assignment in condition.  Fully intentional
 #endif
-          if ((info_codes_xmit_buff_1[ch][index] = info_codes_xmit_buff_1[ch][index + 1]) == XMIT_INFOENTRY_EMPTY) end = TRUE;
+          if ((info_codes_xmit_buff_1[ch][index] = (index + 1U < XMIT_BUFFER_SIZE) ? info_codes_xmit_buff_1[ch][index + 1] : XMIT_INFOENTRY_EMPTY) == XMIT_INFOENTRY_EMPTY) end = TRUE;
         }
       }
     }
@@ -162,6 +162,16 @@ void clear_all_info_codes(uint8_t ch) {
   //Fill the first page with "Empty."  Any codes in later pages will be treated as uninitialized memory.
   mem_init(info_codes_xmit_buff_1[ch], 6, XMIT_INFOENTRY_EMPTY);
   mem_init(clear_when_sent[ch], CLEAR_WHEN_SENT_SLOTS, XMIT_INFOENTRY_EMPTY);
+}
+
+/* The same, but a code that says why the control sequence has restarted stays (Tables 15 and 16: 0x13 to 0x18): it is news of this restart, and may not have been sent yet */
+void clear_info_codes_but_restarts(uint8_t ch) {
+  uint8_t k = 0, code;
+  while (k < XMIT_BUFFER_SIZE) {
+    code = info_codes_xmit_buff_1[ch][k];
+    if (code == XMIT_INFOENTRY_EMPTY) return;   /* what follows the first empty entry is not initialised */
+    if ((code >= 0x13U && code <= 0x18U) || !clear_info_code(ch, code)) k++;   /* clearing one moves the rest up */
+  }
 }
 
 /* Remove `code` once it has been sent: at once if it is not in the list, otherwise after the first transmitted page that carries it. For codes that report a past

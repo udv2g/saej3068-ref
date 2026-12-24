@@ -8,6 +8,8 @@
 #include "console.h"
 #include "utils.h"
 #include "lin_cfg_init.h"
+#include "info_codes.h"
+#include "info_code_handler.h"
 #include "lin_sleep.h"
 
 #define LIN_FRAME_SEEN 0x0003U        /* status word: a frame was received or sent, with or without an error in the response (LIN 2.2A 7.2.5.8) */
@@ -135,6 +137,19 @@ void ev_sleep_ask_after_failure(uint8_t ch) {
   ask(ch);
 }
 
+/* The grace time still runs from the first request: a station that starts over again and again does not keep the EV awake for ever */
+void ev_sleep_withdraw(uint8_t ch) {
+  if (ev_sleep[ch].state != EV_LIN_ASKING) return;
+  ev_sleep[ch].state = EV_LIN_AWAKE;
+  write_awake(ch);
+}
+
+void ev_sleep_session_works(uint8_t ch) {
+  if (ev_sleep[ch].state != EV_LIN_AWAKE) return;
+  ev_sleep[ch].asked_once = FALSE;
+  ev_sleep[ch].after_failure = FALSE;
+}
+
 static void fall_asleep(uint8_t ch, SLEEP_CAUSE cause) {
   ev_sleep_t *p = &ev_sleep[ch];
   p->state = EV_LIN_ASLEEP;
@@ -164,7 +179,7 @@ static void wake(uint8_t ch, WAKE_CAUSE cause) {
   p->ask_at_once = (bool)(cause == WAKE_BY_HEADERS && !p->vehicle_silent);
   /* an EV that slept because a negotiation had failed makes one attempt when headers wake it; its own new reason, or a completed Init, gives it every restart back */
   if (cause == WAKE_WANTS_CHARGE) p->after_failure = FALSE;
-  if (!p->powerless || p->after_failure) lin_cp_ev_restarts_left(ch, p->after_failure ? 0 : EV_RESTART_RETRIES);   /* a power loss gives no restarts back: the connection goes on */
+  lin_cp_ev_restarts_left(ch, p->after_failure ? 0 : EV_RESTART_RETRIES);
   p->after_failure = FALSE;
   say(ch, "LIN wake", (uint8_t)cause);
 }
@@ -175,6 +190,7 @@ void ev_sleep_power_lost(uint8_t ch) {
   if (p->mute) set_mute(ch, FALSE);
   p->unconditional = FALSE;
   p->blocks = 0;
+  p->after_failure = FALSE;        /* a new start (9.4.1.3): with every restart */
   p->powerless = TRUE;
   if (p->state != EV_LIN_ASLEEP) say(ch, "LIN sleep", (uint8_t)SLEEP_POWER_LOST);
   p->state = EV_LIN_ASLEEP;
@@ -185,6 +201,7 @@ void ev_sleep_power_back(uint8_t ch) {
   ev_sleep_t *p = &ev_sleep[ch];
   if (!p->powerless) return;
   wake(ch, WAKE_BY_PILOT);
+  (void)set_priority_info_code(ch, EVINFOENTRY_PILOT_FAULT_RESTART);
   p->powerless = FALSE;
   p->header_seen = FALSE;
   p->may_signal = FALSE;

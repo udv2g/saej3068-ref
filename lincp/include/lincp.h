@@ -72,8 +72,8 @@ bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min);
 bool lincp_ev_set_vehicle(uint8_t ch, uint8_t says);
 
 /* Both roles: the product's own tests say that charging is not possible or has to stop (J3068 10.8.1, 10.8.2), and `fault` = FALSE that it is possible again. A supply that is on is interrupted
-   first; with S2 (the EV) or the contactor (the SE) open the node writes Error in the status of the task in progress for as long as the fault lasts, and starts over when it is gone (in Op it goes
-   on). The same as the console's >EU:83:S# and >EU:83:C#. A channel other than 0 or 1: FALSE. */
+   first; with S2 open the node writes Error in the status of the task in progress for as long as the fault lasts or until it goes to LIN sleep, and starts over when the fault is gone (in Op
+   it goes on). Not for a residual-current trip. The same as the console's >EU:83:S# and >EU:83:C#. A channel other than 0 or 1: FALSE. */
 #define LINCP_REPORT_FAULT 1
 bool lincp_report_fault(uint8_t ch, bool fault);
 
