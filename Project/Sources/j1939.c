@@ -30,6 +30,18 @@ void j1939_init_hardware(void) {
   mem_init(&last_HSC1, sizeof(HSC1_t), 0xFF);
 }
 
+/* SeFrequency on LIN is one bit per frequency (J3068 8.3.23); SPN 13008 has codes of its own, and none for 400 Hz. */
+static uint8_t lin_to_j1939_frequency(uint8_t lin_frequency) {
+  switch (lin_frequency) {
+    case FiftyHz:
+      return J1939_SPN13008_FIFTYHZ;
+    case SixtyHz:
+      return J1939_SPN13008_SIXTYHZ;
+    default:
+      return J1939_SPN13008_NOTAVAILABLE;
+  }
+}
+
 uint32_t timeout_HSC1(void *ptr) {
   disable_desire_to_charge(A, CHARGING_DISABLED_J1939);
   PrintConsoleString("Disable Charge Timeout A\r\n", 0);
@@ -280,11 +292,12 @@ void populate_j1939_messages() {
 
 //EVSE1S1 (PGN 64214) SPNs 12861, 12862, & 12863
 //Indicates the status of the inlet lock
+//IEC_J1772_PRESSED and _RELEASED are the connector's button: pressing it (S3 open) releases the latch
 #define EVSE1S1_SPN12861_M(ch) \
   if (IEC_Prox_Voltage[ch] == IEC_J1772_PRESSED) {                                                   \
-    j1939_messages_to_send.EVSE1S1_##ch##.EVSE1_ConnectorReleaseLatch = J1939_SPN12861_ENGAGED;      /*12861*/\
-  } else if (IEC_Prox_Voltage[ch] == IEC_J1772_RELEASED) {                                           \
     j1939_messages_to_send.EVSE1S1_##ch##.EVSE1_ConnectorReleaseLatch = J1939_SPN12861_RELEASED;     /*12861*/\
+  } else if (IEC_Prox_Voltage[ch] == IEC_J1772_RELEASED) {                                           \
+    j1939_messages_to_send.EVSE1S1_##ch##.EVSE1_ConnectorReleaseLatch = J1939_SPN12861_ENGAGED;      /*12861*/\
   } else  {                                                                                          \
     j1939_messages_to_send.EVSE1S1_##ch##.EVSE1_ConnectorReleaseLatch = J1939_SPN12861_NOTAVAILABLE; /*12861   should be "Not Available" unless a J1772 adapter is used*/\
   }
@@ -293,17 +306,18 @@ void populate_j1939_messages() {
   EVSE1S1_SPN12861_M(B);
 #endif
 
+//SPN 12862 is for an override switch, which this design does not have.  A lock found in the wrong state shows in SPN 12863.
 #define EVSE1S1_SPN12862_M(ch) \
-  if (getLockStatusMismatch(ch)) {                                                                   \
-    j1939_messages_to_send.EVSE1S1_##ch##.EVSE1_ManualOverRide = J1939_SPN12862_OVERRIDEN;           /*12862*/\
-  } else  {                                                                                          \
-    j1939_messages_to_send.EVSE1S1_##ch##.EVSE1_ManualOverRide = J1939_SPN12862_NOTOVERRIDEN;        /*12862*/\
-  }
+  j1939_messages_to_send.EVSE1S1_##ch##.EVSE1_ManualOverRide = J1939_SPN12862_NOTAVAILABLE;          /*12862*/
   EVSE1S1_SPN12862_M(A);
 #ifndef CH_A_ONLY
   EVSE1S1_SPN12862_M(B);
 #endif
     
+#if INLET_LOCK_TYPE == NONE   //lock.c then only keeps the requested state
+#define EVSE1S1_SPN12863_M(ch) \
+  j1939_messages_to_send.EVSE1S1_##ch##.EVSE1_ConnectorLockState = J1939_SPN12863_NOLOCK;            /*12863*/
+#else
 #define EVSE1S1_SPN12863_M(ch) \
   switch(getLockStatus(ch)) {                                                                        \
     case locked:                                                                                     \
@@ -321,18 +335,19 @@ void populate_j1939_messages() {
     default:                                                                                         \
       j1939_messages_to_send.EVSE1S1_##ch##.EVSE1_ConnectorLockState = J1939_SPN12863_ERROR;         /*12863   how did we get here?*/\
   }
+#endif
   EVSE1S1_SPN12863_M(A);
 #ifndef CH_A_ONLY
   EVSE1S1_SPN12863_M(B);
 #endif
 
-//EVSE1ACSV (PGN 64196) SPNs 13006, 13007, & 13007
+//EVSE1ACSV (PGN 64196) SPNs 13006, 13007, & 13008
 //indicates voltage/frequency of connected EVSE
 #define EVSE1ACSV_M(ch) \
   if (lin_evse_present_p(ch))  {                                                                     \
     j1939_messages_to_send.EVSE1ACSV_##ch##.SeNomVoltageL1N = 2*SeNomVoltsLN[ch];                    /*13006*/\
     j1939_messages_to_send.EVSE1ACSV_##ch##.SeNomVoltageLL = 2*SeNomVoltsLL[ch];                     /*13007*/\
-    j1939_messages_to_send.EVSE1ACSV_##ch##.SeFrequency = SeFrequency[ch];                           /*13008   is this safe?*/\
+    j1939_messages_to_send.EVSE1ACSV_##ch##.SeFrequency = lin_to_j1939_frequency(SeFrequency[ch]);   /*13008*/\
   } else  {   /*Disconnected or PWM*/                                                                \
     j1939_messages_to_send.EVSE1ACSV_##ch##.SeNomVoltageL1N = 0xFFFF;                                /*13006*/\
     j1939_messages_to_send.EVSE1ACSV_##ch##.SeNomVoltageLL = 0xFFFF;                                 /*13007*/\
