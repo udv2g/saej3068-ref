@@ -37,7 +37,7 @@ Some tests compare with documents that cannot be distributed. Without them those
 | the standards' PDFs | `test_oracle_vs_pdf.py` | `J3068_202409.pdf`, `J3068_1_202312.pdf`, `J3068_2_202401.pdf`, `lin_spec_2.2A.pdf` in `std/`, or in the directory `J3068_STANDARDS_DIR` names; needs `pdftotext` |
 
 <!-- BEGIN GENERATED suite (tools/gen_docs.py): do not edit by hand -->
-The suite has 831 tests. A tree with only the open LIN stack runs them all and skips 22: 11 need the S12G manual's text in std/; 4 need the S12XE manual's text in std/; 2 need the standards' PDFs; 1 needs the standards' text in std/ (it checks the requirement counts of docs/status.json against tools/req_gaps.py); 4 repeat this project's record of each change made to the layer, which is kept with the project's working files. Measured on a clean clone on 2026-12-24.
+The suite has 832 tests. A tree with only the open LIN stack runs them all and skips 22: 11 need the S12G manual's text in std/; 4 need the S12XE manual's text in std/; 2 need the standards' PDFs; 1 needs the standards' text in std/ (it checks the requirement counts of docs/status.json against tools/req_gaps.py); 4 repeat this project's record of each change made to the layer, which is kept with the project's working files. Measured on a clean clone on 2026-12-24.
 <!-- END GENERATED suite -->
 
 The last four take each change made to the layer since the first reference implementation out again and require its fault to return; the record

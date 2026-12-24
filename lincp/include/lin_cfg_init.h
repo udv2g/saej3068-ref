@@ -5,6 +5,8 @@
 #ifndef LIN_CFG_INIT_H
 #define LIN_CFG_INIT_H
 
+#include "config.h"   /* the role: a product build defines it there, not on the command line */
+
 void lin_cfg_init_data(void);
 
 #ifdef EV_CONFIG

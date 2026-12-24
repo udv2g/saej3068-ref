@@ -9,6 +9,7 @@
                        functions hal.h declares, belongs to the LIN stack API/generated configuration, or is the C library
   4. no dead seam      every function hal.h declares is called by lincp in at least one role
   5. the split         hal.h is hal_core.h + hal_j3068.h, each function in its half (since 2026-12-06)
+  6. the role          every source gives the same code whether the role is on the command line or in config.h
 Needs the host objects: tools/build_host.sh se && tools/build_host.sh ev (the test builds them when they are missing).
 """
 import os
@@ -175,6 +176,44 @@ class HalSplit(unittest.TestCase):
         bad = [os.path.relpath(p, ROOT) for p in files if os.path.basename(p) not in ("hal.h", "hal_j3068.h")
                and re.search(r'#include\s+"hal_(core|j3068)\.h"', _read(p))]
         self.assertEqual(bad, [], "include hal.h, not one of its halves")
+
+
+class TestRoleInConfigH(unittest.TestCase):
+    """The host builds give the role with -D; a CodeWarrior build defines it in config.h. The code the compiler sees must be the same: a header that asks for the role before config.h has been
+    read shows the other role's half, and the compiler then guesses the declarations of the functions called."""
+
+    def preprocessed(self, src, include, defines, gen):
+        import shutil
+        core = os.path.join(ROOT, "host", "core")
+        cc = shutil.which("cc")
+        r = subprocess.run([cc, "-std=gnu99", "-E", "-P"] + defines + ["-I", include, "-I", gen, "-I", os.path.join(core, "include"), "-I", os.path.join(core, "coreapi"), "-I", os.path.join(core, "transport"),
+                            "-I", os.path.join(ROOT, "open-lincp-stack", "tests", "stubs"), src], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, "%s: %s" % (os.path.basename(src), r.stderr[-600:]))
+        return r.stdout
+
+    def test_the_same_code_as_with_the_role_on_the_command_line(self):
+        import shutil
+        import tempfile
+        for role, names in (("se", ["CH_A_ONLY"]), ("ev", ["CH_A_ONLY", "EV_CONFIG"])):
+            gen = os.path.join(ROOT, "host", "build", role, "gen")
+            if not os.path.isdir(gen):
+                subprocess.run(["sh", os.path.join(ROOT, "tools", "build_host.sh"), role], check=True, capture_output=True, cwd=ROOT)
+            with tempfile.TemporaryDirectory() as tmp:
+                lincp = os.path.join(tmp, "lincp")
+                shutil.copytree(os.path.join(ROOT, "lincp"), lincp)
+                cfg = os.path.join(lincp, "include", "config.h")
+                text = _read(cfg)
+                for n in names:
+                    self.assertEqual(text.count("//#define %s\n" % n), 1, n)
+                    text = text.replace("//#define %s\n" % n, "#define %s\n" % n)
+                with open(cfg, "w", encoding="utf-8") as fh:
+                    fh.write(text)
+                for f in sorted(os.listdir(SRC)):
+                    if f.endswith(".c"):
+                        with self.subTest(role=role, source=f):
+                            by_flag = self.preprocessed(os.path.join(SRC, f), INC, ["-D" + n for n in names], gen)
+                            by_config = self.preprocessed(os.path.join(lincp, "src", f), os.path.join(lincp, "include"), [], gen)
+                            self.assertTrue(by_flag == by_config, "%s (%s) compiles to other code when config.h defines the role" % (f, role))
 
 
 if __name__ == "__main__":

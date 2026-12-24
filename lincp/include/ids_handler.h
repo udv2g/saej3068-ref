@@ -4,6 +4,8 @@
 #ifndef IDS_HANDLER_H
 #define IDS_HANDLER_H
 
+#include "config.h"   /* the role: a product build defines it there, not on the command line */
+
 enum {ID_NOT_READY = 0, ID_INCOMPLETE, ID_COMPLETE, DATA};
 
 bool id_parse(uint8_t ch);

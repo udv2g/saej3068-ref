@@ -6,6 +6,7 @@
 #define LIN_SLEEP_H
 
 #include "lincp_platform.h"
+#include "config.h"   /* the role: a product build defines it there, not on the command line */
 
 /* why a node went to sleep, or woke: shown on the console ("LIN sleep ch A: 2"), one named cause for each change */
 typedef enum {
