@@ -9,9 +9,23 @@
 
 void CAN0_RXRoutine(void);
 
+#if defined(EV_CONFIG) && !defined(CH_A_ONLY) && (defined(J1939_XMIT) || defined(J1939_REQD_FOR_CHARGE))
+#ifndef J1939_CHANNEL_B_INVERTER_ID
+#error "Set J1939_CHANNEL_B_INVERTER_ID in config.h to the J1939 address of the charger on inlet B"
+#elif J1939_CHANNEL_B_INVERTER_ID == J1939_CHANNEL_A_INVERTER_ID
+#error "The chargers on inlets A and B need different J1939 addresses (config.h)"
+#endif
+#endif
+
+//Acceptance filters.  Mask bits set to 1 are not compared.  The dispatch table in j1939.c then compares the whole identifier.
+#ifdef CH_A_ONLY
 #define CAN_ID_PTRN_1 J1939_ID_HSC1 | (J1939_CHANNEL_A_INLET_ID << 8) | J1939_ECU_ID                                                       //HSC1
 #define CAN_MASK_PTRN_1 0
-#ifdef CH_A_ONLY
+#else
+#define CAN_ID_PTRN_1 J1939_ID_HSC1 | ((J1939_CHANNEL_A_INLET_ID & J1939_CHANNEL_B_INLET_ID) << 8) | J1939_ECU_ID                          //HSC1 for each channel
+#define CAN_MASK_PTRN_1 ((J1939_CHANNEL_A_INLET_ID ^ J1939_CHANNEL_B_INLET_ID) << 8)
+#endif
+#if defined(CH_A_ONLY) || !defined(J1939_CHANNEL_B_INVERTER_ID)
 #define CAN_ID_PTRN_2 (J1939_ID_HSS1 & J1939_ID_EVSE1AC3PL) | (J1939_ECU_ID & J1939_CHANNEL_A_INVERTER_ID)                                 //HSS1 and EVSE1AC3PL
 #define CAN_MASK_PTRN_2 (J1939_ID_HSS1 ^ J1939_ID_EVSE1AC3PL)
 #else

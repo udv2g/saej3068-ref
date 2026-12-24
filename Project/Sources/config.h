@@ -175,7 +175,11 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
 #define J1939_CHANNEL_B_INLET_ID 0x83u
 
 #define J1939_CHANNEL_A_INVERTER_ID 0x49u
-#define J1939_CHANNEL_B_INVERTER_ID 0x50u
+
+//Address of the charger on inlet B.  There is no default: it must be the address that charger really uses in the
+//vehicle, and it must differ from the one on inlet A.  (0x50, used here before, is assigned to the parking brake
+//controller.)  A two-channel EV build with J1939_XMIT or J1939_REQD_FOR_CHARGE does not compile until this is set.
+//#define J1939_CHANNEL_B_INVERTER_ID
 
 #define J1939_ECU_ID 0x49u
 /*J1939>*/

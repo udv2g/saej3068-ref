@@ -42,6 +42,20 @@ static uint8_t lin_to_j1939_frequency(uint8_t lin_frequency) {
   }
 }
 
+#define J1939_MAX_VALID_16BIT 0xFAFFu   //above this are the error, not available and reserved codes
+#define LIN_MAX_VALID_CURRENT 250
+#define LIN_CURRENT_NOTAVAILABLE 0xFF
+
+/* Charger current, 1/16 A per bit, to EvPresentCurrentX, 1 A per bit (J3068 8.3.12).  EvPresentCurrentX has no error
+ * code, so everything that is not a valid current is sent as Not Available.  A current above the LIN range is sent as
+ * the highest valid value. */
+static uint8_t j1939_to_lin_current(uint16_t j1939_current) {
+  if (j1939_current > J1939_MAX_VALID_16BIT) return LIN_CURRENT_NOTAVAILABLE;
+  j1939_current >>= 4;
+  if (j1939_current > LIN_MAX_VALID_CURRENT) return LIN_MAX_VALID_CURRENT;
+  return (uint8_t)j1939_current;
+}
+
 uint32_t timeout_HSC1(void *ptr) {
   disable_desire_to_charge(A, CHARGING_DISABLED_J1939);
   PrintConsoleString("Disable Charge Timeout A\r\n", 0);
@@ -149,10 +163,10 @@ int handle_EVSE1AC3PL_A(void *msg) {
   EVSE1AC3PL_t *EVSE1AC3PL_A_msg = (EVSE1AC3PL_t *)msg;
 
 #pragma MESSAGE DISABLE C2705 //possible loss of data. Duh!
-  l_u8_wr_LI0_EvPresentCurrentL1((l_u8)(EVSE1AC3PL_A_msg->HVESS_Charger_RMS_current_L1 >> 4)); //reduce resolution by factor of 16
-  l_u8_wr_LI0_EvPresentCurrentL2(SP((l_u8)(EVSE1AC3PL_A_msg->HVESS_Charger_RMS_current_L2 >> 4),0)); //reduce resolution by factor of 16
-  l_u8_wr_LI0_EvPresentCurrentL3(SP((l_u8)(EVSE1AC3PL_A_msg->HVESS_Charger_RMS_current_L3 >> 4),0)); //reduce resolution by factor of 16
-  l_u8_wr_LI0_EvPresentCurrentN((l_u8)(EVSE1AC3PL_A_msg->HVESS_Charger_RMS_current_N >> 4));   //reduce resolution by factor of 16
+  l_u8_wr_LI0_EvPresentCurrentL1(j1939_to_lin_current(EVSE1AC3PL_A_msg->HVESS_Charger_RMS_current_L1));
+  l_u8_wr_LI0_EvPresentCurrentL2(SP(j1939_to_lin_current(EVSE1AC3PL_A_msg->HVESS_Charger_RMS_current_L2),0));
+  l_u8_wr_LI0_EvPresentCurrentL3(SP(j1939_to_lin_current(EVSE1AC3PL_A_msg->HVESS_Charger_RMS_current_L3),0));
+  l_u8_wr_LI0_EvPresentCurrentN(j1939_to_lin_current(EVSE1AC3PL_A_msg->HVESS_Charger_RMS_current_N));
   schedule_and_reset(J1939_100MS_MESSAGE_TIMEOUT, timeout_EVSE1AC3PL_A, NULL);
 
   //PrintConsoleString("18FAC549 EVSE1AC3PL_A\r\n",0);
@@ -175,19 +189,18 @@ int handle_EVSE1AC3PL_B(void *msg) {
   EVSE1AC3PL_t *EVSE1AC3PL_B_msg = (EVSE1AC3PL_t *)msg;
 
 #pragma MESSAGE DISABLE C2705 //possible loss of data. Duh!
-  l_u8_wr_LI1_EvPresentCurrentL1((l_u8)(EVSE1AC3PL_B_msg->HVESS_Charger_RMS_current_L1 >> 4)); //reduce resolution by factor of 16
-  l_u8_wr_LI1_EvPresentCurrentL2(SP((l_u8)(EVSE1AC3PL_B_msg->HVESS_Charger_RMS_current_L2 >> 4),0)); //reduce resolution by factor of 16
-  l_u8_wr_LI1_EvPresentCurrentL3(SP((l_u8)(EVSE1AC3PL_B_msg->HVESS_Charger_RMS_current_L3 >> 4),0)); //reduce resolution by factor of 16
-  l_u8_wr_LI1_EvPresentCurrentN((l_u8)(EVSE1AC3PL_B_msg->HVESS_Charger_RMS_current_N >> 4));   //reduce resolution by factor of 16
+  l_u8_wr_LI1_EvPresentCurrentL1(j1939_to_lin_current(EVSE1AC3PL_B_msg->HVESS_Charger_RMS_current_L1));
+  l_u8_wr_LI1_EvPresentCurrentL2(SP(j1939_to_lin_current(EVSE1AC3PL_B_msg->HVESS_Charger_RMS_current_L2),0));
+  l_u8_wr_LI1_EvPresentCurrentL3(SP(j1939_to_lin_current(EVSE1AC3PL_B_msg->HVESS_Charger_RMS_current_L3),0));
+  l_u8_wr_LI1_EvPresentCurrentN(j1939_to_lin_current(EVSE1AC3PL_B_msg->HVESS_Charger_RMS_current_N));
   schedule_and_reset(J1939_100MS_MESSAGE_TIMEOUT, timeout_EVSE1AC3PL_B, NULL);
 
-  //PrintConsoleString("18FAC550 EVSE1AC3PL_B\r\n",0);
+  //PrintConsoleString("EVSE1AC3PL_B\r\n",0);
   return (msg) ? 1 : 0;
 }
 
 #pragma MESSAGE WARNING C2705
 
-#define j1939_msg_dispatch_tbl_SIZE 4
 #ifdef CH_A_ONLY
 #define CHANNEL_B_ACTIVE 0
 #else
@@ -222,6 +235,7 @@ can_msg_dispatcher_t j1939_msg_dispatch_tbl[] = {
         handle_EVSE1AC3PL_A,
         1,
     },
+#ifdef J1939_CHANNEL_B_INVERTER_ID
     {
         J1939_ID_EVSE1AC3PL | J1939_CHANNEL_B_INVERTER_ID,
         &j1939_messages_received.EVSE1AC3PL_B,
@@ -229,7 +243,9 @@ can_msg_dispatcher_t j1939_msg_dispatch_tbl[] = {
         handle_EVSE1AC3PL_B,
         CHANNEL_B_ACTIVE,
     },
+#endif
 };
+#define j1939_msg_dispatch_tbl_SIZE (sizeof(j1939_msg_dispatch_tbl) / sizeof(j1939_msg_dispatch_tbl[0]))
 
 void print_msg(uint32_t id, uint8_t *buf, int start, int end) {
   int i;
