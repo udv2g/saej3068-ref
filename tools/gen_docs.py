@@ -186,6 +186,9 @@ VACUOUS = {
     "J3068/2 8.2.2.2": "no CRC page is ever sent",
     "J3068/2 8.3.2.2": "no CRC page is ever sent",
 }
+# Rows whose scenario runs on the three default builds, but whose check only runs for a contact that is not wired: every contact is wired in the
+# default builds, so the variant single_phase_configuration (contacts 1 and 4 only) is what shows them.
+VARIANT_ONLY = ("J3068 8.3.6.2", "J3068 8.3.9.1", "J3068 8.3.12.3", "J3068 8.3.13.2", "J3068 8.3.21.2")
 MODE_ORDER = ("3 builds", "host", "variant only", "variant builds", "macOS only", "bus model")
 
 
@@ -201,6 +204,8 @@ def evidence(rid, tests, plan, deviating):
     """How a requirement row is shown: '3 builds', 'host', 'variant only', 'variant builds', 'macOS only', 'vacuous: ...' or 'FAILS: known deviation'."""
     if rid in VACUOUS:
         return "vacuous: %s" % VACUOUS[rid]
+    if rid in VARIANT_ONLY:
+        return "variant only"
     modes, scen = set(), []
     for t in tests:
         if t.startswith("pair/pair_main.c:sc_"):
@@ -224,9 +229,9 @@ def gen_requirements():
     reqs = _load("oracle/requirements.py", "requirements").REQS
     plan, deviating = _bench_plan(), set(known_deviations())
     covered = sum(1 for r in reqs if tags.get(r[0]))
-    lines = ["%d requirement rows are typed in `oracle/requirements.py`; %d of them have at least one test. Statements are this project's paraphrase: "
-             "read the clause itself. *Evidence* says how the row is shown (the legend is under the table)." % (len(reqs), covered), "",
-             "| Requirement | Kind | Statement (paraphrased) | Tests that show it | Evidence |", "|---|---|---|---|---|"]
+    lines = ["%d requirement rows are typed in `oracle/requirements.py`; %d of them have at least one test. Statements are summaries, "
+             "and some follow the standard's wording: the clause itself is what counts. *Evidence* says how the row is shown (the legend is under the table)." % (len(reqs), covered), "",
+             "| Requirement | Kind | Statement (summary) | Tests that show it | Evidence |", "|---|---|---|---|---|"]
     for rid, statement, strength in reqs:
         tests = sorted(set(_short_test(t) for t in tags.get(rid, [])))
         shown = "; ".join("`%s`" % t for t in tests) if tests else "**none yet**"

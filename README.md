@@ -29,7 +29,7 @@ says what changed and which of main's later fixes version 2 does not have yet. V
 | On hardware | **XET256:** ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle) of the firmware sources as they are at commit `3c370c6`. The changes of 2026-12-23 have not run on a board. Protocol version 252 was the default then and is a build option now, which `--bench` sets. The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet. **S12G96:** never run on a board. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs |
 | Host tests | 379 tests. With the manuals' text and the standards' PDFs in `std/` they pass; on a fresh clone 22 skip ([why](docs/TESTING.md#inputs-that-are-not-in-the-tree)). Run on macOS only so far (Apple clang, Python 3.14); not yet on Linux or Windows |
 | Pair bench | 71 scenarios: 60 run on all three builds (the bus model's driver; the open S12 SCI driver on register-level models, with the S12G96 port's glue and with the XET256 port's), 6 only through variants of the layer, 3 as watchdog resets (macOS), 1 tick-phase sweep, 1 diagnostic printout; 76 variants of the layer. The bench shows 1 deviation from the standard ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)); 2 known non-conformances it cannot show are listed there too ([list](docs/CONFORMANCE.md#known-non-conformances)) |
-| Requirements | 147 rows in `oracle/requirements.py` (111 shall, 2 may, 34 table facts), each with at least one test. They cover 111 of the 333 requirements the three standards number (J3068 94 of 204; J3068/1 8 of 50; J3068/2 9 of 79); the other 36 rows are tables and clauses without a number. Each row's evidence is in [CONFORMANCE](docs/CONFORMANCE.md) |
+| Requirements | 149 rows in `oracle/requirements.py` (113 shall, 2 may, 34 table facts), each with at least one test. They cover 113 of the 333 requirements the three standards number (J3068 96 of 204; J3068/1 8 of 50; J3068/2 9 of 79); the other 36 rows are tables and clauses without a number. Each row's evidence is in [CONFORMANCE](docs/CONFORMANCE.md) |
 | Firmware builds | CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker. XET256: both roles on 2026-12-19, on 2026-12-22 with the fixes the first bench run found, and on 2026-12-23 with the firmware sources of commit `d5b4480`, each time with `--bench`: 0 errors, build gate and loader-image check passed. S12G96: both roles on 2026-11-25, and again on 2026-12-23 with the firmware sources of commit `d5b4480`: 0 errors, no initialised data, build gate passed |
 <!-- END GENERATED status -->
 
@@ -87,7 +87,7 @@ ports/s12g96/      the MC9S12G96 port: start-up, HAL, interrupt routines, glue t
 ports/s12xet256/   the MC9S12XET256 port: the same parts, plus the resident loader's placement rules and image form
 ports/host/        the host stub of the seam, for the tests
 lin/               the LIN description files (lin/ldf/) and the configuration of each role for the generator (lin/ref-se.toml, lin/ref-ev.toml)
-oracle/            the standard's frames, signal layouts and requirements, typed from the standards (paraphrased, clause numbers only)
+oracle/            the standard's frames, signal layouts and requirements, typed from the standards, with clause numbers
 tests/             unit and structure tests, the host seam test, the pair bench (tests/pair/)
 tools/             the build, generation, documentation and publishing tools
 docs/              this documentation
@@ -99,8 +99,9 @@ What the tools fetch or generate (`open-lincp-stack/`, `host/`, `lin/out/`, `std
 
 ## The standards
 
-The SAE standards are not distributed here and their text is not quoted. Requirements are paraphrased and cited by clause number
-(`J3068 9.7.5.1`, `J3068/1 7.2.3.2`, `J3068/2 6.1.7`). The editions used: SAE J3068 (September 2024), J3068/1 (December 2023), J3068/2 (January 2024),
+The SAE standards are not distributed here. Requirements are summarised and cited by clause number (`J3068 9.7.5.1`, `J3068/1 7.2.3.2`,
+`J3068/2 6.1.7`). Some rows and descriptions follow the standard's wording; the clause itself is what counts, not the summary.
+The editions used: SAE J3068 (September 2024), J3068/1 (December 2023), J3068/2 (January 2024),
 and the LIN specification 2.2A. A few tests compare the oracle with the standards' own PDFs; they run only where you point them at your copies
 ([docs/TESTING.md](docs/TESTING.md)).
 

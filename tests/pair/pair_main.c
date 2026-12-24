@@ -3035,7 +3035,7 @@ static void sc_op_frames_by_version(void) {
     if (version == 252U) CHECK(seen[15] > 0 && seen[16] > 0 && seen[21] > 0 && seen[22] > 0 && seen[23] > 0 && seen[24] > 0 && seen[25] > 0, "version 252 selected and one of the frames 15, 16, 21 to 25 did not come");
 }
 
-/* REQ: J3068 8.3.3.1, J3068 8.3.23.2, J3068 8.3.2, J3068 8.3.22, J3068 8.3.7.2, J3068 8.3.8.2, J3068 8.3.10.2, J3068 8.3.11.2, J3068 8.3.28.1 */
+/* REQ: J3068 8.3.3.1, J3068 8.3.23.2, J3068 8.3.2, J3068 8.3.22, J3068 8.3.7.1, J3068 8.3.7.2, J3068 8.3.8.1, J3068 8.3.8.2, J3068 8.3.10.2, J3068 8.3.11.2, J3068 8.3.28.1 */
 static void sc_init_values_are_valid(void) {
     /* the values the two nodes put in the Init frames are values the signal tables define (frequency bits, connection type numbers, voltages in range) */
     const vb_frame_t *f5, *f6, *f7, *f8;
@@ -3062,6 +3062,14 @@ static void sc_init_values_are_valid(void) {
              ln / 10.0, ll / 10.0, sig(f5, "SeFrequency"), sig(f6, "SeConnectionType"), emin / 10.0, emax / 10.0, eminll / 10.0, emaxll / 10.0, sig(f7, "EvFrequencies"), sig(f8, "EvConnectionType"));
         {   /* where a voltage does not apply the signal says Not Available, in the pair of signals (maximum and minimum) of the EV and in the SE's line-line voltage when it supplies one contact only */
             unsigned se_l2 = sig(f6, "SeMaxCurrentL2"), se_l3 = sig(f6, "SeMaxCurrentL3");
+            const vb_frame_t *f9 = first_frame(9, 0, 1);   /* a contact the EV does not wire is one whose EvMaxCurrent is Not Available (8.3.6.3) */
+            unsigned ev_n, ev_l23;
+            CHECK(f9 != NULL, "the frame with the EV's maximum currents never came");
+            if (!f9) return;
+            ev_n = sig(f9, "EvMaxCurrentN") != 0xFFU;
+            ev_l23 = sig(f9, "EvMaxCurrentL2") != 0xFFU || sig(f9, "EvMaxCurrentL3") != 0xFFU;
+            if (ev_n) CHECK(emax != 0xFFFFU && emax != 0U, "8.3.7.1: the EV wires contact 4 (EvMaxCurrentN is a value) but EvMaxVoltageL1N = %u", emax);
+            if (ev_l23) CHECK(emaxll != 0xFFFFU && emaxll != 0U, "8.3.8.1: the EV wires contact 2 or 3 (EvMaxCurrentL2 or L3 is a value) but EvMaxVoltageLL = %u", emaxll);
             CHECK((emax == 0xFFFFU) == (emin == 0xFFFFU), "8.3.7.2 and 8.3.10.2: EvMaxVoltageL1N (%u) and EvMinVoltageL1N (%u) are not both Not Available or both a value (contact 4 wired or not)", emax, emin);
             CHECK((emaxll == 0xFFFFU) == (eminll == 0xFFFFU), "8.3.8.2 and 8.3.11.2: EvMaxVoltageLL (%u) and EvMinVoltageLL (%u) are not both Not Available or both a value (contacts 2 and 3 wired or not)", emaxll, eminll);
             CHECK(emax != 0U && emin != 0U && emaxll != 0U && eminll != 0U, "8.3.7 to 8.3.11: an EV voltage limit is zero (a valid value is non-zero, a limit that does not apply is Not Available)");

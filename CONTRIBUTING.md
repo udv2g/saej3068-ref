@@ -20,7 +20,8 @@ Reports and changes are welcome: a disagreement with the standard, a defect, a p
 3. C90 with `<stdint.h>` and `<stdbool.h>`: declarations at the start of a block (the builds use `-Wdeclaration-after-statement`), no
    initialised writable data (set it in the file's `*_data_init()`; `test_init_data_audit.py` checks).
 4. A change of behaviour that the standard decides needs a test that shows it. The test carries the requirement's tag (`@req(...)` or
-   `/* REQ: ... */`), and the requirement goes in `oracle/requirements.py` if it is not there, paraphrased, with its clause number.
+   `/* REQ: ... */`), and the requirement goes in `oracle/requirements.py` if it is not there, as a short summary that keeps every condition of
+   the clause, with its clause number.
 5. If the change fixes a known deviation, remove it from `KNOWN_DEVIATIONS` in `tests/test_pair_bench.py`; the test fails until you do.
 6. Run `python3 -I tools/gen_docs.py` and commit the documentation it updates. Update the hand-written documentation your change affects. The
    tests check the generated parts and the paths the documents name.
@@ -34,7 +35,8 @@ you create. `test_provenance.py` checks the SPDX lines and that no chip-vendor o
 
 ## What must not enter the tree
 
-* the standards' text, beyond a clause number and a paraphrase;
+* the standards themselves, or passages copied from them: a requirement row is a clause number and a short summary (some existing rows and
+  descriptions follow the standard's wording);
 * any chip vendor's or compiler vendor's sources or headers (device headers, start-up and paging runtime, LIN packages, configuration-tool
   output): the registers and start-up here are written from the public manuals ([THIRD-PARTY.md](THIRD-PARTY.md));
 * a copy of the open LIN stack: it is fetched at its pinned commit;

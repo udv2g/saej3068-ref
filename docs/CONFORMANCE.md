@@ -9,7 +9,7 @@ to fall short. It covers SAE J3068 (September 2024), J3068/1 (December 2023), J3
 **Limits of this evidence.** Everything in the tables below is shown on the host: the application of both roles, against each other, on a modelled
 bus and pilot line. No row rests on a board: the one bench run of the XET256 port so far (2026-12-22, bench builds with proximity checking off) is
 described in the [README's Status](../README.md#status), and nothing here is a claim about a product or about interoperation. Each requirement is
-paraphrased in this project's words and cited by clause number. Read the clause.
+summarised and cited by clause number; some rows follow the standard's wording. The clause itself is what counts, not the row.
 
 ## How the evidence is built
 
@@ -31,23 +31,25 @@ paraphrased in this project's words and cited by clause number. Read the clause.
 ## Requirements and their tests
 
 <!-- BEGIN GENERATED requirements (tools/gen_docs.py): do not edit by hand -->
-147 requirement rows are typed in `oracle/requirements.py`; 147 of them have at least one test. Statements are this project's paraphrase: read the clause itself. *Evidence* says how the row is shown (the legend is under the table).
+149 requirement rows are typed in `oracle/requirements.py`; 149 of them have at least one test. Statements are summaries, and some follow the standard's wording: the clause itself is what counts. *Evidence* says how the row is shown (the legend is under the table).
 
-| Requirement | Kind | Statement (paraphrased) | Tests that show it | Evidence |
+| Requirement | Kind | Statement (summary) | Tests that show it | Evidence |
 |---|---|---|---|---|
 | J3068 8.1 | fact | The SE is the LIN commander; the EV and the cable assembly are responders. | `pair/pair_main.c:sc_ev_never_sends_headers`; `pair/pair_main.c:sc_publishers`; `test_frame_ids: GeneratedAgainstStandard.test_se_is_the_commander_and_ev_the_responder` | 3 builds, host |
 | J3068 8.2 | fact | A frame response carries 8 data bytes. | `pair/pair_main.c:sc_wire_is_valid`; `test_frame_ids: GeneratedAgainstStandard.test_both_roles_match_the_oracle` | 3 builds, host |
 | J3068 8.4.1.1 | shall | Every frame is an unconditional frame; identifiers 0..59 are available for them. | `pair/pair_main.c:sc_wire_is_valid`; `test_frame_ids: OracleSelfCheck.test_ids_unique_in_range_and_prefix_matches_publisher` | 3 builds, host |
 | J3068 8.4.1 | fact | Table 12 assigns identifiers 0..14 and the go-to-sleep command 60; 13 and 14 are reserved. | `pair/pair_main.c:sc_publishers`; `pair/pair_main.c:sc_wire_is_valid`; `test_frame_ids: GeneratedAgainstStandard.test_both_roles_match_the_oracle`; `test_frame_ids: GeneratedAgainstStandard.test_generated_c_tables_carry_the_standards_identifiers` | 3 builds, host |
-| J3068 8.3.6.2 | shall | An EV that draws single-phase current between L1 and N gives EvMaxCurrentL1 and EvMaxCurrentN the same value and the other EvMaxCurrentX Not Available. | `pair/pair_main.c:sc_current_signals` | 3 builds |
-| J3068 8.3.9.1 | shall | EvMinCurrentX is Not Available for a contact the EV does not wire. | `pair/pair_main.c:sc_current_signals` | 3 builds |
-| J3068 8.3.12.3 | shall | EvPresentCurrentX is zero for a contact the EV does not wire. | `pair/pair_main.c:sc_current_signals` | 3 builds |
-| J3068 8.3.13.2 | shall | EvRequestedCurrentX is zero for a conductor that cannot draw current. | `pair/pair_main.c:sc_current_signals` | 3 builds |
-| J3068 8.3.21.2 | shall | SeAvailableCurrentX is Not Available for a contact the SE does not provide. | `pair/pair_main.c:sc_current_signals` | 3 builds |
-| J3068 8.3.21.3 | shall | SeAvailableCurrentX is not greater than 63 A (unless the SE meets 5.3.2.1). | `pair/pair_main.c:sc_current_coding`; `pair/pair_main.c:sc_current_signals` | 3 builds |
+| J3068 8.3.6.2 | shall | An EV built to take current only single-phase, between L1 and N, reports equal values in EvMaxCurrentL1 and EvMaxCurrentN and Not Available in EvMaxCurrentL2 and EvMaxCurrentL3. | `pair/pair_main.c:sc_current_signals` | variant only |
+| J3068 8.3.9.1 | shall | EvMinCurrentX is Not Available for a contact the EV does not wire. | `pair/pair_main.c:sc_current_signals` | variant only |
+| J3068 8.3.12.3 | shall | EvPresentCurrentX is zero for a contact the EV does not wire. | `pair/pair_main.c:sc_current_signals` | variant only |
+| J3068 8.3.13.2 | shall | EvRequestedCurrentX is zero for a conductor that cannot draw current. | `pair/pair_main.c:sc_current_signals` | variant only |
+| J3068 8.3.21.2 | shall | SeAvailableCurrentX is Not Available for a contact the SE does not provide. | `pair/pair_main.c:sc_current_signals` | variant only |
+| J3068 8.3.21.3 | shall | Unless the SE meets 5.3.2.1, no SeAvailableCurrentX exceeds 63 A, except that SeAvailableCurrentL1 and SeAvailableCurrentN may go up to 70 A while SeAvailableCurrentL2 and SeAvailableCurrentL3 are both 0 or Not Available. | `pair/pair_main.c:sc_current_coding`; `pair/pair_main.c:sc_current_signals` | 3 builds |
 | J3068 8.3.26.1 | shall | SeMaxCurrentX is never Not Available: the SE gives every contact a valid value. | `pair/pair_main.c:sc_current_signals` | 3 builds |
-| J3068 8.3.7.2 | shall | EvMaxVoltageL1N is Not Available when the EV does not wire contact 4 (and EvMinVoltageL1N is then Not Available too, 8.3.10.2); when it is a value it is not zero. | `pair/pair_main.c:sc_init_values_are_valid` | vacuous: every run's EV wires every contact |
-| J3068 8.3.8.2 | shall | EvMaxVoltageLL is Not Available when the EV does not wire contacts 2 and 3 (and EvMinVoltageLL is then Not Available too, 8.3.11.2); when it is a value it is not zero. | `pair/pair_main.c:sc_init_values_are_valid` | vacuous: every run's EV wires every contact |
+| J3068 8.3.7.1 | shall | With contact 4 wired, EvMaxVoltageL1N is a valid value other than 0. | `pair/pair_main.c:sc_init_values_are_valid` | 3 builds |
+| J3068 8.3.7.2 | shall | Where EvMaxVoltageL1N does not apply (for example contact 4 not wired) it is Not Available; so is EvMinVoltageL1N (8.3.10.2). | `pair/pair_main.c:sc_init_values_are_valid` | vacuous: every run's EV wires every contact |
+| J3068 8.3.8.1 | shall | With contact 2, contact 3 or both wired besides contact 1, EvMaxVoltageLL is a valid value other than 0. | `pair/pair_main.c:sc_init_values_are_valid` | 3 builds |
+| J3068 8.3.8.2 | shall | Where EvMaxVoltageLL does not apply (for example contacts 2 and 3 not wired) it is Not Available; so is EvMinVoltageLL (8.3.11.2). | `pair/pair_main.c:sc_init_values_are_valid` | vacuous: every run's EV wires every contact |
 | J3068 8.3.10.2 | shall | EvMinVoltageL1N is Not Available when the EV does not wire contact 4 (see 8.3.7.2). | `pair/pair_main.c:sc_init_values_are_valid` | vacuous: every run's EV wires every contact |
 | J3068 8.3.11.2 | shall | EvMinVoltageLL is Not Available when the EV does not wire contacts 2 and 3 (see 8.3.8.2). | `pair/pair_main.c:sc_init_values_are_valid` | vacuous: every run's EV wires every contact |
 | J3068 8.3.28.1 | shall | An SE that supplies voltage to contact 1 only sets SeNomVoltageLL to Not Available. | `pair/pair_main.c:sc_init_values_are_valid` | vacuous: no run has an SE that supplies contact 1 only |
@@ -88,8 +90,8 @@ paraphrased in this project's words and cited by clause number. Read the clause.
 | J3068/2 6.2 | fact | Table 2 assigns identifiers 21..25 (EvModeCtrl, SeModeCtrl, EvJ3072, SeJ3072, SeTargets1). | `pair/pair_main.c:sc_j3068_2_values`; `pair/pair_main.c:sc_wire_is_valid`; `test_frame_ids: GeneratedAgainstStandard.test_both_roles_match_the_oracle`; `test_frame_ids: GeneratedAgainstStandard.test_ev_id_and_se_id_in_generated_frames_json` | 3 builds, host |
 | LIN 2.2A 2.3.1.3 | fact | The protected identifier is the identifier plus two parity bits (P0, P1 as defined). | `pair/pair_main.c:sc_wire_is_valid`; `test_frame_ids: GeneratedAgainstStandard.test_both_roles_match_the_oracle`; `test_frame_ids: OracleSelfCheck.test_pid_table_equals_the_parity_equations` | 3 builds, host |
 | J3068 8.4.1.2 | shall | Signal positions in a frame are those of the standard's frame table (byte, bit, width). | `test_frame_layouts: GeneratedAgainstOracle.test_ev_layout`; `test_frame_layouts: GeneratedAgainstOracle.test_se_layout` | host |
-| J3068 9.4.1.2 | shall | On a change of CP level from 12 to 9 the SE sets its signals to their start values and begins the Ver schedule within TSEstart (0.5 s). | `pair/pair_main.c:sc_se_init_restart_storm`; `pair/pair_main.c:sc_se_starts_ver_in_time` | 3 builds |
-| J3068 9.4.1.3 | shall | When the CP level changes from 0, the EV sets its signals to their start values and is ready to respond to headers within TEVstart (1.0 s). | `pair/pair_main.c:sc_ev_ready_in_time`; `pair/pair_main.c:sc_replug` | 3 builds |
+| J3068 9.4.1.2 | shall | On a change of CP level from 12 to 9 (also on the restarts of Section 10) the SE sets every signal it publishes and every signal it subscribes to back to its start value and begins the Ver schedule within TSEstart (0.5 s). | `pair/pair_main.c:sc_se_init_restart_storm`; `pair/pair_main.c:sc_se_starts_ver_in_time` | 3 builds |
+| J3068 9.4.1.3 | shall | When the CP level changes from 0 (also on the restarts of Section 10) the EV sets every signal it publishes and every signal it subscribes to back to its start value and is ready to respond to headers within TEVstart (1.0 s). | `pair/pair_main.c:sc_ev_ready_in_time`; `pair/pair_main.c:sc_replug` | 3 builds |
 | J3068 8.3.31.2 | shall | The SE does not write SeStatusOp = Permit_V unless the schedule is Op. | `pair/pair_main.c:sc_status_signals` | 3 builds |
 | J3068 8.3.17.2 | shall | The EV does not write EvStatusOp = Permit_V unless SeStatusVer and SeStatusInit are Complete. | `pair/pair_main.c:sc_status_signals` | 3 builds |
 | J3068 8.3.30.1 | shall | The SE does not set SeStatusInit to Not Available during normal operation. | `pair/pair_main.c:sc_status_signals` | 3 builds |
@@ -131,33 +133,33 @@ paraphrased in this project's words and cited by clause number. Read the clause.
 | J3068/2 8.2.2.2 | shall | The EvJ3072 CRC page is not sent unless it holds a valid CRC. | `pair/pair_main.c:sc_j3072_protocol` | vacuous: no CRC page is ever sent |
 | J3068/2 8.3.2.2 | shall | The SeJ3072 CRC page is not sent unless it holds a valid CRC. | `pair/pair_main.c:sc_j3072_protocol` | vacuous: no CRC page is ever sent |
 | J3068 10.5.1.1 | shall | When the SE's control power fails during charging and the EV sees CP level 0 with the proximity circuit connected, the EV prepares to restart; when CP is not 0 again it wakes and proceeds as in 9.4. | `pair/pair_main.c:sc_se_power_outage` | 3 builds |
-| J3068 9.6.2.3 | shall | The SE writes SeStatusInit = Complete only after it has verified that the EV and the SE are compatible (voltage ranges, currents, frequencies). | `pair/pair_main.c:sc_init_handshake`; `pair/pair_main.c:sc_init_outcome`; `test_pair_bench: PairBenchInitMatrix.test_init_matrix` | 3 builds |
+| J3068 9.6.2.3 | shall | The SE's Complete follows the EV's: only when it has received all of the EV's Init frames and sees EvStatusInit = Complete does the SE run its compatibility check (nominal voltages against the EV's range, its maximum currents against EvMinCurrentX, frequencies; an SE with a socket-outlet also the plug's coding), and it writes SeStatusInit = Complete once the check passes. | `pair/pair_main.c:sc_init_handshake`; `pair/pair_main.c:sc_init_outcome`; `test_pair_bench: PairBenchInitMatrix.test_init_matrix` | 3 builds |
 | J3068 9.6.3.1 | shall | The EV writes EvStatusInit = Complete only after it has verified that the EV and the SE are compatible. | `pair/pair_main.c:sc_init_handshake`; `pair/pair_main.c:sc_init_outcome`; `test_pair_bench: PairBenchInitMatrix.test_init_matrix` | 3 builds |
 | J3068 8.3.19.1 | shall | At least one EvSupportedVersionX entry holds a valid non-zero version. | `pair/pair_main.c:sc_signal_values` | 3 builds |
 | J3068 8.3.33.1 | shall | At least one SeSupportedVersionX entry holds a valid non-zero version. | `pair/pair_main.c:sc_signal_values` | 3 builds |
-| J3068 9.5.1.4 | shall | The SE and the EV support Protocol Version 2. | `pair/pair_main.c:sc_signal_values` | 3 builds |
+| J3068 9.5.1.4 | shall | The SE and the EV support Protocol Version 2, except application-specific installations built for a closed set of vehicles not meant for public use, and where the standard says otherwise. | `pair/pair_main.c:sc_signal_values` | 3 builds |
 | J3068 8.3.1.1 | shall | The EV writes EvAwake = 1 when it wants to stay awake. | `pair/pair_main.c:sc_signal_values` | 3 builds |
 | J3068 9.5.2.3 | shall | When the SE reads EvStatusVer = Complete and a valid EvSelectedVersion that is in its list, it sets SeSelectedVersion to it and writes SeStatusVer = Complete. | `pair/pair_main.c:sc_signal_values` | 3 builds |
 | J3068 9.5.3.2 | shall | The EV reads the SE's supported versions in all pages, selects one, and writes EvSelectedVersion and EvStatusVer = Complete. | `pair/pair_main.c:sc_signal_values` | 3 builds |
 | J3068/1 5.3 | shall | With Protocol Version 3 the SE's Op schedule is the base Op schedule plus the frames J3068/1 adds (EvID, SeID). | `pair/pair_main.c:sc_op_frames_by_version` | 3 builds |
 | J3068/2 6.3 | fact | With Protocol Version 252 the SE uses Op252, which adds the J3068/2 frames to the J3068/1 Op schedule. | `pair/pair_main.c:sc_op_frames_by_version` | 3 builds |
 | J3068 8.3.3.1 | shall | The EV provides a valid EvFrequencies value for the frequencies it is rated for. | `pair/pair_main.c:sc_init_values_are_valid` | 3 builds |
-| J3068 8.3.23.2 | shall | The SE provides a valid SeFrequency value for the supply it offers. | `pair/pair_main.c:sc_init_values_are_valid` | 3 builds |
+| J3068 8.3.23.2 | shall | An SE that can supply more than one frequency keeps SeFrequency Not Available until it has read EvFrequencies (8.3.23.1); from then on, and from the start for a single-frequency SE, it gives a valid SeFrequency for its supply. | `pair/pair_main.c:sc_init_values_are_valid` | 3 builds |
 | J3068 8.3.2 | fact | EvConnectionType takes the values of its table (0 to 6, FE, FF). | `pair/pair_main.c:sc_init_values_are_valid` | 3 builds |
 | J3068 8.3.22 | fact | SeConnectionType takes the values of its table (0 to 6, FE, FF). | `pair/pair_main.c:sc_init_values_are_valid` | 3 builds |
-| J3068 10.2.1.3 | shall | An SE that reads EvSelectedVersion = Not Available while SeStatusVer is Complete stops its schedule, resets its signals to start values and starts the Ver schedule. | `pair/pair_main.c:sc_se_restarts_on_ev_not_available` | 3 builds |
-| J3068 10.2.2.3 | shall | An EV that reads SeSelectedVersion = Not Available while EvStatusVer is Complete stops drawing current, resets its signals to start values and waits for the SE to start Ver. | `pair/pair_main.c:sc_ev_restarts_on_se_not_available` | 3 builds |
+| J3068 10.2.1.3 | shall | An SE that reads EvSelectedVersion = Not Available while SeStatusVer is Complete stops its schedule, sets every signal it publishes and every signal it subscribes to back to its start value and starts the Ver schedule. | `pair/pair_main.c:sc_se_restarts_on_ev_not_available` | 3 builds |
+| J3068 10.2.2.3 | shall | An EV that reads SeSelectedVersion = Not Available while EvStatusVer is Complete stops drawing current, sets every signal it publishes and every signal it subscribes to back to its start value and waits for the SE to start Ver. | `pair/pair_main.c:sc_ev_restarts_on_se_not_available` | 3 builds |
 | J3068 10.3.1.1 | shall | An EV whose Protocol Version selection has not succeeded within Tver (5 s) writes EvStatusVer = Error. | `pair/pair_main.c:sc_ev_waits_for_tver`; `pair/pair_main.c:sc_ver_outcome` | 3 builds |
 | J3068 10.3.2.1 | shall | An SE whose Protocol Version selection has not succeeded within Tver (5 s) writes SeStatusVer = Error. | `pair/pair_main.c:sc_se_silent_ev_from_plug_in`; `pair/pair_main.c:sc_ver_outcome` | 3 builds |
 | J3068 10.4.1.1 | shall | An EV whose Initialization has not succeeded within Tinit (5 s) writes EvStatusInit = Error. | `pair/pair_main.c:sc_ev_init_failure_retries`; `pair/pair_main.c:sc_init_outcome` | 3 builds |
 | J3068 10.4.2.1 | shall | An SE whose Initialization has not succeeded within Tinit (5 s) writes SeStatusInit = Error. | `pair/pair_main.c:sc_ev_init_failure_retries`; `pair/pair_main.c:sc_init_outcome`; `pair/pair_main.c:sc_se_init_restart_storm` | 3 builds |
 | J3068 9.7.2.4 | shall | When both statuses are Permit_V (and the SE's Ver and Init are Complete) the EV closes S2 within TEVclose (3 s). | `pair/pair_main.c:sc_closing_times`; `pair/pair_main.c:sc_ev_stops_and_resumes` | 3 builds |
 | J3068 9.7.2.5 | shall | When both statuses are Permit_V and the SE detects CP level 6 in the Op schedule it closes the contactor within TSEclose (3 s). | `pair/pair_main.c:sc_closing_times`; `pair/pair_main.c:sc_ev_stops_and_resumes` | 3 builds |
-| J3068 9.7.2.6 | shall | An SE that detects CP level 9 (or 3) for up to Tglitch (1 s) while EvStatusOp is Permit_V does not open the contactor. | `pair/pair_main.c:sc_cp_glitch_is_ignored` | 3 builds |
+| J3068 9.7.2.6 | shall | While EvStatusOp = Permit_V and every other condition for a closed contactor still holds, a CP level 9 (or 3) that lasts no longer than Tglitch (at most 1 s) does not make the SE open the contactor. | `pair/pair_main.c:sc_cp_glitch_is_ignored` | 3 builds |
 | J3068 9.7.4.2 | shall | When the SE reads EvStatusOp = Deny_V or detects CP level 9 it opens the contactor within TSEopen (3 s). | `pair/pair_main.c:sc_cp_level_9_stays`; `pair/pair_main.c:sc_ev_stops_and_resumes`; `pair/pair_main.c:sc_session_end_by_user` | 3 builds |
 | J3068 9.7.4.3 | shall | An EV that is ready again writes EvStatusOp = Permit_V; with the SE's Permit_V the sequence of 9.7.2.4 follows. | `pair/pair_main.c:sc_ev_stops_and_resumes` | 3 builds |
 | J3068 9.7.5 | fact | The SE interrupts the AC supply by writing SeStatusOp = Deny_V and opening the contactor. | `pair/pair_main.c:sc_se_fault_stop`; `pair/pair_main.c:sc_se_stops` | 3 builds |
-| J3068 9.7.5.2 | shall | An EV that reads SeStatusOp = Deny_V stops drawing current and opens S2 within TEVopen (3 s). | `pair/pair_main.c:sc_ev_follows_deny_v` | variant only |
+| J3068 9.7.5.2 | shall | On reading SeStatusOp = Deny_V the EV brings its current to zero as far as it is able, and opens S2 within TEVopen (3 s) unless S2 is already open. | `pair/pair_main.c:sc_ev_follows_deny_v` | variant only |
 | J3068 9.7.5.3 | shall | The SE opens the contactor within TSEopen (3 s) of the EV opening S2; it may open it Trampdown after SeAvailableCurrentX = 0 if the EV has not responded. | `pair/pair_main.c:sc_ev_follows_deny_v` | variant only |
 | J3068 9.7.5.4 | shall | An SE that is ready to supply again writes SeStatusOp = Permit_V; with the EV's Permit_V and CP level 6 the sequence of 9.7.2.5 follows. | `pair/pair_main.c:sc_se_limits_below_ev_minimum`; `pair/pair_main.c:sc_se_resumes_during_ramp_down` | 3 builds |
 | J3068 8.3.12.2 | shall | An EV that neither measures nor estimates its load current gives EvPresentCurrentX as Not Available. | `pair/pair_main.c:sc_current_signals` | 3 builds |
@@ -188,11 +190,11 @@ paraphrased in this project's words and cited by clause number. Read the clause.
 `pair/pair_main.c:sc_NAME` is the pair-bench scenario `NAME`. *Evidence* says how the row is shown:
 
 * **3 builds**: by a pair-bench scenario that runs on all three builds (the bus model's driver; the real S12 SCI driver with the S12G96 port's glue;
-  the same with the XET256 port's), sanitizers on, in the default configuration. Some of these checks are reached only in a configuration a variant
-  builds (for example single phase); the scenario's sentence in [TESTING.md](TESTING.md#the-scenarios) says so.
+  the same with the XET256 port's), sanitizers on, in the default configuration. Some rows have a part that only a variant's
+  configuration reaches (for example the 70 A of 8.3.21.3); the scenario's sentence in [TESTING.md](TESTING.md#the-scenarios) says so.
 * **host**: by a host test outside the pair bench (the frame tables and layouts against the oracle).
 * **variant only** / **variant builds**: only by a scenario run on a build of the layer with one change (`VARIANTS` in `tests/test_pair_bench.py`),
-  or by the Initialization matrix's builds; bus model, no sanitizers.
+  because only that build runs the scenario or reaches the row's check, or by the Initialization matrix's builds; bus model, no sanitizers.
 * **macOS only**: only by a watchdog-reset scenario, which needs the RAM-sections build (macOS).
 * **vacuous**: the check exists, but no run reaches the condition it guards; the reason is given.
 * **FAILS: known deviation**: the row's scenario shows that the code does not meet it ([Known deviations](#known-deviations)).
@@ -202,7 +204,7 @@ paraphrased in this project's words and cited by clause number. Read the clause.
 <!-- BEGIN GENERATED coverage (tools/gen_docs.py): do not edit by hand -->
 The three standards number their requirements at the fourth level: 204 in J3068, 50 in J3068/1, 79 in J3068/2, 333 in all. J3068/1's own index lists 47: it leaves out 5.1.2.1, 5.1.6.1 and 7.2.3.1, which its body numbers.
 
-The table has rows for 111 of them (J3068 94, J3068/1 8, J3068/2 9), and 36 more rows for tables and clauses without a number. `tools/req_gaps.py` lists, from the standards' text in `std/`, every numbered requirement without a row, by clause number (its output is not published: the standards are not distributed).
+The table has rows for 113 of them (J3068 96, J3068/1 8, J3068/2 9), and 36 more rows for tables and clauses without a number. `tools/req_gaps.py` lists, from the standards' text in `std/`, every numbered requirement without a row, by clause number (its output is not published: the standards are not distributed).
 <!-- END GENERATED coverage -->
 
 Whole areas have no row: the couplers, wiring and circuits of J3068 clauses 5 to 7; J3068/2 power control, V2X and the SunSpec tunnel (clauses 9
