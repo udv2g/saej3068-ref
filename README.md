@@ -186,7 +186,7 @@ Protocol version support and priority is configured in `config.h` with the SUPPO
 		#define SUPPORTED_PVERSIONS  PVER_SLASH_2, PVER_SLASH_1, //support /2 and /1 with /2 prioritized over /1
 		#define SUPPORTED_PVERSIONS  PVER_SLASH_2,	//support only /2
 
-The base Protocol Version defined in SAE J3068 (2) and the Protocol Version associated with PWM-CP (as historically defined in SAE J1772 and now SAE J3400) (0) are automatically included as appropriate.  Other Protocol Versions listed in the define will be enabled and prioritized left to right.  To enable only Protocol Version 2 use
+The base Protocol Version defined in SAE J3068 (2) and the Protocol Version associated with PWM-CP (as historically defined in SAE J1772 and now SAE J3400) (0) are automatically included as appropriate, version 2 first in the list and version 0 last.  Other Protocol Versions listed in the define will be enabled and prioritized left to right.  To enable only Protocol Version 2 use
 
         #define SUPPORTED_PVERSIONS
 

@@ -23,7 +23,8 @@
     #define PWM_SUPPORT
 #endif
 
-uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }; //the missing commas are intentional, add a full page worth of N/A to not have to worry about it later
+//PVER_BASE is first and PVER_PWM last: J3068 8.3.33 sets no order, and some EV controllers read only the first entry and need it to be 2
+uint8_t pversions_list[] = { PVER_BASE, SUPPORTED_PVERSIONS PWM_SUPPORT 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }; //the missing commas are intentional, add a full page worth of N/A to not have to worry about it later
 
 //#ifdef EV_CONFIG
 //uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }; //the missing comma is intentional, add a full page worth of N/A to not have to worry about it later
@@ -57,15 +58,11 @@ void xmit_protocol_version_page(uint8_t ch) {
 }
 
 uint8_t parse_protocol_versions(uint8_t ch)    {
-#ifdef PWM_CHARGE_ENABLE
-  uint8_t i = 2;
-#else
-  uint8_t i = 1;
-#endif
+  uint8_t i = 1;      //0 is PVER_BASE, which is only chosen if nothing else fits
 
   uint8_t chosen_pver = 0xFF;
 
-  while (pversions_list[i] != 0xFF) {                                   //check the preference list
+  while ((pversions_list[i] != 0xFF) && (pversions_list[i] != PVER_PWM)) {  //check the preference list; PWM is never chosen here
     if (check_rcvd_pvers(ch, pversions_list[i]))  {
       chosen_pver = pversions_list[i];
       break;
