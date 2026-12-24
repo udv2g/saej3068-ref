@@ -835,13 +835,15 @@ static void sc_cp_level_0_while_charging(void) {
     }
     CHECK(t_deny != 0, "SeStatusOp = Deny_V never appeared on the wire after CP level 0");
     if (t_deny) INFO("SeStatusOp = Deny_V on the wire %.1f ms after the pilot went to 0 V", (t_deny - t0) / 1e3);
-    {   /* 10.8.3.1: "... and then restart according to 9.4": every signal at its start value, schedule Ver within TSEstart of the opening */
-        const vb_frame_t *f0 = first_response_after(0, t_open);
-        CHECK(f0 != NULL && frame_start_us(f0) <= t_open + MS(500), "10.8.3.1: the SE did not start schedule Ver within 0.5 s of the opening");
-        if (f0) CHECK(sig(f0, "SeStatusVer") == 0 && sig(f0, "SeStatusInit") == 0 && sig(f0, "SeStatusOp") == 0 && sig(f0, "SeSelectedVersion") == 0xFF, "9.4.1.2: the first SeVersionList after CP level 0 does not carry the start values");
-    }
+    CHECK(first_response_after(0, t_open) == NULL, "10.8.3.1 (project decision, 2026-12-24): the SE started schedule Ver while the pilot was at 0 V");
+    t0 = t_us;
     pl.cp_short = 0;
     run_ms(10000);
+    {   /* the pilot is back: every signal at its start value and schedule Ver within TSEstart, as after a plug-in (9.4.1.2) */
+        const vb_frame_t *f0 = first_response_after(0, t0);
+        CHECK(f0 != NULL && frame_start_us(f0) <= t0 + MS(500), "10.8.3.1, 9.4.1.2: the SE did not start schedule Ver within 0.5 s of the pilot's return");
+        if (f0) CHECK(sig(f0, "SeStatusVer") == 0 && sig(f0, "SeStatusInit") == 0 && sig(f0, "SeStatusOp") == 0 && sig(f0, "SeSelectedVersion") == 0xFF, "9.4.1.2: the first SeVersionList after CP level 0 does not carry the start values");
+    }
     CHECK(nodes[SE_N]->hal->contactor[0], "no charging within 10 s of the pilot's return");
 }
 
@@ -2994,12 +2996,13 @@ static void sc_crc_data_stage(void) {
 
 /* A CP voltage that stays while the contactor is closed; the argument is the voltage in tenths. CP level 12 opens the contactor within TSE_12, CP level 0 at once, and everything else that is
    not level 6 after Tglitch (1 s), whether it lies in a band of the layer or between two (9.7.2.6, 9.7.4.2, 10.8.3.1, 10.8.4.1, Table 9). Deny_V goes out with the opening, not before. After
-   CP level 0, which is anything under 4.5 V, the SE starts over: start values and schedule Ver within TSEstart. When CP is right again, the pair charges again */
+   CP level 0, which is anything under 4.5 V, the SE waits for the pilot, and within TSEstart of its return it starts over with start values and schedule Ver (project decision, 2026-12-24).
+   When CP is right again, the pair charges again */
 /* REQ: J3068 9.7.2.6, J3068 9.7.4.2, J3068 10.8.3.1, J3068 10.8.4.1 */
 static void sc_cp_level_held(void) {
     unsigned v = (unsigned)g_param;
     int level6 = v >= 50U && v <= 70U, low = v < 45U;
-    unsigned long t0, t_open, t_deny, t_ver;
+    unsigned long t0, t_open, t_deny, t_ver, t_back;
     bench_start(200);
     CHECK(run_to_charging(8000), "no charging within 8 s");
     run_ms(500);
@@ -3021,13 +3024,16 @@ static void sc_cp_level_held(void) {
         else CHECK(t_open >= t0 + MS(1000) && t_open <= t0 + MS(1300), "9.7.2.6: the contactor opened %.0f ms after CP left level 6, not after Tglitch (1 s)", DT_MS(t_open, t0));
         CHECK(!t_deny || t_deny + MS(20) >= t_open, "Deny_V went out %.0f ms before the contactor opened", DT_MS(t_open, t_deny));
         if (v < 80U || v > 100U) CHECK(v == 120U || (t_deny != 0 && t_deny <= t_open + MS(300)), "9.7.5: no Deny_V with the opening");
-        if (low) CHECK(t_ver >= t_open && t_ver <= t_open + MS(500), "10.8.3.1, 9.4.1.2: schedule Ver did not start within 0.5 s of the opening");
-        else CHECK(!t_ver, "a restart although CP was not at level 0");
+        CHECK(!t_ver, "%s", low ? "10.8.3.1: the SE started over with CP still at level 0" : "a restart although CP was not at level 0");
     }
     CHECK(!t_open || when('K', 1, t0) == 0, "the contactor closed again with CP at %.1f V", v / 10.0);
+    t_back = t_us;
     pl.force_on = 0;
     run_ms(10000);
     CHECK(nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C', "no charging within 10 s of CP being right again");
+    t_ver = when('P', PICKER_START_VER, t_back);
+    if (!t_ver) t_ver = when('P', PICKER_START_VER + 1, t_back);
+    if (low) CHECK(t_ver != 0 && t_ver <= t_back + MS(500) && when('K', 1, t_back) > t_ver, "10.8.3.1, 9.4.1.2: no new control sequence within 0.5 s of the pilot's return, before the contactor closed again");
 }
 
 /* The same voltages for 0.8 s, less than Tglitch: nothing happens, not even a Deny_V, which would make the EV stop. CP level 12 and CP level 0 are not ridden through */

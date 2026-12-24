@@ -707,12 +707,13 @@ typedef struct {
 } hold_state_info_t;
 
 static uint32_t lr_away_since[2];     /* when CP left level 6 in the LIN-ready state (0: it has not) */
+static bool cp0_wait[2];              /* CP level 0 has interrupted the supply: the SE waits for the pilot, then starts over */
 
 bool se_contactor_closed_p(uint8_t ch) { return (bool)(Evse_State[ch] == EVSE_LR || Evse_State[ch] == EVSE_C2); }
 
 void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
   static uint8_t contactor_state[2] = {0, 0}, last_contactor_state[2] = {0, 0};
-  bool restart = FALSE;
+  bool cp0 = FALSE, restart = FALSE;
   contactor_state[ch] = 0; //open
 
   if ((Evse_State[ch] != EVSE_A0) && (Pilot_Voltage[ch] == STATE_A)) {
@@ -723,6 +724,7 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
     /* if (Gfi_State == GFI_FAULT) { */
     /*     manual_restart_gfi = 1;  */
     /* }  */
+    cp0_wait[ch] = FALSE;                   /* the connector is out: the next plug-in starts a new session */
     SetEvseState(ch, EVSE_A0);
     return;
   }
@@ -807,27 +809,29 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
       break;
 
     case EVSE_LN: //LIN Not Ready to charge
-      if (LINPermitVoltage[ch] && desire_to_charge_p(ch) && pilot_check_state_C(ch, FILTER_VERY_HIGH_THRESH))
+      if (cp0_wait[ch]) {   /* no way back into the control sequence that CP level 0 has ended */
+        if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1)) { cp0_wait[ch] = FALSE; restart = TRUE; }   /* the pilot is back, at any level but 0 */
+      } else if (LINPermitVoltage[ch] && desire_to_charge_p(ch) && pilot_check_state_C(ch, FILTER_VERY_HIGH_THRESH))
         SetEvseState(ch, EVSE_LR);
       break;
 
     case EVSE_LR:              //LIN Ready to charge
       contactor_state[ch] = 1; //closed
-      if (pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {          /* 10.8.3.1: CP level 0 interrupts the supply at once, then the control sequence starts over */
-        restart = TRUE;
+      if (pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {          /* 10.8.3.1: CP level 0 interrupts the supply at once */
+        cp0 = TRUE;
       } else if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch)) {   /* 9.7.4.2, 9.7.5; 9.7.5.1: an ordinary stop only after Trampdown */
         SetEvseState(ch, EVSE_LN);
       } else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH)) {   /* 9.7.2.6: anything but CP level 6, in a band or between two, opens the contactor after Tglitch */
         if (!lr_away_since[ch]) {
           lr_away_since[ch] = GetCurrentRTITime() | 1U;
         } else if ((uint32_t)(GetCurrentRTITime() - lr_away_since[ch]) >= T_GLITCH) {
-          restart = pilot_check_below_level_6(ch, FILTER_HIGH_THRESH);   /* Table 9: a steady voltage under 4.5 V is CP level 0 too */
+          cp0 = pilot_check_below_level_6(ch, FILTER_HIGH_THRESH);   /* Table 9: a steady voltage under 4.5 V is CP level 0 too */
           SetEvseState(ch, EVSE_LN);
         }
       } else {
         lr_away_since[ch] = 0;
       }
-      if (restart) SetEvseState(ch, EVSE_LN);
+      if (cp0) { cp0_wait[ch] = TRUE; SetEvseState(ch, EVSE_LN); }
       if (Evse_State[ch] != EVSE_LR) { lr_away_since[ch] = 0; contactor_state[ch] = 0; }   /* open in this pass, not in the next */
       break;
 
@@ -848,7 +852,7 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
   }
   last_contactor_state[ch] = contactor_state[ch];
 #if !defined(EV_CONFIG) && defined(LIN_CHARGE_ENABLE)
-  if (restart) DetermineLINCPState(ch, startLIN);   /* 10.8.3.1, 9.4.1.2: start values and schedule Ver, with the contactor open */
+  if (restart) DetermineLINCPState(ch, startLIN);   /* 10.8.3.1, 9.4.1.2: start values and schedule Ver, once the pilot is back (project decision, 2026-12-24) */
 #endif
 }
 
@@ -896,6 +900,7 @@ void SetEvseState(uint8_t ch, EVSE_STATE newState) {
 
 #ifdef LIN_CHARGE_ENABLE
     case EVSE_LT:
+      cp0_wait[ch] = FALSE;
       //LIN_CONTROL_A_DIR = INPUT;
 #ifdef PWM_CHARGE_ENABLE
       schedule_and_reset(T_PWM, DigitalSolicitationFailed(ch), NULL);   /* 9.5.2.2, from the first header: startLIN, below, starts schedule Ver at once */

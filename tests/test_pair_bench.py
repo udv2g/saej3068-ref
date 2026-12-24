@@ -327,6 +327,8 @@ VARIANTS = [
     ("contactor_waits_for_a_level_it_knows", [("src/pilot.c", "} else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH)) {", "} else if (pilot_check_state_B(ch, FILTER_HIGH_THRESH)) {")],
      "cp_level_held", (78,), ("fail", "the contactor stays closed")),
     ("no_restart_after_cp_level_0", [("src/pilot.c", "  if (restart) DetermineLINCPState(ch, startLIN);", "  (void)restart;")], "cp_level_held", (0,), ("fail", "10.8.3.1, 9.4.1.2")),
+    ("restart_while_cp_is_at_level_0", [("src/pilot.c", "      if (cp0) { cp0_wait[ch] = TRUE; SetEvseState(ch, EVSE_LN); }", "      if (cp0) { restart = TRUE; SetEvseState(ch, EVSE_LN); }")], "cp_level_held", (20,), ("fail", "CP still at level 0")),
+    ("the_old_sequence_goes_on_after_cp_level_0", [("src/pilot.c", "      if (cp0) { cp0_wait[ch] = TRUE; SetEvseState(ch, EVSE_LN); }", "      if (cp0) SetEvseState(ch, EVSE_LN);")], "cp_level_0_while_charging", (), ("fail", "within 0.5 s of the pilot")),
     ("deny_v_follows_the_cp_level_alone", [("src/lin-cp.c", "(se_contactor_closed_p(ch) || Pilot_Voltage[ch] == STATE_B", "(Pilot_Voltage[ch] == STATE_B")], "cp_level_glitch", (), ("fail", "Deny_V on the wire")),
     ("the_setting_goes_back_when_the_contactor_closes", [("src/pilot.c", "    case EVSE_LR:   /* 9.7.3.2: the setting of the energy management stays */\n",
                                                           "    case EVSE_LR:\n      evse_set_c(&(evse_state[ch]), evse_state[ch].default_c);\n")], "setting_stays", (), ("fail", "10 A set before the plug-in")),

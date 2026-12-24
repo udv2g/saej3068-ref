@@ -166,5 +166,5 @@ REQS = [
     ("J3068 10.2.1.2", "With S2 open the EV may request a restart by setting every signal to its start value; the SE answers EvSelectedVersion = Not Available by restarting.", "may"),
     ("J3068 9.5.3.1", "The EV waits for the SE's start values (SeStatusVer and SeStatusInit Incomplete, SeStatusOp Deny_V) before it goes on. Read with 9.5.1.1 (project decision, "
                       "2026-12-01): other values are no failure until Tver runs out.", "shall"),
-    ("J3068 10.8.3.1", "The SE that detects CP level 0 with the contactor closed interrupts the AC supply (9.7.5) and then restarts (9.4).", "shall"),
+    ("J3068 10.8.3.1", "The SE that detects CP level 0 with the contactor closed interrupts the AC supply (9.7.5) and then restarts (9.4). Here it restarts when the pilot is back, not while CP is at level 0 (project decision, 2026-12-24).", "shall"),
 ]
