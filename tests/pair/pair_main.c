@@ -3927,25 +3927,33 @@ static void sc_v1_random(void) {
 /* The EV comes onto the bus so late that its choice reaches the SE around the end of Tver (5 s), at sixty moments 2 ms apart: the SE completes the selection or writes Error, but does not go on with an Error */
 /* REQ: J3068 9.5.2.4, J3068 10.3.2.1 */
 static void sc_choice_at_tver(void) {
-    unsigned k, bad = 0, before = 0, after = 0;
+    unsigned k, bad = 0, before = 0, after = 0, same = 0;
     for (k = 0; k < 60U; k++) {
-        unsigned long n, i, t_join;
+        unsigned long n, i, t_1, t_ver, t_done;
         bench_start(200);
         vb_attach(1, 1);
-        while (!first_frame(0, 0, 0)) step();
-        t_join = frame_start_us(first_frame(0, 0, 0)) + MS(4880) + 2000UL * k;
-        while (t_us < t_join) step();
+        run_ms(1000);
+        t_1 = when('P', 3, 0);
+        for (i = 0; i < 9000UL && !when('P', 3, t_1 + 1UL); i++) run_ms(1);
+        t_ver = when('P', 3, t_1 + 1UL);         /* the SE has started over, by itself and so in a pass of its state machine: this Tver ends in the tick of a pass, right behind it */
+        CHECK(t_ver != 0UL, "moment %u: the SE did not start over after its Error", k);
+        if (!t_ver) return;
+        t_ver += MS(5000);
+        while (t_us < t_ver - MS(120) + 2000UL * k) step();
         vb_attach(1, 0);
         run_ms(1500);
-        if (when('P', 5, 0)) before++; else after++;
+        t_done = when('P', 4, 0);                /* the SE has completed the selection */
+        if (t_done && t_done < t_ver + 1000UL && t_done + 1000UL > t_ver) same++;
+        else if (t_done && t_done < t_ver) before++;
+        else after++;
         n = vb_frame_count(0);
         for (i = 0; i < n; i++) {
             const vb_frame_t *f = vb_frame(0, i);
             if (f && f->nbytes == 9U && f->id == 2U && sig(f, "SeStatusVer") == 2U) { bad++; break; }     /* SeStatus is in Init and Op only */
         }
     }
-    INFO("60 moments: %u times the selection was complete, %u times Tver was over first", before, after);
-    CHECK(before >= 5U && after >= 5U, "the moments do not lie around the end of Tver: %u and %u", before, after);
+    INFO("60 moments: %u times the selection was complete before the tick in which Tver ends, %u times in it, %u times not", before, same, after);
+    CHECK(before >= 5U && same >= 3U && after >= 5U, "the moments do not lie around the end of Tver: %u before, %u in the same tick, %u after", before, same, after);
     CHECK(bad == 0U, "9.5.2.4: %u of 60 times the SE went on to Initialization with SeStatusVer = Error", bad);
 }
 

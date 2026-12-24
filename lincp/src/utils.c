@@ -130,7 +130,7 @@ bool mem_compare(void * _FAR_ obj1_p, void * _FAR_ obj2_p, uint16_t size) {
 void mem_init(void * _FAR_ obj_p, uint16_t size, uint8_t value) {
   uint8_t * _FAR_ p = obj_p;
 
-  /* a restart of the control sequence clears about 1 250 bytes of page buffers in one tick: eight at a time (docs/TIMING.md) */
+  /* a restart of the control sequence clears about 700 (SE) or 850 (EV) bytes of page buffers in one tick: eight at a time (docs/TIMING.md) */
   for (; size >= 8U; size = (uint16_t)(size - 8U)) {
     p[0] = value; p[1] = value; p[2] = value; p[3] = value;
     p[4] = value; p[5] = value; p[6] = value; p[7] = value;

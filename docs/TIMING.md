@@ -109,7 +109,7 @@ bus can be lost then, and a tick of more than 1 ms delays the next one. A frame 
 What takes the time:
 
 * **Writing a signal** to its frame: about 300 cycles for each frame that carries it. A restart writes 41 (SE) and 73 (EV) of them.
-* **The page buffers** at a restart: about 1 250 bytes.
+* **The page buffers** at a restart: about 700 bytes at the SE and 850 at the EV.
 * **The CRC-32 of the paged exchanges** (J3068/1, J3068/2): 546 cycles for a page of 8 bytes, with a table of 256 entries (1 KB of flash) and no 32-bit shift; at most two pages in one tick on the pair bench.
 * **Console text:** about 150 cycles for each character. Changes in the other side's information codes are printed by the main loop, a line at a time; two full lists that differ make over 100 lines. In `many_code_changes` the pair bench has seen up to 88
   characters from one tick.
