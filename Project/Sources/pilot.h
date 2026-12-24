@@ -52,7 +52,9 @@ typedef enum {
   CHARGING_DISABLED_J1939      = 0x40,
 } CHARGE_CONTROL;
 
-typedef enum {STATE_A=0, STATE_B, STATE_C, STATE_D, STATE_E, STATE_F, STATE_R, STATE_I} PILOT_VOLTAGE ;
+typedef enum {STATE_A=0, STATE_B, STATE_C, STATE_D, STATE_E, STATE_F, STATE_R, STATE_I, STATE_IL} PILOT_VOLTAGE ;   //STATE_I: between two bands, STATE_IL: the same, below CP level 6
+
+#define CP_LEVEL_6_LOWEST 0xA4   //4.5 V.  A steady voltage below this is CP level 0 (J3068 Table 9)
 
 //typedef enum {IEC_DISCONNECTED=0, IEC_13A, IEC_20A, IEC_32A, IEC_63A, IEC_RESERVED_HIGH, IEC_RESERVED_LOW, IEC_J1772_PRESSED, IEC_J1772_RELEASED, IEC_ERROR_LOW, IEC_ERROR_HIGH} IEC_PROX_VOLTAGE;
 typedef enum {IEC_ERROR_LOW=0, IEC_RESERVED_LOW, IEC_63A, IEC_J1772_RELEASED, IEC_32A, IEC_40A, IEC_J1772_PRESSED, IEC_20A, IEC_13A, IEC_RESERVED_HIGH, IEC_DISCONNECTED, IEC_ERROR_HIGH} IEC_PROX_VOLTAGE;
@@ -167,6 +169,8 @@ uint8_t power_unavailable_sleep_p(void);
  
 bool pilot_check_state_C(uint8_t ch, uint8_t threshold);
 bool pilot_check_state_B(uint8_t ch, uint8_t threshold);
+bool pilot_check_level_0(uint8_t ch, uint8_t threshold);
+bool pilot_check_not_level_0(uint8_t ch, uint8_t threshold);
 
 /*******************************************************
  * Prox

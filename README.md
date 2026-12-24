@@ -8,6 +8,8 @@ Initial support for SAE J3068/1 has been added as of 2/24. Preliminary support f
 
 Corrections to version selection, the timeouts, restarts and the paged exchange were made as of 11/26, and Protocol Version 252 (SAE J3068/2) is no longer enabled by default.  That revision was built with CodeWarrior for both targets and run as an EV and SE pair on MC9S12G96 hardware in the one-channel configurations, at Protocol Versions 3, 2 and 252.  The EV ran on the board in `Hardware/`.  The SE ran on another MC9S12G96 board with a different pin map, so the SE pin assignments of the board in `Hardware/` were not exercised.  The two-channel configurations and the S12X target were built but not run.
 
+The SE's contactor control and current limits were corrected as of 12/26.  Those corrections have been checked on a host computer and built with CodeWarrior for both targets, but not run on a board.
+
 ---
 Hardware
 ---
@@ -68,9 +70,11 @@ Deficiencies WRT SAE J3068
 An incomplete list of ways in which the implementation does not yet conform to the standard:
 - LIN sleep is not implemented
 - Temperature monitoring is not implemented in the software (it is supported by the hardware).
-- The SE writes `Deny_V` only when it reads CP level 12 (10.8.4.1); the schedule stops at the same time, so no frame carries it. On a stop request it opens the contactor at once: it does not first set the available current to 0, wait for the load to fall and then signal `Deny_V` (9.7.5.1).
+- The SE writes `Deny_V` only when it reads CP level 12 (10.8.4.1) or 0 (10.8.3.1); the schedule stops at the same time, so no frame carries it. On a stop request it opens the contactor at once: it does not first set the available current to 0, wait for the load to fall and then signal `Deny_V` (9.7.5.1).
 - In schedule `Op` the SE starts its TnoLIN timer when the first EV response arrives.  An EV that stops responding exactly at the change to `Op` is therefore not caught by this timer (10.7.2.1).
-- With the contactor closed, the SE ignores a CP reading of level 0 (10.8.3.1). A steady level 0 has to be told apart from the dominant bits in every frame (Table 9), and the SE has no test for that yet.
+- After one second at CP level 0, with the contactor closed or open, the SE stops LIN and waits until the pilot is back, then starts version selection again. Read literally, 10.8.3.1 and 10.7.2.2 have it restart while the pilot is still at level 0. A shorter time at CP level 0 does not disturb LIN.
+- The SE rides through CP level 0 for one second, like every other wrong voltage except CP level 12. 9.7.2.6 gives this time for CP levels 9 and 3, with the contactor closed; 10.8.3.1 gives none for CP level 0. Using it there too, and with the contactor open, is our reading.
+- The SE's bands for the CP levels are narrower than those of Table 9. Readings between two bands (about 4.5 to 4.7 V, 7.3 to 8.1 V and 9.9 to 11 V) belong to no level, and with the contactor closed they open it after one second. Between 10.5 and 11 V, which is CP level 12 in Table 9, that is later than the 100 ms of 10.8.4.1.
 - On a stop request the EV opens S2 one second later. It does not first reduce its current limit to 1 A or less, and it does not write `Deny_V` (9.7.4.1, 9.8.2.1).
 - Version selection: the EV writes `EvStatusVer` = Complete only after the SE has returned the EV's choice in `SeSelectedVersion`, where 9.5.3.2 has the EV write its choice and Complete together. The SE of this reference returns the choice as soon as it reads a valid one, before it reads Complete (9.5.2.3), so the pair works. Against an SE that returns the choice only after it reads Complete, neither side goes on and version selection fails at Tver.
 - If LIN goes silent while the EV is still in version selection, the EV keeps repeating its Ver timeout (Error, then its start values) although no frame arrives. The first attempt after LIN returns can therefore end early; the next one completes.

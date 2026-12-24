@@ -632,14 +632,56 @@ typedef struct {
   EVSE_STATE state;
 } hold_state_info_t;
 
+static uint32_t cp_away_since[2] = {0, 0};      //when CP left level 6 with the contactor closed, 0: it has not
+static uint32_t cp_0_since[2] = {0, 0};         //since when CP has been at level 0, 0: it is not
+static bool cp_level_0[2] = {FALSE, FALSE};     //EVSE_LT, EVSE_LN: LIN is stopped until CP is back from level 0
+
+//The pilot's part in keeping the contactor closed.  Every voltage that is not CP level 6, in a band or between two, is ridden
+//through for T_GLITCH and then opens it (R#:9.7.2.6, R#:10.8.3.1); going from one wrong voltage to another does not start the
+//time again.  R#:9.7.2.6 names CP levels 9 and 3; using its time for CP level 0 as well is a project decision (10.8.3.1 gives
+//none).  CP level 12 is handled first in DetermineEvseState.
+static bool cp_keeps_closed(uint8_t ch) {
+  uint32_t now = GetCurrentRTITime() | 1;       //never 0
+  if (pilot_check_state_C(ch, FILTER_NOM_THRESH)) {
+    cp_away_since[ch] = 0;
+  } else if (cp_away_since[ch] == 0) {
+    cp_away_since[ch] = now;
+  } else if (now - cp_away_since[ch] >= T_GLITCH) {
+    return FALSE;
+  }
+  return TRUE;
+}
+
+//CP level 0 (below 4.5 V, J3068 Table 9) for more than T_GLITCH ends the control sequence, with the contactor closed or open.
+//The time runs on when the contactor opens; it cannot span a closing, which takes CP level 6.
+static bool cp_0_too_long(uint8_t ch) {
+  uint32_t now = GetCurrentRTITime() | 1;       //never 0
+  if (!pilot_check_level_0(ch, FILTER_NOM_THRESH)) {
+    cp_0_since[ch] = 0;
+  } else if (cp_0_since[ch] == 0) {
+    cp_0_since[ch] = now;
+  }
+  return (cp_0_since[ch] != 0) && (now - cp_0_since[ch] >= T_GLITCH);
+}
+
+#if defined(LIN_CHARGE_ENABLE) && !defined(EV_CONFIG)
+//At CP levels 12 and 0 the SE opens the contactor and writes SeStatusOp = Deny_V (R#:10.8.4.1, R#:10.8.3.1).
+//The schedule stops with the link (stopLIN), so the signal keeps this value.
+static void write_deny_v(uint8_t ch) {
+  SeStatusOp[ch] = 0;
+  LW(ch, l_u8, SeStatusOp, 0);
+}
+#endif
+
 void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
+  bool stop_LIN = FALSE;
+  bool at_level_0 = cp_0_too_long(ch);
   static uint8_t contactor_state[2] = {0, 0}, last_contactor_state[2] = {0, 0};
   contactor_state[ch] = 0; //open
 
   if ((Evse_State[ch] != EVSE_A0) && (Pilot_Voltage[ch] == STATE_A)) {
 #if defined(LIN_CHARGE_ENABLE) && !defined(EV_CONFIG)
-    SeStatusOp[ch] = 0;            //R#:10.8.4.1: at CP level 12 the SE opens the contactor and writes SeStatusOp = Deny_V (0).
-    LW(ch, l_u8, SeStatusOp, 0);   //The schedule stops with the link (stopLIN, below), so the signal keeps this value.
+    write_deny_v(ch);
 #endif
     /* if (Gfi_State == GFI_FAULT) { */
     /*     manual_restart_gfi = 1;  */
@@ -715,7 +757,11 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
       break;
 
     case EVSE_LT: //LIN Test (check for LIN responses)
-      if (code == BSC_ESTABLISHED) {
+      if (cp_level_0[ch]) {             //wait for the pilot, then try LIN again
+        if (pilot_check_not_level_0(ch, FILTER_NOM_THRESH)) SetEvseState(ch, EVSE_LT);
+      } else if (at_level_0) {
+        stop_LIN = TRUE;
+      } else if (code == BSC_ESTABLISHED) {
         SetEvseState(ch, EVSE_LN);
       } else if (code == BSC_FAILED) {
         SetEvseState(ch, EVSE_B1);
@@ -723,6 +769,16 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
       break;
 
     case EVSE_LN: //LIN Not Ready to charge
+      if (cp_level_0[ch]) {             //wait for the pilot, then start a new control sequence; the old one is over
+        if (pilot_check_not_level_0(ch, FILTER_NOM_THRESH)) {
+          cp_level_0[ch] = FALSE;
+#ifdef LIN_CHARGE_ENABLE
+          DetermineLINCPState(ch, startLIN);
+#endif
+        }
+      } else if (at_level_0) {
+        stop_LIN = TRUE;
+      } else
 #ifdef PWM_CHARGE_ENABLE
       if (code == EV_NOT_CONFIGURED) {  //LIN-CP cannot charge this EV (see RunInit in lin-cp.c): stop it and offer PWM until the unplug
         SetEvseState(ch, EVSE_B1);
@@ -734,8 +790,10 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
 
     case EVSE_LR:              //LIN Ready to charge
       contactor_state[ch] = 1; //closed
-      if (!LINPermitVoltage[ch] || !desire_to_charge_p(ch) || pilot_check_state_B(ch, FILTER_HIGH_THRESH))
-        SetEvseState(ch, EVSE_LN);
+      if (!cp_keeps_closed(ch) || !LINPermitVoltage[ch] || !desire_to_charge_p(ch)) {
+        contactor_state[ch] = 0;
+        SetEvseState(ch, EVSE_LN);      //which stops LIN and waits for the pilot after T_GLITCH at CP level 0
+      }
       break;
 
     case EVSE_E0:
@@ -767,10 +825,23 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
     command_contactor(ch, contactor_state[ch]);
   }
   last_contactor_state[ch] = contactor_state[ch];
+
+#if defined(LIN_CHARGE_ENABLE) && !defined(EV_CONFIG)
+  if (stop_LIN) {   //CP level 0: no LIN until the pilot is back
+    cp_level_0[ch] = TRUE;
+#ifdef PWM_CHARGE_ENABLE
+    unschedule(DigitalSolicitationFailed(ch));    //the time for LIN starts again with the pilot
+#endif
+    write_deny_v(ch);
+    DetermineLINCPState(ch, stopLIN);
+  }
+#endif
 }
 
 void SetEvseState(uint8_t ch, EVSE_STATE newState) {
   Evse_State[ch] = newState;
+  cp_level_0[ch] = FALSE;
+  cp_away_since[ch] = 0;
   switch (Evse_State[ch]) {
     case EVSE_A0:
       //$LED3 = OFF;
@@ -880,6 +951,8 @@ uint8_t LookupPilotState(uint8_t byte_value) {
     return STATE_R;
   else if ((byte_value > STATE_F_MIN) && (byte_value < STATE_F_MAX))
     return STATE_F;
+  else if (byte_value < CP_LEVEL_6_LOWEST)
+    return STATE_IL;
   else
     return STATE_I;
 }
@@ -1230,6 +1303,18 @@ bool pilot_state_B_func(uint8_t pilot_state){
 #pragma INLINE
 bool pilot_check_state_B(uint8_t ch, uint8_t threshold) {
   return filter_check_for_val(&pilot_voltage_filter[ch], TRUE, threshold, pilot_state_B_func);
+}
+
+bool pilot_level_0_func(uint8_t pilot_state){     //anything below CP_LEVEL_6_LOWEST
+    return !((pilot_state == STATE_A) || (pilot_state == STATE_B) || (pilot_state == STATE_C) || (pilot_state == STATE_I)); 
+}
+
+bool pilot_check_level_0(uint8_t ch, uint8_t threshold) {
+  return filter_check_for_val(&pilot_voltage_filter[ch], TRUE, threshold, pilot_level_0_func);
+}
+
+bool pilot_check_not_level_0(uint8_t ch, uint8_t threshold) {
+  return filter_check_for_val(&pilot_voltage_filter[ch], FALSE, threshold, pilot_level_0_func);
 }
 
 /*******************************************************
