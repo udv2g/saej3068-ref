@@ -287,17 +287,17 @@ void parse_command(int8_t *buffer) {
                 switch(buffer[7]) {
                   case 'S':
                     irq = hal_irq_save();   /* the tick uses it too */
-                    set_info_code(tempC1, (uint8_t) tempS1);
+                    (void)set_info_code(tempC1, (uint8_t) tempS1);
                     hal_irq_restore(irq);
                     break;
                   case 'P':
                     irq = hal_irq_save();   /* the tick uses it too */
-                    set_priority_info_code(tempC1, (uint8_t) tempS1);
+                    (void)set_priority_info_code(tempC1, (uint8_t) tempS1);
                     hal_irq_restore(irq);
                     break;
                   case 'C':
                     irq = hal_irq_save();   /* the tick uses it too */
-                    clear_info_code(tempC1, (uint8_t) tempS1);
+                    (void)clear_info_code(tempC1, (uint8_t) tempS1);
                     hal_irq_restore(irq);
                     break;
                   default:
