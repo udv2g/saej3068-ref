@@ -547,6 +547,21 @@ static uint8_t SeVerSkip[2] = {0, 0};            //EvVersionList frames still to
 static uint8_t EvZeroLoops[2] = {0, 0};              //passes of RunInit in which all eight values were 0
 static bool EvNotConfigured[2] = {FALSE, FALSE};     //TRUE once reported on the console, until the unplug
 
+#ifdef PWM_CHARGE_ENABLE
+static uint8_t SePwmCycles[2] = {0, 0};              //cycles of schedule Ver with SeSelectedVersion = 0
+
+//J3068/1 4.2.2.1: no PWM for an EV that lists version 3 but not 0, once its list has been read
+bool pwm_allowed_p(uint8_t ch) {
+  return !pvers_rcvd[ch] || !check_rcvd_pvers(ch, PVER_SLASH_1) || check_rcvd_pvers(ch, PVER_PWM);
+}
+
+//When the time for LIN is over (R#:9.5.2.2): an EV that has sent its list stays on LIN unless it lists version 0.  It may take up to
+//Tver to choose a version, and without version 0 it may not know PWM.
+bool pwm_after_lin_time_p(uint8_t ch) {
+  return !pvers_rcvd[ch] || check_rcvd_pvers(ch, PVER_PWM);
+}
+#endif
+
 void WriteSeStatus(uint8_t ch);
 
 uint32_t ver_fail_restartA(void * a)  {
@@ -858,6 +873,9 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       // start value, which reads like a new selection: the SE went to Init, the EV returned to its start values, and
       // the SE restarted Ver once more.  That one frame is passed over.
       SeVerSkip[ch] = 1;
+#ifdef PWM_CHARGE_ENABLE
+      SePwmCycles[ch] = 0;
+#endif
       InitializeLINvariables(ch); // reinit if a restart
       clear_all_info_codes(ch); // Clear any info codes from a previous connection
       if (lin_Restart[ch])  {
@@ -913,6 +931,18 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         } else {
           if(!rcv_protocol_version_page(ch)) pvers_rcvd[ch] = TRUE;
           if (pvers_rcvd[ch]) {                      // We have the EV support list
+#ifdef PWM_CHARGE_ENABLE
+            if ((EvCommVer[ch] == PVER_PWM) && pwm_allowed_p(ch)) {  // R#:9.5.2.5, R#:9.5.4.1: return the choice for a full cycle of schedule Ver, then PWM
+              SeCommVer[ch]   = PVER_PWM;
+              SeStatusVer[ch] = Complete;
+              if (SePwmCycles[ch] < 2) {
+                SePwmCycles[ch]++;
+              } else {
+                DetermineEvseState(ch, EV_CHOSE_PWM);
+                break;
+              }
+            } else
+#endif
             if (check_pver_supported(EvCommVer[ch])) // EV picked a supported version
             {
               SeCommVer[ch] = EvCommVer[ch]; // SE accepts EV's choice
@@ -1050,9 +1080,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
             EvNotConfigured[ch] = TRUE;
             PrintConsoleString(ch ? "EV controller not configured ch B\r\n" : "EV controller not configured ch A\r\n", 0);
           }
-          if (!check_rcvd_pvers(ch, PVER_SLASH_1) || check_rcvd_pvers(ch, PVER_PWM)) {  // J3068/1 4.2.2.1: no PWM for an EV that lists version 3 but not 0
-            DetermineEvseState(ch, EV_NOT_CONFIGURED);  // goes to PWM if that is built in, else stays here with SeStatusInit = Error
-          }
+          DetermineEvseState(ch, EV_NOT_CONFIGURED);  // goes to PWM if that is built in and allowed, else stays here with SeStatusInit = Error
         }
       } else {
         EvZeroLoops[ch] = 0;

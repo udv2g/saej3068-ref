@@ -161,6 +161,14 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
   #define EV_MIN_VOLTAGE_LL 0xFFFF
 #endif
 /****DO NOT MODIFY>******/ 
+
+#if defined(SE_CONFIG) && defined(PWM_CHARGE_ENABLE)
+  //0xFFFF is Not Available
+  #if ((SE_NOMINAL_VOLTAGE_LN > 2770) && (SE_NOMINAL_VOLTAGE_LN != 0xFFFF)) || \
+      ((SE_NOMINAL_VOLTAGE_LL > 4800) && (SE_NOMINAL_VOLTAGE_LL != 0xFFFF))
+    #error "No PWM-CP above 480Y/277 V (J3068 5.3.2.2)"
+  #endif
+#endif
 /*Ratings>*/
 
 /*<J1939*/

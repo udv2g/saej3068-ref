@@ -8,7 +8,7 @@
 #include "lin_cfg.h"
 #include "types.h"
 
-#define LIN_DETECT_TIMEOUT 2000
+#define LIN_DETECT_TIMEOUT T_PWM     //without LIN by then, the SE offers PWM if that is built in
 
 typedef enum {StartNull, RunNull, StartVer, RunVer, StartInit, RunInit, StartOp, RunOp, 
       StartErr, RunErr, StartSleep, RunSleep} SCHEDULE_PICKER;
@@ -17,6 +17,11 @@ typedef enum {continueOnLIN, startLIN, stopLIN} SCHEDULE_PICKER_EVENTS;
       
 void InitializeLINCP(void);
 void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessage);
+
+#ifdef SE_CONFIG
+bool pwm_allowed_p(uint8_t ch);
+bool pwm_after_lin_time_p(uint8_t ch);
+#endif
 
 void PrintLinCPStatus(uint8_t ch);
 
@@ -44,7 +49,7 @@ void PrintLinCPStatus(uint8_t ch);
 #define  T_SESTART     RTI_TICKS_PER_SECOND/2     //  R#:9.4.1.2                 SE max time to start LIN Schedule
 #define  T_EVSTART     1*RTI_TICKS_PER_SECOND     //  R#:9.4.1.3                 EV max time to start responding
 #define  T_PWM         (1*RTI_TICKS_PER_SECOND\
-                       +RTI_TICKS_PER_SECOND/10)  //  R#:9.5.4.1                 SE max time to establish LIN-CP
+                       +4*RTI_TICKS_PER_SECOND/10) //  R#:9.5.2.2                SE time to try LIN-CP before PWM-CP, 1.3 to 1.5 s
 #define  T_EVCLOSE     3*RTI_TICKS_PER_SECOND     //  R#:9.7.2.4                 EV max time to close S2
 #define  T_SECLOSE     3*RTI_TICKS_PER_SECOND     //  R#:9.7.2.5                 SE max time to close the Contactor
 #define  T_GLITCH      1*RTI_TICKS_PER_SECOND     //  R#:9.7.2.6   R#:9.7.2.7    SE or EV time to ignore CP level glitch

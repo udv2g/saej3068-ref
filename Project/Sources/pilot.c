@@ -757,15 +757,22 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
       break;
 
     case EVSE_LT: //LIN Test (check for LIN responses)
+#if defined(PWM_CHARGE_ENABLE) && defined(SE_CONFIG)
+      if (pilot_check_level_0(ch, FILTER_NOM_THRESH)) //no LIN at CP level 0: the time for LIN starts again when the pilot is back
+        schedule_and_reset(LIN_DETECT_TIMEOUT, DigitalSolicitationFailed(ch), NULL);
+#endif
       if (cp_level_0[ch]) {             //wait for the pilot, then try LIN again
         if (pilot_check_not_level_0(ch, FILTER_NOM_THRESH)) SetEvseState(ch, EVSE_LT);
       } else if (at_level_0) {
         stop_LIN = TRUE;
       } else if (code == BSC_ESTABLISHED) {
         SetEvseState(ch, EVSE_LN);
-      } else if (code == BSC_FAILED) {
+      }
+#if defined(PWM_CHARGE_ENABLE) && defined(SE_CONFIG)
+      else if (((code == BSC_FAILED) && pwm_after_lin_time_p(ch)) || ((code == EV_CHOSE_PWM) && pwm_allowed_p(ch))) {
         SetEvseState(ch, EVSE_B1);
       }
+#endif
       break;
 
     case EVSE_LN: //LIN Not Ready to charge
@@ -779,8 +786,8 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
       } else if (at_level_0) {
         stop_LIN = TRUE;
       } else
-#ifdef PWM_CHARGE_ENABLE
-      if (code == EV_NOT_CONFIGURED) {  //LIN-CP cannot charge this EV (see RunInit in lin-cp.c): stop it and offer PWM until the unplug
+#if defined(PWM_CHARGE_ENABLE) && defined(SE_CONFIG)
+      if (((code == EV_NOT_CONFIGURED) || (code == EV_CHOSE_PWM)) && pwm_allowed_p(ch)) {  //see RunInit and RunVer in lin-cp.c: stop LIN and offer PWM until the unplug
         SetEvseState(ch, EVSE_B1);
       } else
 #endif
