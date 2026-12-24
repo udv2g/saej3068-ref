@@ -883,6 +883,8 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
       }
       if (!cp_keeps_closed(ch)) {
         contactor_state[ch] = 0;
+        stop_LIN = pilot_check_level_0(ch, 3);  //opening at CP level 0 ends the control sequence (R#:10.8.3.1).  Three low readings
+                                                //are enough: the contactor opens anyway, and LIN restarts at once if CP is not at level 0
         SetEvseState(ch, EVSE_LN);      //which stops LIN and waits for the pilot after T_GLITCH at CP level 0
       } else if (!LINPermitVoltage[ch] || !desire_to_charge_p(ch) ||
                  (lin_zero_since[ch] && (pilot_check_state_B(ch, FILTER_HIGH_THRESH) ||       //0 A is offered: wait for the EV to open S2 (R#:9.7.5.1, R#:9.7.5.3)
