@@ -36,7 +36,7 @@
     "No load-current input: the EV's ramp-down before it interrupts the supply is the known deviation ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)).",
     "No temperature input, no inlet lock in the default EV, no cable assembly as a LIN node.",
     "The S12G96 port has never run on a board; the XET256 port has run on one bench pair, with proximity checking off.",
-    "The 1 ms tick is longer than its budget of 400 µs in some cases, counted in the machine code: on the S12G96 up to 480 µs in Operation and 1.3 ms at a restart of the control sequence; on the XET256 240 µs and, at an EV's restart, 0.63 ms ([TIMING](docs/TIMING.md#the-interrupt-budget)). A byte on the LIN bus can be lost then.",
+    "The 1 ms tick is longer than its budget of 400 µs in some cases, counted in the machine code and not measured: when the other side's identity is printed, once in a session (S12G96 1.0 ms, XET256 0.5 ms), at a restart of the control sequence (S12G96 up to 2.2 ms, XET256 up to 1.1 ms), and on the S12G96 in other passes of Operation, too (up to 0.54 ms) ([TIMING](docs/TIMING.md#the-interrupt-budget)). A byte on the LIN bus can be lost then.",
     "After its third restart the SE keeps SeStatusInit = Error, also when the EV's limits, which did not fit, come to fit later: then only a restart of the EV or a new plug-in helps.",
     "Host tests have run on macOS only.",
     "The product's own application drives the layer through the console's commands or the few calls in `lincp/include/lincp.h`; there is no fuller product interface yet."
