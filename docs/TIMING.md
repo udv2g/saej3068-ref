@@ -92,17 +92,27 @@ included; the real tick's length on a part is not known until it is measured the
 driver's counters show whether it is: overruns (`ovr`) and merged ticks (`mg`) that grow during a soak mean it is too long
 ([CONSOLE.md](CONSOLE.md)).
 
-What makes the tick long:
+**How long the tick is.** Nobody has measured it on a part yet; `>D:A#` shows its longest run since the start (`tk`) and in Operation (`to`). Counted in the machine code of the S12G96 build of
+2026-12-24 (commit `249caa2`), with a model of the CPU's instructions and bus cycles, without the interrupts that come in between and with the analog conversion taken as done at once:
 
-* **The CRC-32 of the paged exchanges** (J3068/1, J3068/2): 8 bytes a page, and at most two pages in one tick on the pair bench. `lincp/src/paged_crc.c` works with a table of 256 entries
-  (1 KB of flash) and without a 32-bit shift. Before 2026-12-24 it had a table of 16 entries; in the machine code of that day's CodeWarrior build a page took 1 486 bus cycles, counted by
-  hand, and 16 calls of the compiler's shift routine, 90 to 100 µs in all at 24 MHz.
-* **Console text.** Every character that the tick prints costs time. Changes in the other side's information codes are printed by the main loop, a line at a time; two full lists that differ make over
-  100 lines. In `many_code_changes` the pair bench has seen up to 88 characters from one tick.
-* **A restart of the control sequence**, which sets every signal and page buffer to its start value.
+| Tick | Bus cycles | at 24 MHz (S12G96) | at 48 MHz (XET256, half of it) |
+|---|---|---|---|
+| nothing plugged in: SE, EV | 1 254, 2 138 | 52 µs, 89 µs | 26 µs, 45 µs |
+| the longest found in Operation: SE, EV | 11 587, 7 691 | **483 µs**, 320 µs | 241 µs, 160 µs |
+| start or restart of a control sequence: SE | 18 578 | **774 µs** | 387 µs |
+| the same: EV, the start values alone | 30 165 | **1 257 µs** | **628 µs** |
+
+The bold ones are over the budget. In Operation that concerns the S12G96 only, which has never run on a board. At a restart a byte can be lost on both parts; the control sequence starts over at that moment anyway, and
+a frame that is lost comes again within a cycle of the schedule.
+
+What takes the time:
+
+* **Writing a signal** to its frame: about 290 cycles for each frame that carries it, and an EV's start values are some sixty of them.
+* **The page buffers** at a restart: about 1 250 bytes.
+* **The CRC-32 of the paged exchanges** (J3068/1, J3068/2): 546 cycles for a page of 8 bytes, with a table of 256 entries (1 KB of flash) and no 32-bit shift; at most two pages in one tick on the pair bench.
+* **Console text.** Changes in the other side's information codes are printed by the main loop, a line at a time; two full lists that differ make over 100 lines. In `many_code_changes` the pair bench has seen up to 88
+  characters from one tick.
 * **Scheduled functions** (time-outs, holds, the lock): at most one in each tick.
-
-Nobody has measured the tick on a part. `>D:A#` shows its longest run since the start (`tk`) and in Operation (`to`).
 
 ## Pilot measurement
 
