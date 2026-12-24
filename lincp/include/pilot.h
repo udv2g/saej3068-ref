@@ -54,6 +54,8 @@ typedef enum {
   CHARGING_DISABLED_START_DELY = 0x20,
   CHARGING_DISABLED_J1939      = 0x40,
   CHARGING_DISABLED_SETTING_0  = 0x100,  /* SE: the energy management has set 0 A on every line contact: an ordinary stop (J3068 9.7.5.1), not an offer of 0 A */
+  CHARGING_DISABLED_VEHICLE    = 0x200,  /* EV: the vehicle does not want to charge, or does not say (lincp_ev_set_vehicle) */
+  CHARGING_DISABLED_FULL       = 0x400,  /* EV: the simulated battery is full (EV_BATTERY_SECONDS) */
   CHARGING_DISABLED_FIXED_LOAD = 0x80,   /* SE: a safety limit below EvMinCurrentX while the EV reports a fixed load (info code 0x25): stop as in J3068 9.7.5.1 */
 } CHARGE_CONTROL;
 
@@ -97,6 +99,7 @@ void init_communication_structs(void);
  ********************************************************/
 
 bool desire_to_charge_p(uint8_t);
+bool charging_wanted_p(uint8_t ch);         /* as desire_to_charge_p, but a start delay, a request to unlock and a fixed load at a safety limit do not count against it */
 bool charging_fault_p(uint8_t ch);          /* an internal fault or a residual-current trip has been reported (J3068 10.8.1, 10.8.2) */
 bool ev_s2_closed_p(uint8_t ch);            /* EV: the state machine holds S2 closed */
 void disable_desire_to_charge (uint8_t ch, CHARGE_CONTROL cause);

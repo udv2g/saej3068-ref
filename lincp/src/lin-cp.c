@@ -9,6 +9,7 @@
 #include "protocol_version_handler.h"
 #include "ids_handler.h"
 #include "j3072_handler.h"
+#include "lin_sleep.h"
 
 
 // clang-format off
@@ -137,6 +138,9 @@ static bool pvers_rcvd[2];
 void lin_cp_data_init(void) {
   uint8_t ch;
   for (ch = 0; ch < 2; ch++) {
+#ifdef EV_CONFIG
+    ev_sleep_boot(ch);
+#endif
     SeCommVer[ch]     = Error8bit;
     EvCommVer[ch]     = Error8bit;
     EvStatusVer[ch]   = Error2bit;
@@ -237,6 +241,8 @@ static void ev_selection_failed(uint8_t ch, bool in_init) {
    meanwhile (no Tver, no Tinit: it is no failed negotiation), and end with a restart when the fault is gone. In Op the status goes back to Deny_V or Permit_V */
 enum { FAULT_NOT_SHOWN = 0, FAULT_IN_VER, FAULT_IN_INIT, FAULT_IN_OP };
 static uint8_t fault_shown[2];
+static uint8_t fault_frames[2];          /* responses that have carried the Error */
+bool lin_cp_ev_error_sent(uint8_t ch) { return (bool)(fault_shown[ch] != FAULT_NOT_SHOWN && fault_frames[ch] >= 2U); }   /* the first may have been on its way already */
 
 static void ev_fail_hold_end(uint8_t ch) {
   fail_holding[ch] = FALSE;
@@ -248,7 +254,7 @@ static void ev_fail_hold_end(uint8_t ch) {
 #ifdef __HIWARE__
 #pragma MESSAGE DISABLE C4002 //result not used -- ternary operator should not be used for assignements
 #endif
-    if (ch) { l_bool_wr_LI1_EvAwake(0); } else { l_bool_wr_LI0_EvAwake(0); }   /* 10.1.1: request LIN sleep */
+    ev_sleep_ask_after_failure(ch);                         /* 10.1.1: request LIN sleep (EvAwake = 0) */
   }
 }
 
@@ -261,8 +267,17 @@ uint32_t fail_hold_endB(void * a)    { ev_fail_hold_end(B); return 0; }
 
 #define version_timeout(x) ((x) ? version_timeoutB : version_timeoutA)
 
+/* the restarts a failed negotiation still has, after a wake-up from LIN sleep */
+void lin_cp_ev_restarts_left(uint8_t ch, uint8_t n) {
+  unschedule(fail_hold_end(ch));
+  fail_retries[ch] = (uint8_t)(EV_RESTART_RETRIES - n);
+  fail_holding[ch] = FALSE;
+  fail_stopped[ch] = FALSE;
+}
+
 /* CP level 0: the connection is over; the next one starts with a full count of retries */
 void lin_cp_ev_connection_ended(uint8_t ch) {
+  ev_sleep_init(ch);
   if (fail_retries[ch] || fail_holding[ch] || fail_stopped[ch]) {
     unschedule(fail_hold_end(ch));
     fail_retries[ch] = 0;
@@ -342,7 +357,7 @@ void InitializeLINvariables(uint8_t ch) {
 #ifdef __HIWARE__
 #pragma MESSAGE DISABLE C4002 //result not used -- ternary operator should not be used for assignements
 #endif
-  l_bool_wr_LI0_EvAwake(1);
+  if (ch) { l_bool_wr_LI1_EvAwake(ev_awake_signal(ch)); } else { l_bool_wr_LI0_EvAwake(ev_awake_signal(ch)); }   /* 1, or 0 while the EV asks for sleep: a restart does not take the request back */
   LW(ch, l_bool, EvGridCodeStatusMod, TRUE);
   LW(ch, l_u16, EvGridCodeStatus, 0x7FFF);
   LW(ch, l_u8, EvInverterState, SLEEPSTATE_ON);
@@ -363,7 +378,8 @@ void InitializeLINvariables(uint8_t ch) {
 #endif
 
 void __op_timeout(uint8_t ch)  {
-  if (fail_holding[ch] || fail_stopped[ch]) return;   /* 10.7.1.2: S2 is open. The Error's own time ends with start values; after the last retry the EV has asked for sleep */
+  if (ev_sleep_no_headers(ch)) return;   /* 10.7.1.2: "no sleep agreed": an EV that has asked takes the silence for the SE's consent */
+  if (fail_holding[ch]) return;          /* 10.7.1.2: S2 is open. The Error's own time ends with start values */
   SeAvailAmps[ch].pwm   = 0;
   SeAvailAmps[ch].C1_L1 = 0;
   SeAvailAmps[ch].C2_L2 = 0;
@@ -398,10 +414,7 @@ void lin_cp_ev_start_values(uint8_t ch) {
   unschedule(fail_hold_end(ch));
   fail_holding[ch] = FALSE;
   fault_shown[ch] = FAULT_NOT_SHOWN;
-  LFC(ch, SeVersionList);
-  LFC(ch, SeStatus);
-  LFC(ch, SeNomVoltages);
-  LFC(ch, SeMaxCurrents);
+  lin_cp_ev_forget_frames(ch);
   SeAvailAmps[ch].pwm = SeAvailAmps[ch].C1_L1 = SeAvailAmps[ch].C2_L2 = SeAvailAmps[ch].C3_L3 = SeAvailAmps[ch].C4_N = 0;
   InitializeLINvariables(ch);
 }
@@ -410,8 +423,11 @@ static void show_fault(uint8_t ch) {
   if (!charging_fault_p(ch) || ev_s2_closed_p(ch)) {      /* 10.8.1.2: with S2 closed the supply ends first, as in 9.7.4 */
     if (fault_shown[ch] == FAULT_IN_VER || fault_shown[ch] == FAULT_IN_INIT) InitializeLINvariables(ch);   /* the fault is gone: a restart (10.2.1.2) */
     fault_shown[ch] = FAULT_NOT_SHOWN;
+    fault_frames[ch] = 0;
     return;
   }
+  if (fault_shown[ch] != FAULT_NOT_SHOWN && (LFT(ch, EvVersionList) || LFT(ch, EvStatus)) && fault_frames[ch] < 2U) fault_frames[ch]++;
+  LFC(ch, EvStatus);
   if (LFT(ch, SeVersionList) && fault_shown[ch] != FAULT_IN_VER) {   /* the SE is in Ver: the other statuses at their start values */
     if (fault_shown[ch] != FAULT_NOT_SHOWN || EvStatusInit[ch] != Incomplete) InitializeLINvariables(ch);
     EvStatusVer[ch] = Incomplete;
@@ -520,12 +536,44 @@ void InitChecks(uint8_t ch) {
   }
 }
 
+/* LIN sleep (lin_sleep.c): frames received so far do not count in the next control sequence */
+void lin_cp_ev_forget_frames(uint8_t ch) {
+  LFC(ch, SeVersionList);
+  LFC(ch, SeStatus);
+  LFC(ch, SeNomVoltages);
+  LFC(ch, SeMaxCurrents);
+  LFC(ch, SeInfoList);
+  LFC(ch, SeID);
+  LFC(ch, SeJ3072);
+  LFC(ch, EvID);          /* and what this node has sent while asleep does not move its page streams on */
+  LFC(ch, EvJ3072);
+}
+
+void lin_cp_ev_quiet(uint8_t ch) {
+  unschedule(op_timeout(ch));
+  unschedule(version_timeout(ch));
+  unschedule(init_timeout(ch));
+  unschedule(fail_hold_end(ch));
+  fail_holding[ch] = FALSE;
+  fault_shown[ch] = FAULT_NOT_SHOWN;
+  fault_frames[ch] = 0;
+  SeAvailAmps[ch].pwm   = 0;
+  SeAvailAmps[ch].C1_L1 = 0;
+  SeAvailAmps[ch].C2_L2 = 0;
+  SeAvailAmps[ch].C3_L3 = 0;
+  SeAvailAmps[ch].C4_N  = 0;
+  DetermineEvState(ch, BSC_TIMEOUT);      /* S2 opens at once, if it was closed (a command the EV did not ask for: 10.1, 10.7.1.1) */
+  InitializeLINvariables(ch);
+}
+
 void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessage) {
 #ifdef __HIWARE__
 #pragma MESSAGE DISABLE C2705
 #endif
   uint8_t chosen_pver = NotAvail_8bit;
   l_u16 lin_word = (ch) ? l_ifc_read_status(LI1) : l_ifc_read_status(LI0);   /* read once a pass: reading it resets it */
+
+  if (ev_sleep_service(ch, lin_word)) return;   /* 10.1: LIN sleep */
 
   /* 10.7.1.1, 10.7.1.2: TnoLIN counts from the last header, whichever frame and in every schedule: the core's status word (read-reset, LIN 2.2A 7.2.5.8) shows a processed frame since
      the last pass. A header after a restart starts it again, so nothing of the old sequence is left in it */
@@ -761,12 +809,14 @@ uint32_t init_timeoutB(void * a)  {
    T_VER_HOLD, then restarts the control sequence (9.4.1.2) with Version_Restart (project decision, 2026-12-21). Without this an EV that answers only
    after the SE's Error, and has restarted on its own Tver meanwhile, waits on the SE's Error while the SE waits on the EV's Complete. */
 uint32_t ver_holdA(void * a)  {
+  if (se_sleep_instead_of_restart(A)) { SchedulePicker[A] = StartSleep; return 0; }
   ver_Restart[A] = TRUE;
   SchedulePicker[A] = StartVer;
   return 0;
 }
 
 uint32_t ver_holdB(void * a)  {
+  if (se_sleep_instead_of_restart(B)) { SchedulePicker[B] = StartSleep; return 0; }
   ver_Restart[B] = TRUE;
   SchedulePicker[B] = StartVer;
   return 0;
@@ -1015,6 +1065,14 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     //my_peer.valid_p = 0;
   }
   se_setting_check(ch);
+  /* J3068 10.1.1.2: EvAwake as the EV's frames of this control sequence carry it, in every schedule */
+  if (SchedulePicker[ch] == RunVer && LFT(ch, EvVersionList)) {
+    se_sleep_note_ev_awake(ch, (bool)(LR(ch, l_u8, EvAwake_EvVersionList) != 0));
+  } else if ((SchedulePicker[ch] == RunInit || SchedulePicker[ch] == RunOp) && LFT(ch, EvStatus)) {
+    se_sleep_note_ev_awake(ch, (bool)(LR(ch, l_u8, EvAwake_EvStatus) != 0));
+  }
+  if ((SchedulePicker[ch] == RunVer || SchedulePicker[ch] == RunInit || SchedulePicker[ch] == RunOp) && se_sleep_due(ch)) SchedulePicker[ch] = StartSleep;
+
   switch (SchedulePicker[ch]) //done with async messages, continue normal operation
   {
     case StartNull:
@@ -1023,6 +1081,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       InitializeLINvariables(ch);
       init_restarts[ch] = 0;
       init_error_since[ch] = 0;
+      se_sleep_unplugged(ch);
       lin_Restart[ch] = FALSE;  //disconnect means this is not a restart
       ver_Restart[ch] = FALSE;
       mcu_Restart[ch] = FALSE;
@@ -1042,6 +1101,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       unschedule(init_timeout(ch));
       unschedule(op_timeout(ch));
       unschedule(ver_hold(ch));
+      se_sleep_init(ch);
       LFC(ch, EvVersionList);   /* 9.4.1.2, 9.5.2.3: the new selection acts on the EV's frames of this schedule only, not on one read before the restart */
       LFC(ch, EvStatus);
       init_error_since[ch] = 0;
@@ -1294,15 +1354,28 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         }
       }
       break;
-    case StartSleep:
-      unschedule(op_timeout(ch));   /* J3068 10.1.1.2: the schedule stops, no responses are due */
+    case StartSleep:                /* J3068 10.1.1.2: the schedule stops and the go-to-sleep command goes out, once */
+      unschedule(op_timeout(ch));   /* no timer of the control sequence runs while the SE sleeps: no responses are due */
       unschedule(ver_hold(ch));
+      unschedule(version_timeout(ch));
+      unschedule(init_timeout(ch));
+      LINPermitVoltage[ch] = Deny_V;
+      se_sleep_begin(ch);
       StartScheduleSleep(ch);
+      SchedulePicker[ch] = RunSleep;
       break;
     case RunSleep:
-      if (Pilot_Voltage[ch] != STATE_B) // Not used yet
-      {
-        SchedulePicker[ch] = StartNull; // Also need a wake up on signal from EV here
+      switch (se_sleep_service(ch)) {
+        case SE_SLEEP_ENTERED:
+          StartScheduleNull(ch);
+          InitializeLINvariables(ch);   /* every signal at its start value */
+          SchedulePicker[ch] = RunSleep;
+          break;
+        case SE_SLEEP_START_VER:        /* 10.1.2.2, 10.1.3.1 */
+          SchedulePicker[ch] = StartVer;
+          break;
+        default:
+          break;
       }
       break;
     default:

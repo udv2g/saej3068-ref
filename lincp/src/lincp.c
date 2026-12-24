@@ -15,6 +15,7 @@
 #include "console.h"
 #include "scheduler.h"
 #include "pilot.h"
+#include "lin_sleep.h"
 #include "lock.h"
 #include "evse_smarts.h"
 #include "serialCmds.h"
@@ -156,6 +157,22 @@ bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps) {
   return se_set_safety_limit(ch, amps);
 #else
   (void)ch; (void)amps;
+  return FALSE;
+#endif
+}
+
+bool lincp_ev_set_vehicle(uint8_t ch, uint8_t says) {
+#ifdef EV_CONFIG
+  if (ch > 1U || says > LINCP_VEHICLE_SILENT) return FALSE;
+  ev_sleep_vehicle_silent(ch, (bool)(says == LINCP_VEHICLE_SILENT));
+  if (says == LINCP_VEHICLE_WANTS) {
+    enable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);
+  } else {
+    disable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);
+  }
+  return TRUE;
+#else
+  (void)ch; (void)says;
   return FALSE;
 #endif
 }

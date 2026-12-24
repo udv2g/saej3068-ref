@@ -32,6 +32,22 @@ power-control mode. The pair bench is built with 252; its variants run sessions 
 |---|---|---|---|
 | `SEND_CRC_PAGES` | `config.h`, on | close every cycle of the identification, data and certification pages with the CRC page (J3068/1 7.2.2.7, 7.2.4.1; J3068/2 8.2.2, 8.3.2). The standard makes it optional. Without it the control page says that no CRC is sent. A CRC the other device announces is checked either way | on: everywhere; off in the EV, in the SE and in both: variants (`crc_pages`) |
 
+## LIN sleep
+
+Choices of this implementation; the standard gives no values for them ([ARCHITECTURE.md](ARCHITECTURE.md#lin-sleep-and-wake-up)). All in `config.h`.
+
+| Symbol | Default | Meaning |
+|---|---|---|
+| `EV_SLEEP_DELAY` | 60 s | how long the vehicle has not wanted to charge before the EV asks for sleep. The pair bench is built with 6 s |
+| `EV_SLEEP_GRACE` | 10 s | how long headers may go on after the request before the EV sleeps anyway |
+| `EV_UNCONDITIONAL_MAX` | 3 | after this many such sleeps in one connection headers no longer wake the EV |
+| `EV_WAKE_BLOCKS`, `EV_WAKE_PAUSE`, `EV_WAKE_REPEAT` | 3, 60 s, 200 ms | blocks of three wake-up signals, the pause between blocks (6 s on the pair bench) and between signals |
+| `SE_SLEEP_DELAY` | 60 s | how long the SE has had nothing to offer, with the contactor open, before it goes to sleep by itself (10 s on the pair bench) |
+| `SE_RETRY_WAKE` | 60 s | after an EV's request that came before Initialization had completed: when the SE wakes it, once per connection (12 s on the pair bench) |
+| `SE_STALE_REQUEST` | 3 s | EvAwake = 0 from the EV's first answer on: how long nothing has come of the session before the SE lets the EV sleep |
+| `EV_BATTERY_SECONDS` | not defined | a simulated battery for demonstrations: full after S2 has been closed for this many seconds in a connection. The EV then stops wanting to charge |
+| `SE_WAKE_TO_HEADER` | 120 ms | from a wake-up signal to schedule Ver (at least 100 ms, ISO 17987-2 5.3.3) |
+
 ## Ratings and connector
 
 Voltages are in tenths of a volt, currents in amperes.

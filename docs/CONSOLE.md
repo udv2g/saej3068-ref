@@ -125,6 +125,8 @@ The console also prints, unasked:
 | `Version Negotiation successful.  Chose Version: FC` | EV | the version it chose, in hexadecimal (FC = 252); the SE prints nothing for it |
 | `Incorrect SE Status, V:00 I:00 O:00`, `Incorrect EV Status, ...` | EV, SE | in Ver, the other node's statuses are not at their start values |
 | `Ver timeout ch A`, `Init timeout ch A` | SE | Tver or Tinit ran out |
+| `LIN sleep ch A: 01` | both | the node goes to LIN sleep. EV: 01 the command after its request, 02 no header for more than TnoLIN after its request, 03 a command it did not ask for, 04 the station went on with its headers, 06 CP level 0 with the connector in, 07 a PWM pilot with S2 open. SE: 05 the EV asked, 08 its own internal fault, 09 nothing to offer |
+| `LIN wake ch A: 01` | both | the node wakes. EV: 01 headers, 03 it wants to charge again. SE: 02 a wake-up signal, 04 it wants to supply again, 06 S2 has closed, 07 its one timed wake-up. Both: 05 the pilot (CP level 0 is over; at the EV also: PWM begins) |
 | `>C:C`, `>C:O` | SE | the contactor closed, opened (`:A` or `:B` added in a two-channel build) |
 | `---VIN:...` or `---Serial:...`, then `---Manu:...`, then `====ID COMPLETE!!!!===` | both | the other node's identity; the identification stage complete |
 | `====CERT COMPLETE!!!!===` | both | the certification stage complete |

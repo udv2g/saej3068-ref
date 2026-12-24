@@ -44,6 +44,7 @@ typedef struct {
     void (*state_pass)(void);                 /* one more pass of the pilot state machine in the same tick, as the LIN code makes them */
     void (*clock_step)(void);                 /* the scheduler's clock goes on by one tick more: another phase between it and the pilot samples */
     void (*restart)(void);                    /* SE: the control sequence starts over at its next pass, as after any reason of its own */
+    int (*set_vehicle)(int says);             /* EV: lincp_ev_set_vehicle(0, says): 1 if taken */
     int (*report_fault)(int fault);           /* lincp_report_fault(0, fault): 1 if taken */
     int (*pwm_duty_for)(unsigned amps);       /* SE: the PWM duty (%) evse_set_c() gives a request of `amps` on a copy of channel 0's state (nothing of the node changes); EV: -1 */
 } pair_node_t;

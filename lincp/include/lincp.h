@@ -62,6 +62,15 @@ bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps);
 #define LINCP_EV_FIXED_LOAD 1
 bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min);
 
+/* EV: what the vehicle says about charging. LINCP_VEHICLE_WANTS (the start value): it wants to charge, as far as nothing else is against it. LINCP_VEHICLE_DOES_NOT: S2 opens, and
+   EV_SLEEP_DELAY later the EV asks for LIN sleep; when a station wakes it, it asks again at once. LINCP_VEHICLE_SILENT: the vehicle's controllers do not answer; the same, but when a station
+   wakes the EV it asserts the vehicle's wake line (hal_vmu_wakeup_set) and waits up to EV_SLEEP_DELAY for an answer. The SE, another value, or a channel other than 0 or 1: FALSE. */
+#define LINCP_EV_VEHICLE 1
+#define LINCP_VEHICLE_WANTS    0U
+#define LINCP_VEHICLE_DOES_NOT 1U
+#define LINCP_VEHICLE_SILENT   2U
+bool lincp_ev_set_vehicle(uint8_t ch, uint8_t says);
+
 /* Both roles: the product's own tests say that charging is not possible or has to stop (J3068 10.8.1, 10.8.2), and `fault` = FALSE that it is possible again. A supply that is on is interrupted
    first; with S2 (the EV) or the contactor (the SE) open the node writes Error in the status of the task in progress for as long as the fault lasts, and starts over when it is gone (in Op it goes
    on). The same as the console's >EU:83:S# and >EU:83:C#. A channel other than 0 or 1: FALSE. */

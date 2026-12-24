@@ -82,6 +82,7 @@ typedef struct {
     unsigned long plug_us;
     int cp_open;                     /* the pilot line reads +12 V DC whatever the EV presents (connector out, conductor broken) */
     int unplugged;                   /* the connector is out: the SE reads +12 V, the EV 0 V and no connector, and they share no bus (unplug(), plug_in()) */
+    unsigned station_pwm;            /* a PWM station: its pilot oscillates, whatever the SE under test does, high for this many us of each ms (a multiple of the 10 us step); 0: none */
     int cp_short;                    /* the pilot line reads 0 V DC (short to ground) */
     int force_on;                    /* the pilot's high level is forced to force_volts (a level the EV's load does not explain) */
     double force_volts;
@@ -115,7 +116,7 @@ static double pilot_volts(unsigned long t) {
     const hal_host_t *se = nodes[SE_N]->hal;
     if (pl.cp_short) return 0.0;
     if (se->pilot_mode[0] == HAL_PILOT_LOW) return -12.0;
-    if (se->pilot_mode[0] == HAL_PILOT_PWM && pl.pwm_on && !pl.cp_open) return ((t - pl.pwm_epoch_us) < pl.high_us) ? high_level() : -12.0;
+    if ((pl.station_pwm || se->pilot_mode[0] == HAL_PILOT_PWM) && pl.pwm_on && !pl.cp_open) return ((t - pl.pwm_epoch_us) < pl.high_us) ? high_level() : -12.0;
     return high_level();
 }
 
@@ -156,11 +157,11 @@ static void plant_step(void) {
     const hal_host_t *se = nodes[SE_N]->hal;
     unsigned n;
     if (t_us % 1000UL == 0) load_step();
-    if (se->pilot_mode[0] == HAL_PILOT_PWM && !pl.cp_open && !pl.cp_short) {
+    if ((pl.station_pwm || se->pilot_mode[0] == HAL_PILOT_PWM) && !pl.cp_open && !pl.cp_short) {
         if (!pl.pwm_on) { pl.pwm_on = 1; pl.pwm_epoch_us = t_us; pl.next_rise_us = t_us; pl.next_fall_us = 0; }
         if (t_us == pl.next_rise_us) {
             pl.pwm_epoch_us = t_us;
-            pl.high_us = (unsigned)se->pilot_duty[0] * 10U;
+            pl.high_us = pl.station_pwm ? pl.station_pwm : (unsigned)se->pilot_duty[0] * 10U;
             pl.next_fall_us = t_us + pl.high_us;
             pl.next_rise_us = t_us + 1000UL;
             deliver_edge(1, t_us);
@@ -1548,7 +1549,7 @@ static void sc_ev_init_failure_retries(void) {
     unsigned restarts = 0, holds_short = 0, se_errors = 0, prev_init = 0, v_init, v_ver, v_sel, v_awake = 1;
     double min_hold = 1e9;
     bench_start(200);
-    for (step = 0; step < 450; step++) {   /* 45 s, the frames read as they come (the bus log keeps only the latest) */
+    for (step = 0; step < 450 && nodes[SE_N]->schedule_picker(0) != 11; step++) {   /* until the SE has let the EV sleep (RunSleep), or 45 s; the frames read as they come (the bus log keeps only the latest) */
         run_ms(100);
         n = vb_frame_count(0);
         for (i = next; i < n; i++) {
@@ -1575,7 +1576,7 @@ static void sc_ev_init_failure_retries(void) {
     CHECK(restarts == 3U, "10.4.1: the EV restarted %u times after failed Initializations, expected 3 (a limited number of retries)", restarts);
     CHECK(holds_short == 0U, "10.4.1.1: the EV held its EvStatusInit = Error for only %.2f s before it restarted", min_hold);
     CHECK(prev_init == 2U && v_awake == 0U, "10.1.1: after the last retry the EV should hold EvStatusInit = Error and request sleep (EvAwake = 0); it shows %u and %u", prev_init, v_awake);
-    CHECK(last_restart != 0 && t_end - last_restart > 10000000UL, "the EV kept restarting until the end of the run");
+    CHECK(last_restart < t_end - 6000000UL, "the EV kept restarting until the end of the run");
     CHECK(se_errors > 0U, "10.4.2.1: the SE never wrote SeStatusInit = Error, although its Tinit ran out while the EV held its Error");
 }
 
@@ -3011,6 +3012,711 @@ static void sc_crc_data_stage(void) {
     CHECK(vb_frame_count(0) < 4000UL, "the bus model's frame log (4096 frames) is nearly full: the last frames may be missing from the check");
 }
 
+/* ---- LIN sleep and wake-up (J3068 10.1) ---------------------------------------------------------------------------------------------------- */
+
+#define PICKER_RUN_SLEEP 11   /* RunSleep of SCHEDULE_PICKER (lin-cp.h) */
+
+/* the go-to-sleep commands on the wire in [from, to): how many, and the time of the first; a command has first byte 00 (LIN 2.2A 2.6.3) */
+static unsigned sleep_commands(unsigned long from_us, unsigned long to_us, unsigned long *first) {
+    unsigned long n = vb_frame_count(0), i;
+    unsigned k = 0;
+    *first = 0;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f || f->id != 60 || frame_start_us(f) < from_us || frame_start_us(f) >= to_us) continue;
+        CHECK(f->nbytes == 9U && f->bytes[0] == 0U && f->bytes[1] == 0xFFU, "10.1: the go-to-sleep command does not carry 00 FF ...");
+        if (!k) *first = frame_start_us(f);
+        k++;
+    }
+    return k;
+}
+/* headers in [from, to), and the first of them */
+static unsigned long headers_in(unsigned long from_us, unsigned long to_us, unsigned long *first) {
+    unsigned long n = vb_frame_count(0), i, k = 0;
+    *first = 0;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f || frame_start_us(f) < from_us || frame_start_us(f) >= to_us) continue;
+        if (!k) *first = frame_start_us(f);
+        k++;
+    }
+    return k;
+}
+static unsigned said(unsigned node, const char *what) {   /* how often a node's console said it */
+    const char *p = nodes[node]->hal->console;
+    unsigned k = 0;
+    while ((p = strstr(p, what)) != NULL) { k++; p += strlen(what); }
+    return k;
+}
+/* runs for ms, and fails if S2 or the contactor closes meanwhile */
+static void run_ms_open(unsigned long ms, const char *what) {
+    unsigned long end = t_us + ms * 1000UL;
+    unsigned bad = 0;
+    while (t_us < end) { run_ms(1); if (nodes[SE_N]->hal->contactor[0] || nodes[EV_N]->hal->ev_state[0] == 'C') bad++; }
+    CHECK(bad == 0, "%s: S2 or the contactor was closed for %u ms while the pair slept", what, bad);
+}
+/* from charging to sleep: the vehicle stops wanting to charge, EV_SLEEP_DELAY (60 s, 6 s on the bench: tools/build_pair.py) passes, the SE sends the command. Returns the time of the command */
+static unsigned long to_sleep(void) {
+    unsigned long t0 = t_us, t_cmd, t_awake, first;
+    console_send(EV_N, ">EU:82:S#");
+    run_ms(5500);
+    CHECK(sleep_commands(t0, t_us, &first) == 0, "E3: the EV asked for sleep before its delay was over");
+    run_ms(3000);
+    t_awake = wire_value_since("EvAwake", 0, t0);
+    CHECK(t_awake != 0 && t_awake >= t0 + MS(6000) && t_awake <= t0 + MS(6500), "E3, 10.1.1.1: EvAwake = 0 came %.1f s after the vehicle stopped wanting to charge", DT_MS(t_awake, t0) / 1e3);
+    CHECK(pl.s2_open_us >= t0 && pl.s2_open_us < t_awake, "E4, 10.1.1.1: EvAwake = 0 was written before S2 opened");
+    CHECK(sleep_commands(t0, t_us, &t_cmd) == 1, "S3, 10.1.1.2: not exactly one go-to-sleep command");
+    CHECK(t_cmd >= t_awake && t_cmd <= t_awake + MS(1000), "S2: the command came %.0f ms after EvAwake = 0", DT_MS(t_cmd, t_awake));
+    CHECK(headers_in(t_cmd + 1UL, t_us, &first) == 0, "S2, 10.1.1.2: headers after the go-to-sleep command");
+    CHECK(nodes[SE_N]->schedule_picker(0) == PICKER_RUN_SLEEP, "the SE does not sleep (picker %u)", nodes[SE_N]->schedule_picker(0));
+    INFO("EvAwake = 0 %.2f s after the vehicle stopped wanting to charge, the go-to-sleep command %.0f ms later", DT_MS(t_awake, t0) / 1e3, DT_MS(t_cmd, t_awake));
+    return t_cmd;
+}
+
+/* REQ: J3068 10.1.1.1, J3068 10.1.1.2, J3068 10.1.1.3, J3068 10.1.2.1, J3068 10.1.2.2 */
+static void sc_sleep_ev_wakes(void) {
+    unsigned long t0, first, t_k;
+    unsigned round;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    for (round = 0; round < 2; round++) {
+        run_ms(1000);
+        to_sleep();
+        run_ms_open(20000, "asleep");
+        t0 = t_us;
+        console_send(EV_N, ">EU:82:C#");       /* the vehicle wants to charge again: the EV wakes the SE */
+        run_ms(8000);
+        CHECK(headers_in(t0, t_us, &first) > 0 && first >= t0 + MS(100) && first <= t0 + MS(600), "W1, W4, 10.1.2.2: the SE's first header came %.0f ms after the wish to charge", DT_MS(first, t0));
+        t_k = when('K', 1, t0);
+        CHECK(t_k != 0, "10.1.2: no charging within 8 s of the EV's wake-up");
+        INFO("the EV wakes the SE: first header after %.0f ms, charging after %.0f ms", DT_MS(first, t0), DT_MS(t_k, t0));
+    }
+    CHECK(said(EV_N, "LIN sleep") == 2 && said(EV_N, "LIN wake") == 2 && said(SE_N, "LIN sleep") == 2 && said(SE_N, "LIN wake") == 2, "L5: sleeps and wake-ups of the EV %u, %u and of the SE %u, %u; two each were caused",
+          said(EV_N, "LIN sleep"), said(EV_N, "LIN wake"), said(SE_N, "LIN sleep"), said(SE_N, "LIN wake"));
+}
+
+/* a response of the frame reaches `listener` with these bits of byte `index` flipped (10: the checksum), `times` times (-1: until vb_clear_faults) */
+static void hear_wrong(unsigned id, unsigned listener, int index, unsigned mask, int times) {
+    vb_fault_t f;
+    memset(&f, 0, sizeof f);
+    f.bus = 0; f.frame_no = -1; f.id = (int)id; f.byte_index = index; f.xor_mask = (l_u8)mask; f.and_mask = 0xFF; f.listeners = 1U << listener; f.remaining = times;
+    CHECK(vb_add_fault(&f) >= 0, "no fault slot");
+}
+static int asleep_se(void) { return nodes[SE_N]->schedule_picker(0) == PICKER_RUN_SLEEP; }
+static int charging(void) { return nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C'; }
+static unsigned ev_answers(unsigned long from_us, unsigned long to_us) {
+    unsigned long n = vb_frame_count(0), i;
+    unsigned k = 0;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f && f->nbytes && publisher_of(f->id) == 'E' && frame_start_us(f) >= from_us && frame_start_us(f) < to_us) k++;
+    }
+    return k;
+}
+
+/* The SE wakes the EV (10.1.3): it can supply again. The vehicle still does not want to charge, so the EV asks for sleep again at once: one cycle, no more */
+/* REQ: J3068 10.1.3.1, J3068 10.1.3.2 */
+static void sc_sleep_se_wakes(void) {
+    unsigned long t0, first, t_cmd;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    to_sleep();
+    run_ms_open(2000, "asleep");
+    console_send(SE_N, ">EU:82:S#");           /* nothing to offer: no reason to wake anybody */
+    run_ms_open(3000, "asleep");
+    CHECK(asleep_se(), "the SE left its sleep because it has nothing to offer");
+    t0 = t_us;
+    console_send(SE_N, ">EU:82:C#");           /* it can supply again */
+    run_ms_open(6000, "woken, the vehicle does not want to charge");
+    CHECK(headers_in(t0, t_us, &first) > 0 && first <= t0 + MS(600), "10.1.3.1: the SE did not start schedule Ver within 0.6 s");
+    CHECK(ev_answers(t0, t_us) > 0, "10.1.3.2: the EV did not answer the SE's headers");
+    CHECK(sleep_commands(t0, t_us, &t_cmd) == 1 && t_cmd <= t0 + MS(2000), "W5: the EV did not ask for sleep again at once");
+    CHECK(asleep_se(), "the pair does not sleep again");
+    run_ms_open(4000, "asleep again");
+    CHECK(headers_in(t_cmd + 1UL, t_us, &first) == 0, "L1: headers although nothing has changed");
+    CHECK(said(SE_N, "LIN wake ch A: 07") == 0, "the timed wake-up came too early");
+    run_ms_open(10000, "one timed wake-up: this request came before Initialization had completed");   /* W7: SE_RETRY_WAKE, 12 s on the bench */
+    CHECK(said(SE_N, "LIN wake ch A: 07") == 1 && asleep_se(), "W7: %u timed wake-ups, one is expected", said(SE_N, "LIN wake ch A: 07"));
+    run_ms_open(20000, "asleep for good");
+    CHECK(said(SE_N, "LIN wake ch A: 07") == 1 && said(SE_N, "LIN wake") == 2 && asleep_se(), "W7: a second timed wake-up in one connection");
+    INFO("the SE wakes the EV: first header after %.0f ms, the EV does not want to charge, the second command after %.0f ms", DT_MS(first, t0), DT_MS(t_cmd, t0));
+    t0 = t_us;
+    console_send(EV_N, ">EU:82:C#");
+    run_ms(8000);
+    CHECK(charging(), "no charging after the vehicle wanted to again");
+    CHECK(said(EV_N, "LIN sleep") == 3 && said(EV_N, "LIN wake ch A: 01") == 2 && said(EV_N, "LIN wake ch A: 03") == 1, "L5: the EV named its causes wrongly: %u sleeps, %u wake-ups by headers, %u of its own", said(EV_N, "LIN sleep"),
+          said(EV_N, "LIN wake ch A: 01"), said(EV_N, "LIN wake ch A: 03"));
+}
+
+/* The go-to-sleep command does not reach the EV: it takes the silence after its request as agreed (10.7.1.2 "no sleep agreed" does not apply), and it can still wake the SE.
+   Argument 1: the first block of wake-up signals is lost as well, and the second one (EV_WAKE_PAUSE later) does it. */
+/* REQ: J3068 10.1.1.3, J3068 10.7.1.2 */
+static void sc_sleep_command_lost(void) {
+    unsigned long t0, first, t_cmd;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    hear_wrong(60, EV_N, 10, 0x01U, 1);
+    t_cmd = to_sleep();
+    run_ms_open(3000, "asleep");
+    CHECK(said(EV_N, "LIN sleep ch A: 02") == 1 && said(EV_N, "LIN sleep") == 1, "E7: the EV did not take the silence for the SE's consent");
+    run_ms_open(3000, "asleep");
+    CHECK(headers_in(t_cmd + 1UL, t_us, &first) == 0, "headers during the sleep");
+    t0 = t_us;
+    if (g_param) vb_set_mute(EV_N, 1);
+    console_send(EV_N, ">EU:82:C#");
+    run_ms(3000);
+    if (g_param) {
+        CHECK(asleep_se() && headers_in(t0, t_us, &first) == 0, "the SE woke although the EV's signals were lost");
+        vb_set_mute(EV_N, 0);
+        run_ms(5000);
+    }
+    run_ms(6000);
+    (void)headers_in(t0, t_us, &first);
+    INFO("the SE's first header %.0f ms after the wish to charge", DT_MS(first, t0));
+    CHECK(charging(), "W2: no charging %s", g_param ? "after a lost block of wake-up signals" : "after the EV's wake-up signals");
+}
+
+/* A station that never lets the EV sleep: it does not read EvStatus (its checksum is damaged on the way), so it never sees EvAwake = 0. After EV_SLEEP_GRACE the EV sleeps anyway and
+   answers nothing; headers that go on do not wake it; headers after a silence of more than TnoLIN do. */
+/* REQ: J3068 10.1.3.2 */
+static void sc_sleep_without_consent(void) {
+    unsigned long t0, t_awake, t_quiet, first;
+    unsigned a;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    console_send(EV_N, ">EU:82:S#");
+    run_ms(5000);                              /* the supply ends as usual */
+    hear_wrong(3, SE_N, 10, 0x01U, -1);        /* from here on the SE reads neither EvStatus nor EvVersionList: it never knows that the EV asks */
+    hear_wrong(1, SE_N, 10, 0x01U, -1);
+    run_ms(2000);
+    t_awake = wire_value_since("EvAwake", 0, t0);
+    CHECK(t_awake != 0, "the EV did not ask for sleep");
+    run_ms(9500);
+    t_quiet = t_us;
+    CHECK(said(EV_N, "LIN sleep ch A: 04") == 1, "N1: the EV did not go to sleep 10 s after its first request (sleeps: %u)", said(EV_N, "LIN sleep"));
+    run_ms_open(6000, "the EV asleep, the station's headers go on");
+    a = ev_answers(t_quiet, t_us);
+    CHECK(headers_in(t_quiet, t_us, &first) > 200, "the station's headers stopped: nothing was shown");
+    CHECK(a == 0, "N1: the sleeping EV answered %u headers", a);
+    CHECK(said(EV_N, "LIN wake") == 0, "N2: headers that simply go on woke the EV");
+    INFO("the EV asked at %.2f s and slept 10 s later; %lu headers without an answer since", t_awake / 1e6, headers_in(t_quiet, t_us, &first));
+    vb_clear_faults();
+    vb_set_mute(SE_N, 1);
+    run_ms(2600);                              /* the station is silent for more than TnoLIN */
+    vb_set_mute(SE_N, 0);
+    t0 = t_us;
+    run_ms(3000);
+    CHECK(said(EV_N, "LIN wake ch A: 01") == 1, "N2: headers after a silence of more than TnoLIN did not wake the EV");
+    CHECK(sleep_commands(t0, t_us, &first) == 1 && asleep_se(), "the station, which reads the request now, did not let the EV sleep");
+    console_send(EV_N, ">EU:82:C#");
+    run_ms(8000);
+    CHECK(charging(), "no charging after the vehicle wanted to again");
+}
+
+/* The same station, but it pauses its headers for more than TnoLIN again and again. Each pause wakes the EV, which asks and sleeps again; after the third such sleep headers no longer
+   wake it (N7), and its own wish still does: it answers the headers that are there, without a wake-up signal. (The bus log is full before the end: the consoles tell) */
+/* REQ: J3068 10.1.3.2 */
+static void sc_sleep_never_let(void) {
+/* run on, and read the EV's console every 100 ms: it holds 4096 characters */
+#define SLICES(ms) for (k = 0; k < (ms) / 100U; k++) { nodes[EV_N]->hal->console_len = 0; nodes[EV_N]->hal->console[0] = 0; run_ms(100); \
+        own += said(EV_N, "LIN sleep ch A: 04"); by_headers += said(EV_N, "LIN wake ch A: 01"); by_wish += said(EV_N, "LIN wake ch A: 03"); }
+    unsigned round, own = 0, by_headers = 0, by_wish = 0, k;
+    unsigned long pulses;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    console_send(EV_N, ">EU:82:S#");
+    run_ms(5000);
+    hear_wrong(3, SE_N, 10, 0x01U, -1);
+    hear_wrong(1, SE_N, 10, 0x01U, -1);
+    SLICES(12500);
+    for (round = 0; round < 4; round++) {
+        CHECK(own == (round < 3 ? round + 1U : 3U), "round %u: the EV has gone to sleep by itself %u times", round, own);
+        vb_set_mute(SE_N, 1);
+        run_ms(2600);
+        vb_set_mute(SE_N, 0);
+        SLICES(12500);
+    }
+    CHECK(by_headers == 2, "N7: headers woke the EV %u times, 2 are expected: not after the third sleep", by_headers);
+    vb_clear_faults();
+    pulses = vb_events(SE_N)->count[LIN_WAKEUP_SIGNAL];
+    console_send(EV_N, ">EU:82:C#");
+    SLICES(9000);
+    CHECK(by_wish == 1, "N4: the EV's own wish did not wake it");
+    CHECK(vb_events(SE_N)->count[LIN_WAKEUP_SIGNAL] == pulses, "W1: a wake-up signal although headers are on the bus");
+    CHECK(charging(), "N4: no charging after the vehicle wanted to again");
+    INFO("the EV slept by itself %u times, headers woke it %u times, its own wish %u time", own, by_headers, by_wish);
+#undef SLICES
+}
+
+/* A go-to-sleep command nobody asked for. Argument 0: while charging, from a station that stops its headers; 1: with a first byte other than 00, which is no such command (LIN 2.2A 2.6.3);
+   2: with other values in bytes 2 to 8, which still is one */
+/* REQ: J3068 10.1.1.3, J3068 10.7.1.1 */
+static void sc_sleep_unasked(void) {
+    static const l_u8 CMD[3][8] = { { 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }, { 1, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }, { 0, 1, 2, 3, 4, 5, 6, 7 } };
+    unsigned long t0, t_open;
+    unsigned counts = g_param != 1UL;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(1000);
+    vb_set_mute(SE_N, 1);                      /* the station's schedule stops ... */
+    run_ms(30);
+    t0 = t_us;
+    vb_script_frame(0, 1000, 60, CMD[g_param], 8);   /* ... and somebody sends the command */
+    run_ms(1500);
+    t_open = when('S', 'B', t0);
+    CHECK(said(EV_N, "LIN sleep ch A: 03") == counts, "E8: the EV %s", counts ? "did not go to sleep" : "took a frame with another first byte for the command");
+    if (counts) CHECK(t_open != 0 && t_open <= t0 + MS(3000), "E8, 10.7.1.1: S2 did not open within TEVopen (3 s) of the command");
+    else CHECK(t_open == 0, "S2 opened");
+    INFO("S2 opened %.0f ms after the command", DT_MS(t_open, t0));
+    run_ms(1500);
+    CHECK(when('S', 'B', t0) != 0 && when('S', 'B', t0) <= t0 + MS(3100), "10.7.1.1: S2 did not open within 3 s of the last header");
+    vb_set_mute(SE_N, 0);
+    run_ms(12000);
+    CHECK(charging(), "10.1.3.2: the station's headers came back, and the pair does not charge");
+}
+
+/* The vehicle changes its mind around the moment of the go-to-sleep command: so many ms after the EV has begun to ask (the argument); 10000 more: the command does not reach the EV. The pair must charge again, whichever
+   comes first (8.3.1.1; a command that crosses the wish is followed by a wake-up) */
+/* REQ: J3068 8.3.1.1 */
+static void sc_sleep_wish_crosses(void) {
+    unsigned long t0, t_awake = 0;
+    unsigned k;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    console_send(EV_N, ">EU:82:S#");
+    for (k = 0; k < 9000U && !t_awake; k++) { run_ms(1); if (k % 5U == 0 && t_us > t0 + MS(5900)) t_awake = wire_value_since("EvAwake", 0, t0); }
+    CHECK(t_awake != 0, "the EV did not ask");
+    if (g_param >= 10000UL) hear_wrong(60, EV_N, 10, 0x01U, 1);
+    run_ms(g_param % 10000UL);
+    console_send(EV_N, ">EU:82:C#");
+    run_ms(9000);
+    INFO("wish %lu ms after the request was seen on the wire: %u sleeps and %u wake-ups of the SE, charging %d", g_param % 10000UL, said(SE_N, "LIN sleep"), said(SE_N, "LIN wake"), charging());
+    CHECK(charging(), "L1: the pair does not charge although the vehicle wants to (wish %lu ms after the request)", g_param);
+    CHECK(said(SE_N, "LIN sleep") <= 1, "the pair went round: %u sleeps", said(SE_N, "LIN sleep"));
+}
+
+/* EvAwake = 0 while the contactor is closed, which 10.1.1.1 does not allow: the SE keeps the supply and sends no command (10.1). The bit is changed on the way to the SE */
+/* REQ: J3068 10.1.1.2 */
+static void sc_sleep_asked_while_supplying(void) {
+    unsigned long t0, next = 0, n, first;
+    unsigned told = 0, k;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(1000);
+    t0 = t_us;
+    for (k = 0; k < 4000U; k++) {
+        n = vb_frame_count(0);
+        for (; next < n; next++) {
+            const vb_frame_t *f = vb_frame(0, next);
+            uint8_t heard[8];
+            if (f->nbytes != 9U && next + 1U == n) break;
+            if (f->id != 3 || f->nbytes != 9U || frame_start_us(f) < t0) continue;
+            memcpy(heard, f->bytes, 8);
+            heard[1] ^= 0x80U;                 /* EvAwake: bit 15 of the frame */
+            hear_wrong(3, SE_N, 3, 0x80U, 1);
+            hear_wrong(3, SE_N, 10, (unsigned)(lin_checksum_enhanced(f->pid, f->bytes, 8) ^ lin_checksum_enhanced(f->pid, heard, 8)), 1);
+            told++;
+        }
+        run_ms(1);
+    }
+    CHECK(told > 20U, "only %u frames were changed", told);
+    CHECK(charging(), "S4: the SE interrupted the supply on EvAwake = 0");
+    CHECK(sleep_commands(t0, t_us, &first) == 0, "S4, 10.1: a go-to-sleep command with the contactor closed");
+    INFO("%u EvStatus frames said EvAwake = 0 to the SE while it supplied", told);
+}
+
+/* The connector goes out while the pair sleeps, and comes back: a normal start. The argument: how long it is out (ms) */
+/* REQ: J3068 9.4.1.2 */
+static void sc_sleep_unplugged(void) {
+    unsigned long t0, first;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    to_sleep();
+    run_ms_open(1000, "asleep");
+    console_send(EV_N, ">EU:82:C#");           /* the vehicle wants to charge at its next session, and the plug is pulled in the same moment */
+    pl.cp_open = 1;
+    run_ms(g_param ? g_param : 3000);
+    t0 = t_us;
+    pl.cp_open = 0;
+    run_ms(9000);
+    CHECK(headers_in(t0, t_us, &first) > 0, "no headers after the plug-in");
+    CHECK(charging(), "U1: no charging within 9 s of a new plug-in after sleep");
+}
+
+/* Another maker's EV: it asks for sleep and sends its block of wake-up signals so many ms (the argument) after the end of the go-to-sleep command, as early as the bus allows. The SE must
+   wake (10.1.2.2). Our own EV stays quiet here: its vehicle does not want to charge */
+/* REQ: J3068 10.1.2.2 */
+static void sc_sleep_early_signal(void) {
+    unsigned long t0, t_cmd = 0, first, k;
+    unsigned sent = 0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(g_param / 100UL);                   /* moves the command against the SE's 20 ms pass */
+    t0 = t_us;
+    console_send(EV_N, ">EU:82:S#");
+    for (k = 0; k < 9000UL && !t_cmd; k++) {
+        const vb_frame_t *f;
+        run_ms(1);
+        f = vb_frame(0, vb_frame_count(0) - 1UL);
+        if (f && f->id == 60 && f->nbytes == 9U && frame_start_us(f) >= t0) t_cmd = t_us;
+    }
+    CHECK(t_cmd != 0, "no go-to-sleep command");
+    for (k = 0; k < 600UL; k++) {
+        if (sent < 3U && k == g_param % 100UL + 200UL * sent && headers_in(t_cmd, t_us, &first) == 0) { vb_inject_pulse(0, 1, 417); sent++; }
+        run_ms(1);
+    }
+    INFO("first signal %lu ms after the command: %u signals, the SE's first header %.0f ms after the command", g_param % 100UL, sent, headers_in(t_cmd, t_us, &first) ? DT_MS(first, t_cmd) : -1.0);
+    CHECK(headers_in(t_cmd, t_us, &first) > 0 && first <= t_cmd + MS(500), "10.1.2.2: the SE did not wake within 0.5 s of a signal %lu ms after its command", g_param % 100UL);
+}
+
+/* The SE can supply again so many ms (the argument) after the EV has asked for sleep, so also while its command is on the way: one wake-up, however early the reason came (10.1.3.1) */
+/* REQ: J3068 10.1.3.1 */
+static void sc_sleep_supply_returns(void) {
+    unsigned long t0, t_awake = 0, k;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    t0 = t_us;
+    console_send(EV_N, ">EU:82:S#");
+    run_ms(3000);
+    console_send(SE_N, ">EU:82:S#");
+    for (k = 0; k < 9000UL && !t_awake; k++) { run_ms(1); if (t_us > t0 + MS(5900)) t_awake = wire_value_since("EvAwake", 0, t0); }
+    CHECK(t_awake != 0, "the EV did not ask");
+    run_ms(g_param);
+    CHECK(said(SE_N, "LIN sleep") == 1, "the SE had not begun to go to sleep: this moment shows nothing");
+    console_send(SE_N, ">EU:82:C#");
+    run_ms(6000);
+    INFO("the SE can supply again %lu ms after the request: it slept %u times and woke for it %u times", g_param, said(SE_N, "LIN sleep"), said(SE_N, "LIN wake ch A: 04"));
+    CHECK(said(SE_N, "LIN wake ch A: 04") == 1, "W3: the SE's reason to wake the EV was lost while it went to sleep");
+    CHECK(said(SE_N, "LIN sleep") == 2 && asleep_se(), "W5: the EV, whose vehicle does not want to charge, was not let to sleep again");
+}
+
+/* A watchdog reset of the EV while the pair goes to sleep, sleeps or wakes (10.6.2, 10.1). The EV has forgotten the station, which sleeps: it wakes it by itself, because after its start it wants
+   to charge. The argument: ms after the request; 100000 more: ms after the wish that ends the sleep */
+/* REQ: J3068 10.6.2.1, J3068 10.1.2.1 */
+static void sc_sleep_reset_ev(void) {
+    static const unsigned long AT[] = { 0, 20, 100, 2500, 100005, 100020, 100040, 100300 };
+    unsigned i;
+    for (i = 0; i < sizeof AT / sizeof AT[0]; i++) {
+        unsigned long t0, t_awake = 0, t_reset, k;
+        bench_start(200);
+        CHECK(run_to_charging(8000), "no charging within 8 s");
+        t0 = t_us;
+        if (AT[i] < 100000UL) {
+            console_send(EV_N, ">EU:82:S#");
+            for (k = 0; k < 9000UL && !t_awake; k++) { run_ms(1); if (t_us > t0 + MS(5900)) t_awake = wire_value_since("EvAwake", 0, t0); }
+            CHECK(t_awake != 0, "the EV did not ask");
+        } else {
+            (void)to_sleep();
+            run_ms(1000);
+            console_send(EV_N, ">EU:82:C#");
+        }
+        run_ms(AT[i] % 100000UL);
+        t_reset = t_us;
+        CHECK(watchdog_reset(EV_N) > 0, "this build cannot clear a node's RAM");
+        run_ms(12000);
+        INFO("reset %lu ms after the %s: charging again after %.0f ms", AT[i] % 100000UL, AT[i] < 100000UL ? "request" : "wish", DT_MS(when('K', 1, t_reset), t_reset));
+        CHECK(charging(), "L3: no charging within 12 s of a reset of the EV %lu ms after the %s", AT[i] % 100000UL, AT[i] < 100000UL ? "request" : "wish");
+    }
+}
+
+/* A pair that cannot agree: the EV asks for sleep after its last restart, the SE agrees, and nobody wakes anybody without a new reason. A wake-up by the SE gives one more attempt, not four
+   (a variant of the layer makes the pair incompatible) */
+/* REQ: J3068 10.4.1, J3068 10.1.1.2 */
+static void sc_sleep_after_failure(void) {
+    unsigned long t0, first;
+    unsigned k;
+    bench_start(200);
+    for (k = 0; k < 450U && !asleep_se(); k++) run_ms(100);
+    CHECK(asleep_se(), "the SE never slept although the EV had used up its restarts");
+    INFO("the pair sleeps %.1f s after the start", t_us / 1e6);
+    CHECK(said(EV_N, "LIN sleep") == 1, "the EV went to sleep %u times", said(EV_N, "LIN sleep"));
+    t0 = t_us;
+    run_ms_open(8000, "asleep after a failed negotiation");
+    CHECK(headers_in(t0 + MS(100), t_us, &first) == 0 && asleep_se(), "L2: the pair woke without a new reason");
+    run_ms_open(20000, "one timed wake-up");   /* W7: 12 s after the sleep on the bench; the attempt takes 7 s */
+    CHECK(said(SE_N, "LIN wake ch A: 07") == 1 && asleep_se(), "W7: %u timed wake-ups after a failed negotiation, one is expected, and sleep again", said(SE_N, "LIN wake ch A: 07"));
+    run_ms_open(20000, "asleep for good");
+    CHECK(said(SE_N, "LIN wake") == 1 && asleep_se(), "W7: a second timed wake-up in one connection");
+    for (k = 0; k < 2U; k++) { nodes[k]->hal->console_len = 0; nodes[k]->hal->console[0] = 0; }
+    console_send(SE_N, ">EU:82:S#");
+    run_ms(200);
+    console_send(SE_N, ">EU:82:C#");           /* the SE wakes the EV */
+    t0 = t_us;
+    for (k = 0; k < 300U && !said(EV_N, "LIN sleep"); k++) run_ms(100);
+    INFO("woken by the SE, the EV sleeps again after %.1f s", (t_us - t0) / 1e6);
+    CHECK(said(EV_N, "LIN sleep") == 1 && t_us - t0 < MS(11000), "W8: a wake-up by headers after a failed negotiation gave more than one attempt (%.1f s; one takes Tinit, 5 s, and the Error, 2 s)", (t_us - t0) / 1e6);
+}
+
+/* The SE goes to sleep by itself. The argument: 0 an internal fault, once its Error has been on the wire for 2 s (10.8.2.1); 1 nothing to offer for SE_SLEEP_DELAY (10 s on the bench). The
+   vehicle still wants to charge, which is no new reason: nobody wakes until the SE can supply again */
+/* REQ: J3068 10.8.2.1, J3068 10.1.3.1 */
+static void sc_sleep_se_own_reason(void) {
+    unsigned long t0, t_err, t_cmd, t_back;
+    unsigned cause = g_param ? 9U : 8U;
+    char text[32];
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(500);
+    t0 = t_us;
+    if (g_param) console_send(SE_N, ">EU:82:S#"); else CHECK(nodes[SE_N]->report_fault(1) == 1, "the call was refused");
+    run_ms(g_param ? 20000 : 6000);
+    CHECK(sleep_commands(t0, t_us, &t_cmd) == 1 && asleep_se(), "S5: the SE did not go to sleep by itself");
+    if (g_param) {
+        CHECK(pl.contactor_open_us >= t0 && t_cmd >= pl.contactor_open_us + MS(9900) && t_cmd <= pl.contactor_open_us + MS(10600), "S5: the command came %.1f s after the contactor opened, not 10 s", DT_MS(t_cmd, pl.contactor_open_us) / 1e3);
+    } else {
+        t_err = wire_value_since("SeStatusOp", 2, t0);
+        CHECK(t_err && t_cmd >= t_err + MS(1800) && t_cmd <= t_err + MS(2600), "S5, 10.8.2.1: the command came %.1f s after the Error, not 2 s", DT_MS(t_cmd, t_err) / 1e3);
+    }
+    snprintf(text, sizeof text, "LIN sleep ch A: %02X", cause);
+    CHECK(said(SE_N, text) == 1 && said(EV_N, "LIN sleep ch A: 03") == 1, "L5: the causes are named wrongly");
+    run_ms_open(20000, "asleep, the SE cannot supply");
+    CHECK(said(SE_N, "LIN wake") == 0 && said(EV_N, "LIN wake") == 0, "L2: somebody woke although nothing has changed");
+    t_back = t_us;
+    if (g_param) console_send(SE_N, ">EU:82:C#"); else (void)nodes[SE_N]->report_fault(0);
+    run_ms(8000);
+    CHECK(charging() && said(SE_N, "LIN wake ch A: 04") == 1, "W3: no charging within 8 s of the moment the SE can supply again");
+    INFO("asleep %.1f s after the reason, charging %.1f s after it was gone", DT_MS(t_cmd, t0) / 1e3, DT_MS(when('K', 1, t_back), t_back) / 1e3);
+}
+
+/* The EV closes S2 while the SE sleeps: a change of CP level 9 to 6 wakes the SE (J1772 6.4.8.1), and the contactor stays open. The argument: how long S2 is closed (ms); 10 is shorter than the
+   pilot filter: no wake-up */
+/* REQ: J3068 9.4.1.2 */
+static void sc_sleep_s2_toggle(void) {
+    unsigned long t0, first;
+    unsigned woken;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    to_sleep();
+    run_ms_open(1000, "asleep");
+    t0 = t_us;
+    pl.force_on = 1; pl.force_volts = 6.0;
+    run_ms_open(g_param, "S2 closed at a sleeping SE");
+    pl.force_on = 0;
+    run_ms_open(3000, "after the toggle");
+    woken = said(SE_N, "LIN wake ch A: 06");
+    CHECK(woken == (g_param > 100UL), "W9: S2 closed for %lu ms woke the SE %u times", g_param, woken);
+    if (g_param > 100UL) CHECK(headers_in(t0, t_us, &first) > 0 && first <= t0 + MS(700), "W9, W4: no schedule Ver within TSEstart of the toggle");
+    run_ms_open(4000, "the vehicle does not want to charge");
+    CHECK(asleep_se(), "W5: the pair does not sleep again");
+    console_send(EV_N, ">EU:82:C#");
+    run_ms(8000);
+    CHECK(charging(), "no charging after the vehicle wanted to again");
+}
+
+/* CP level 0 with the connector in (10.5.1.1). The argument: 0 the SE loses its power while charging; 1 CP level 0 for 5 s while the pair sleeps, the SE keeps its power, and the vehicle wants to
+   charge again meanwhile; 2 CP switches between 0 and 9 five times */
+/* REQ: J3068 10.5.1.1, J3068 10.5.1.2 */
+static void sc_sleep_power_loss(void) {
+    unsigned long t0, pulses;
+    unsigned k;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    if (g_param == 1UL) to_sleep();
+    run_ms(500);
+    pulses = vb_events(SE_N)->count[LIN_WAKEUP_SIGNAL];
+    for (k = 0; k < (g_param == 2UL ? 5U : 1U); k++) {
+        t0 = t_us;
+        pl.cp_short = 1;
+        if (g_param != 1UL) vb_set_mute(SE_N, 1);
+        run_ms(g_param == 2UL ? 1800 : 5000);
+        CHECK(nodes[EV_N]->hal->ev_state[0] == 'B', "10.5.1.1: S2 is closed at CP level 0");
+        if (g_param == 1UL) console_send(EV_N, ">EU:82:C#");
+        run_ms(200);
+        CHECK(said(EV_N, "LIN wake") == k, "P1: something other than the pilot woke the EV at CP level 0");
+        pl.cp_short = 0;
+        if (g_param != 1UL) vb_set_mute(SE_N, 0);
+        run_ms(g_param == 2UL ? 1500 : 300);
+        CHECK(said(EV_N, "LIN wake ch A: 05") == k + 1U, "P3, P4: %u starts of the EV after %u returns of the pilot", said(EV_N, "LIN wake ch A: 05"), k + 1U);
+    }
+    if (g_param != 1UL) CHECK(said(EV_N, "LIN sleep ch A: 06") == k, "P1: the EV went to sleep %u times for %u power losses", said(EV_N, "LIN sleep ch A: 06"), k);
+    run_ms(9000);
+    CHECK(charging(), "10.5.1.1, 10.5.1.2: no charging within 9 s of the pilot's return");
+    if (g_param != 1UL) CHECK(vb_events(SE_N)->count[LIN_WAKEUP_SIGNAL] == pulses, "P3: a wake-up signal to an SE that starts by itself");
+    (void)t0;
+}
+
+/* An EV that never writes EvAwake = 1 (a variant; early public builds keep it at 0 after a time-out). The SE negotiates first and the pair charges; when the vehicle pauses, nothing comes of the
+   session any more and after 3 s the SE lets it sleep */
+/* REQ: J3068 10.1.1.2 */
+static void sc_sleep_stuck_request(void) {
+    unsigned long t0, t_cmd;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "the SE put an EV to sleep that asks for it from its first answer on and wants to charge");
+    run_ms(5000);
+    CHECK(charging(), "the supply did not last");
+    t0 = t_us;
+    console_send(EV_N, ">EU:82:S#");
+    run_ms(5500);
+    CHECK(sleep_commands(t0, t_us, &t_cmd) == 1, "10.1.1.2: the SE does not let this EV sleep");
+    INFO("the command %.1f s after the vehicle stopped wanting to charge", DT_MS(t_cmd, t0) / 1e3);
+    CHECK(t_cmd >= t0 + MS(3000) && t_cmd <= t0 + MS(4500), "the command came %.1f s after the vehicle stopped, not about 3 s", DT_MS(t_cmd, t0) / 1e3);
+}
+
+/* A vehicle whose controllers do not answer. The EV asks for sleep as usual. When the SE wakes it, it asserts the vehicle's wake line and waits EV_SLEEP_DELAY for an answer: none comes in the first
+   round, in the second the vehicle wants to charge. (The line is also asserted for the first 60 s of a connection, so this begins after them) */
+/* REQ: J3068 10.1.3.2 */
+static void sc_sleep_vehicle_silent(void) {
+    unsigned round, line = 0;
+    unsigned long t0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(60000);
+    CHECK(!nodes[EV_N]->hal->vmu_wakeup, "the wake line is still asserted: this shows nothing");
+    CHECK(nodes[EV_N]->set_vehicle(2) == 1, "the call was refused");
+    run_ms(9000);
+    CHECK(asleep_se() && !nodes[EV_N]->hal->vmu_wakeup, "E1: the pair does not sleep although the vehicle is silent");
+    for (round = 0; round < 2U; round++) {
+        console_send(SE_N, ">EU:82:S#"); run_ms(300);
+        t0 = t_us;
+        console_send(SE_N, ">EU:82:C#");       /* the station has energy again */
+        run_ms(1500);
+        line = nodes[EV_N]->hal->vmu_wakeup;
+        CHECK(line, "W5: the vehicle's wake line is not asserted");
+        run_ms(3500);
+        CHECK(!asleep_se(), "W5: the EV did not give the vehicle time to answer (%.1f s)", DT_MS(t_us, t0) / 1e3);
+        if (round == 1U) { CHECK(nodes[EV_N]->set_vehicle(0) == 1, "the call was refused"); break; }
+        run_ms(4000);
+        CHECK(asleep_se() && !nodes[EV_N]->hal->vmu_wakeup, "W5: no sleep after EV_SLEEP_DELAY without an answer, or the wake line still asserted");
+    }
+    run_ms(6000);
+    CHECK(charging(), "W5: no charging although the vehicle has answered that it wants to");
+}
+
+/* A PWM station without LIN: there is nobody to ask. The vehicle does not want to charge, so the EV sleeps with S2 open while the pilot oscillates (state B2). Edges that go on do not wake it; a pilot
+   that was steady and begins to oscillate does (J1772 Appendix E, transition 14), and so does the vehicle, without a LIN wake-up signal. S2 stays open all the time */
+static void sc_sleep_on_pwm(void) {
+    unsigned long pulses;
+    bench_start(200);
+    vb_set_mute(SE_N, 1);
+    pl.station_pwm = 530;                      /* about 32 A */
+    console_send(EV_N, ">EU:82:S#");
+    run_ms_open(5000, "state B2");
+    CHECK(said(EV_N, "LIN sleep") == 0, "the EV slept before EV_SLEEP_DELAY");
+    run_ms_open(3000, "state B2");
+    CHECK(said(EV_N, "LIN sleep ch A: 07") == 1, "N3: the EV does not sleep on an oscillating pilot");
+    run_ms_open(20000, "asleep in state B2");
+    CHECK(said(EV_N, "LIN wake") == 0, "N3: edges that go on woke the EV");
+    pl.station_pwm = 0;
+    run_ms_open(3000, "a steady pilot");
+    CHECK(said(EV_N, "LIN wake") == 0, "a steady pilot woke the EV");
+    pl.station_pwm = 530;
+    run_ms_open(1000, "B1 to B2");
+    CHECK(said(EV_N, "LIN wake ch A: 05") == 1, "N4: B1 to B2 did not wake the EV");
+    run_ms_open(7000, "state B2");
+    CHECK(said(EV_N, "LIN sleep ch A: 07") == 2, "the EV does not sleep again");
+    pulses = vb_events(SE_N)->count[LIN_WAKEUP_SIGNAL];
+    console_send(EV_N, ">EU:82:C#");
+    run_ms(1000);
+    CHECK(said(EV_N, "LIN wake ch A: 03") == 1, "N4: the vehicle's wish did not wake the EV");
+    CHECK(vb_events(SE_N)->count[LIN_WAKEUP_SIGNAL] == pulses, "N4: a LIN wake-up signal on a PWM pilot");
+}
+
+/* The simulated battery (a build option): full after 5 s of charging in this variant. The EV stops, asks for sleep, and stays asleep; the next connection charges again */
+/* REQ: J3068 10.1.1.1 */
+static void sc_sleep_battery_full(void) {
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(3000);
+    CHECK(charging(), "the battery was full too early");
+    run_ms(11500);
+    CHECK(!charging() && asleep_se() && said(EV_N, "LIN sleep ch A: 01") == 1, "E1: a full battery did not end in sleep");
+    run_ms_open(10000, "asleep with a full battery");
+    unplug(); run_ms(3000); plug_in(0x66);
+    run_ms(4000);                              /* charging starts after about 1 s and goes on for 5 s */
+    CHECK(charging(), "U1: the next connection does not charge");
+}
+
+/* The user ends the session while the pair sleeps, or during a power loss (argument 1). Built with an inlet lock (a variant): the lock is open within Tunlock (3 s) (10.1.1.4, 9.8.1.1, 10.5.1.3), and LIN
+   does not wake for it */
+/* REQ: J3068 10.1.1.4, J3068 10.5.1.3 */
+static void sc_sleep_user_unlocks(void) {
+    unsigned long k, t_drive = 0, t0 = 0;
+    int drive, last = -1;
+    bench_start(200);
+    for (k = 0; k < 40000UL; k++) {            /* the lock follows its drive after 200 ms */
+        run_ms(1);
+        drive = (int)nodes[EV_N]->hal->lock_drive[0];
+        if (drive != last) { last = drive; t_drive = t_us; }
+        if (t_us - t_drive >= MS(200) && drive == HAL_LOCK_LOCK) nodes[EV_N]->hal->lock_locked[0] = true;
+        if (t_us - t_drive >= MS(200) && drive == HAL_LOCK_UNLOCK) nodes[EV_N]->hal->lock_locked[0] = false;
+        if (k == 9000UL) {
+            CHECK(charging() && nodes[EV_N]->hal->lock_locked[0], "not charging with the lock closed: this shows nothing");
+            if (g_param) { pl.cp_short = 1; vb_set_mute(SE_N, 1); } else console_send(EV_N, ">EU:82:S#");
+        }
+        if (k == 19000UL) {
+            CHECK(said(EV_N, "LIN sleep") == 1, "the EV does not sleep");
+            t0 = t_us;
+            console_send(EV_N, ">EU:85:S#");
+        }
+        if (k == 22000UL) break;
+    }
+    CHECK(t0 && !nodes[EV_N]->hal->lock_locked[0], "U2, 10.1.1.4: the inlet is still locked 3 s after the user ended the session");
+    CHECK(said(EV_N, "LIN wake") == 0, "U2: LIN woke for it");
+}
+
+/* Anything at any time: forty events at random moments (the argument is the seed): the vehicle and the station change their minds, faults come and go, the connector goes out and in, CP falls to 0 V, S2 closes
+   at the station, the station's headers stop. Whatever happens: S2 and the contactor are open while their node sleeps; the pair does not go round (no more sleeps than causes); when everything is right
+   again the pair charges without an unplug; and a new plug-in always charges */
+static unsigned long rnd_state;
+static unsigned rnd(unsigned below) { rnd_state = (rnd_state * 1103515245UL + 12345UL) & 0x7FFFFFFFUL; return (unsigned)((rnd_state >> 8) % below); }
+static unsigned slept[2], woke[2], closed_asleep;
+static void run_watched(unsigned long ms) {   /* the consoles hold 4096 characters: read and emptied every 100 ms */
+    unsigned long end = t_us + ms * 1000UL;
+    unsigned n;
+    while (t_us < end) {
+        unsigned long slice = t_us + MS(100) < end ? t_us + MS(100) : end;
+        while (t_us < slice) {
+            run_ms(1);
+            if (asleep_se() && nodes[SE_N]->hal->contactor[0]) closed_asleep++;
+        }
+        for (n = 0; n < 2U; n++) {
+            slept[n] += said(n, "LIN sleep"); woke[n] += said(n, "LIN wake");
+            nodes[n]->hal->console_len = 0; nodes[n]->hal->console[0] = 0;
+        }
+    }
+}
+/* REQ: J3068 10.1.1.3, J3068 10.1.2.2, J3068 10.1.3.2 */
+static void sc_sleep_random(void) {
+    static const unsigned long WAIT[] = { 7, 40, 130, 400, 1100, 2300, 6500, 13000 };
+    unsigned i, what, events = 40, causes = 0;
+    unsigned long k, t0;
+    rnd_state = 7919UL * (g_param + 1UL);
+    slept[0] = slept[1] = woke[0] = woke[1] = closed_asleep = 0;
+    bench_start(200);
+    for (i = 0; i < events; i++) {
+        what = rnd(14);
+        switch (what) {
+            case 0: case 1: console_send(EV_N, ">EU:82:S#"); break;
+            case 2: case 3: console_send(EV_N, ">EU:82:C#"); break;
+            case 4: console_send(SE_N, ">EU:82:S#"); break;
+            case 5: console_send(SE_N, ">EU:82:C#"); break;
+            case 6: (void)nodes[EV_N]->report_fault(1); break;
+            case 7: (void)nodes[EV_N]->report_fault(0); break;
+            case 8: (void)nodes[SE_N]->report_fault(1); break;
+            case 9: (void)nodes[SE_N]->report_fault(0); break;
+            case 10: unplug(); run_watched(200UL + rnd(3000)); plug_in(0x66); causes += 2; break;
+            case 11: pl.cp_short = 1; run_watched(300UL + rnd(3000)); pl.cp_short = 0; causes += 2; break;
+            case 12: vb_set_mute(SE_N, 1); run_watched(300UL + rnd(4000)); vb_set_mute(SE_N, 0); causes += 2; break;
+            default: pl.force_on = 1; pl.force_volts = 6.0; run_watched(100UL + rnd(3000)); pl.force_on = 0; causes += 2; break;
+        }
+        causes++;
+        run_watched(WAIT[rnd(8)] + rnd(50));
+    }
+    CHECK(closed_asleep == 0, "the contactor was closed for %u ms while the SE slept", closed_asleep);
+    CHECK(slept[SE_N] <= 2U * causes && slept[EV_N] <= 2U * causes, "the pair goes round: %u and %u sleeps for %u causes", slept[SE_N], slept[EV_N], causes);
+    console_send(EV_N, ">EU:82:S#"); run_watched(200);   /* everything is right again, and the vehicle begins to want to */
+    (void)nodes[EV_N]->report_fault(0); (void)nodes[SE_N]->report_fault(0); console_send(SE_N, ">EU:82:C#"); run_watched(200);
+    console_send(EV_N, ">EU:82:C#");
+    t0 = t_us;
+    for (k = 0; k < 600UL && !charging(); k++) run_watched(100);
+    INFO("seed %lu: %u causes; the SE slept %u times, the EV %u; charging %.1f s after everything was right", g_param, causes, slept[SE_N], slept[EV_N], charging() ? DT_MS(t_us, t0) / 1e3 : -1.0);
+    CHECK(charging(), "a dead end: no charging within 60 s although nothing is against it");
+    unplug(); run_watched(3000); plug_in(0x66); run_watched(9000);
+    CHECK(charging(), "U1: a new plug-in does not charge");
+}
+
 /* A CP voltage that stays while the contactor is closed; the argument is the voltage in tenths. CP level 12 opens the contactor within TSE_12, CP level 0 at once, and everything else that is
    not level 6 after Tglitch (1 s), whether it lies in a band of the layer or between two (9.7.2.6, 9.7.4.2, 10.8.3.1, 10.8.4.1, Table 9). Deny_V goes out with the opening, not before. After
    CP level 0, which is anything under 4.5 V, the SE waits for the pilot, and within TSEstart of its return it starts over with start values and schedule Ver (project decision, 2026-12-24).
@@ -3320,7 +4026,7 @@ static void sc_state_passes_in_one_tick(void) {
     bench_start(200);
     CHECK(run_to_charging(8000), "no charging within 8 s");
     run_ms(1000);
-    if (g_param) { console_send(EV_N, ">EU:82:S#"); run_ms(3000); }
+    if (g_param) { console_send(EV_N, ">EU:85:S#"); run_ms(3000); }   /* a request to unlock is no reason to sleep */
     for (i = 0; i < 8U; i++) {
         if (g_param) pl.cp_short = 1; else { pl.force_on = 1; pl.force_volts = 9.0; }
         for (end = t_us + MS(500); t_us < end; ) {
@@ -3399,7 +4105,7 @@ static void sc_internal_fault(void) {
     for (k = 0; k < 6000U; k++) { run_ms(1); if (nodes[SE_N]->hal->contactor[0] || nodes[EV_N]->hal->ev_state[0] == 'C') closed_ms++; }
     CHECK(closed_ms == 0, "S2 or the contactor was closed for %u ms while the fault lasted", closed_ms);
     nodes[who]->own_status(now);
-    CHECK(now[0] == 2 || now[1] == 2 || now[2] == 2, "the Error is gone although the fault is not (%d %d %d)", now[0], now[1], now[2]);
+    CHECK(now[0] == 2 || now[1] == 2 || now[2] == 2 || said(who, "LIN sleep"), "the Error is gone although the fault is not, and the node does not sleep (%d %d %d)", now[0], now[1], now[2]);
     CHECK(nodes[who]->report_fault(0) == 1, "the call was refused");
     run_ms(14000);
     CHECK(both_charge(), "no charging within 14 s of the end of the fault");
@@ -3807,7 +4513,12 @@ static const scenario_t SCENARIOS[] = {
     { "cp_level_12_while_charging", sc_cp_level_12_while_charging }, { "cp_level_0_while_charging", sc_cp_level_0_while_charging },
     { "identity_arrives", sc_identity_arrives }, { "checksum_faults", sc_checksum_faults }, { "ver_outcome", sc_ver_outcome }, { "init_outcome", sc_init_outcome },
     { "se_restarts_on_ev_not_available", sc_se_restarts_on_ev_not_available }, { "se_init_restart_storm", sc_se_init_restart_storm }, { "ev_restarts_on_se_not_available", sc_ev_restarts_on_se_not_available },
-    { "schedule_repetition", sc_schedule_repetition }, { "id_protocol", sc_id_protocol }, { "crc_pages", sc_crc_pages }, { "crc_faults", sc_crc_faults }, { "crc_data_stage", sc_crc_data_stage }, { "id_content", sc_id_content }, { "data_values", sc_data_values }, { "current_signals", sc_current_signals }, { "j3068_2_values", sc_j3068_2_values }, { "j3072_pages_on_wire", sc_j3072_pages_on_wire }, { "data_pages_on_wire", sc_data_pages_on_wire }, { "j3072_protocol", sc_j3072_protocol }, { "se_power_outage", sc_se_power_outage }, { "driver_counters", sc_driver_counters }, { "console_commands", sc_console_commands }, { "replug", sc_replug }, { "signal_values", sc_signal_values }, { "op_frames_by_version", sc_op_frames_by_version }, { "init_values_are_valid", sc_init_values_are_valid }, { "init_handshake", sc_init_handshake }, { "bus_fuzz", sc_bus_fuzz }, { "rti_pass_budget", sc_rti_pass_budget }, { "ev_follows_deny_v", sc_ev_follows_deny_v }, { "closing_times", sc_closing_times }, { "ev_stops_and_resumes", sc_ev_stops_and_resumes }, { "se_stops", sc_se_stops }, { "current_adaptation", sc_current_adaptation }, { "se_ramp_down", sc_se_ramp_down }, { "se_resumes_during_ramp_down", sc_se_resumes_during_ramp_down }, { "se_fault_stop", sc_se_fault_stop }, { "se_keeps_ev_minimum", sc_se_keeps_ev_minimum }, { "current_coding", sc_current_coding }, { "coding_tracks", sc_coding_tracks }, { "plug_codings", sc_plug_codings }, { "se_limits_below_ev_minimum", sc_se_limits_below_ev_minimum }, { "pwm_duty_cap", sc_pwm_duty_cap }, { "j1772_proximity", sc_j1772_proximity }, { "ev_init_failure_retries", sc_ev_init_failure_retries }, { "ev_waits_for_tver", sc_ev_waits_for_tver }, { "ev_ramp_down", sc_ev_ramp_down }, { "session_end_by_user", sc_session_end_by_user }, { "watchdog_reset_se", sc_watchdog_reset_se }, { "watchdog_reset_se_nothing_connected", sc_watchdog_reset_se_nothing_connected }, { "watchdog_reset_ev", sc_watchdog_reset_ev },
+    { "schedule_repetition", sc_schedule_repetition }, { "sleep_ev_wakes", sc_sleep_ev_wakes }, { "sleep_se_own_reason", sc_sleep_se_own_reason }, { "sleep_s2_toggle", sc_sleep_s2_toggle },
+    { "sleep_power_loss", sc_sleep_power_loss }, { "sleep_stuck_request", sc_sleep_stuck_request }, { "sleep_vehicle_silent", sc_sleep_vehicle_silent }, { "sleep_on_pwm", sc_sleep_on_pwm },
+    { "sleep_battery_full", sc_sleep_battery_full }, { "sleep_user_unlocks", sc_sleep_user_unlocks }, { "sleep_random", sc_sleep_random }, { "sleep_se_wakes", sc_sleep_se_wakes }, { "sleep_command_lost", sc_sleep_command_lost }, { "sleep_without_consent", sc_sleep_without_consent },
+    { "sleep_never_let", sc_sleep_never_let }, { "sleep_unasked", sc_sleep_unasked }, { "sleep_wish_crosses", sc_sleep_wish_crosses }, { "sleep_asked_while_supplying", sc_sleep_asked_while_supplying },
+    { "sleep_unplugged", sc_sleep_unplugged }, { "sleep_after_failure", sc_sleep_after_failure }, { "sleep_early_signal", sc_sleep_early_signal }, { "sleep_supply_returns", sc_sleep_supply_returns },
+    { "sleep_reset_ev", sc_sleep_reset_ev }, { "id_protocol", sc_id_protocol }, { "crc_pages", sc_crc_pages }, { "crc_faults", sc_crc_faults }, { "crc_data_stage", sc_crc_data_stage }, { "id_content", sc_id_content }, { "data_values", sc_data_values }, { "current_signals", sc_current_signals }, { "j3068_2_values", sc_j3068_2_values }, { "j3072_pages_on_wire", sc_j3072_pages_on_wire }, { "data_pages_on_wire", sc_data_pages_on_wire }, { "j3072_protocol", sc_j3072_protocol }, { "se_power_outage", sc_se_power_outage }, { "driver_counters", sc_driver_counters }, { "console_commands", sc_console_commands }, { "replug", sc_replug }, { "signal_values", sc_signal_values }, { "op_frames_by_version", sc_op_frames_by_version }, { "init_values_are_valid", sc_init_values_are_valid }, { "init_handshake", sc_init_handshake }, { "bus_fuzz", sc_bus_fuzz }, { "rti_pass_budget", sc_rti_pass_budget }, { "ev_follows_deny_v", sc_ev_follows_deny_v }, { "closing_times", sc_closing_times }, { "ev_stops_and_resumes", sc_ev_stops_and_resumes }, { "se_stops", sc_se_stops }, { "current_adaptation", sc_current_adaptation }, { "se_ramp_down", sc_se_ramp_down }, { "se_resumes_during_ramp_down", sc_se_resumes_during_ramp_down }, { "se_fault_stop", sc_se_fault_stop }, { "se_keeps_ev_minimum", sc_se_keeps_ev_minimum }, { "current_coding", sc_current_coding }, { "coding_tracks", sc_coding_tracks }, { "plug_codings", sc_plug_codings }, { "se_limits_below_ev_minimum", sc_se_limits_below_ev_minimum }, { "pwm_duty_cap", sc_pwm_duty_cap }, { "j1772_proximity", sc_j1772_proximity }, { "ev_init_failure_retries", sc_ev_init_failure_retries }, { "ev_waits_for_tver", sc_ev_waits_for_tver }, { "ev_ramp_down", sc_ev_ramp_down }, { "session_end_by_user", sc_session_end_by_user }, { "watchdog_reset_se", sc_watchdog_reset_se }, { "watchdog_reset_se_nothing_connected", sc_watchdog_reset_se_nothing_connected }, { "watchdog_reset_ev", sc_watchdog_reset_ev },
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },

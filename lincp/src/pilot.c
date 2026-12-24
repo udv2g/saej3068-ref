@@ -3,6 +3,7 @@
 /* Ported from the reference implementation (udv2g/saej3068-ref, commit 83b9ff0): Project/Sources/pilot.c, mechanically (rewrites R1-R6 of tools/port_slice.py), then edited by hand. */
 #include "lincp_platform.h"
 #include "pilot.h"
+#include "lin_sleep.h"
 #include "lincp_defs.h"
 #include "scheduler.h"
 #include "config.h"
@@ -143,6 +144,12 @@ bool ev_s2_closed_p(uint8_t ch) { return (bool)(Ev_State[ch] == EV_LR || Ev_Stat
 bool desire_to_charge_p(uint8_t ch) {
   return charge_control[ch] == CHARGING_ENABLED;
 }
+
+bool charging_wanted_p(uint8_t ch) {
+  return (bool)((charge_control[ch] & ~(CHARGING_DISABLED_START_DELY | CHARGING_DISABLED_UNLOCK_REQ | CHARGING_DISABLED_FIXED_LOAD)) == 0);
+}
+
+bool se_contactor_closed_p(uint8_t ch) { return (bool)(Evse_State[ch] == EVSE_LR || Evse_State[ch] == EVSE_C2); }
 
 void disable_desire_to_charge(uint8_t ch, CHARGE_CONTROL cause) {
   /* PrintConsoleString("!DC=",0); */
@@ -464,6 +471,7 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
     if (Ev_State[ch] != EV_E) {
       SetEvState(ch, EV_E);
       lin_cp_ev_start_values(ch);
+      if (!ev_connector_out_p(ch)) ev_sleep_power_lost(ch);   /* 10.5.1.1 */
     }
     if (ev_connector_out_p(ch)) {   /* the connection session is over (9.8): the next one starts with every restart (10.4.1) and without the user's request to end the last one */
       lin_cp_ev_connection_ended(ch);
@@ -575,6 +583,9 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
       if ((Pilot_Voltage[ch] == STATE_A) ||
           (Pilot_Voltage[ch] == STATE_B) ||
           (Pilot_Voltage[ch] == STATE_F)) {
+#ifdef EV_CONFIG
+        ev_sleep_power_back(ch);
+#endif
         SetEvState(ch, EV_B1);   /* 9.4.1.3: ready for headers at once. Not through EV_A, whose outputs make the SE read an unplugged connector */
       }
       break;
@@ -742,7 +753,6 @@ static uint32_t lr_away_since[2];     /* when CP left level 6 in the LIN-ready s
 static bool cp0_wait[2];              /* CP level 0 has interrupted the supply: the SE waits for the pilot, then starts over */
 
 bool se_waits_for_pilot_p(uint8_t ch) { return cp0_wait[ch]; }
-bool se_contactor_closed_p(uint8_t ch) { return (bool)(Evse_State[ch] == EVSE_LR || Evse_State[ch] == EVSE_C2); }
 
 void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
   static uint8_t contactor_state[2] = {0, 0}, last_contactor_state[2] = {0, 0};

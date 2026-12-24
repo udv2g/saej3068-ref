@@ -7,4 +7,10 @@
 
 void lin_cfg_init_data(void);
 
+#ifdef EV_CONFIG
+/* 0: this responder answers no header any more and still receives the commander's frames and the go-to-sleep command; 1: it answers as configured (the state after
+   lin_cfg_init_data()). Call it with the LIN interrupt held off and no response of this node on its way */
+void lin_cfg_answer_LI0(unsigned char on);
+#endif
+
 #endif

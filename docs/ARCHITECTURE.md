@@ -156,8 +156,7 @@ stateDiagram-v2
     Op --> Idle: stopLIN
 ```
 
-The go-to-sleep states (`StartSleep`, `RunSleep`) exist in the code but nothing selects them
-([CONFORMANCE.md](CONFORMANCE.md#known-non-conformances)).
+LIN sleep (`StartSleep`, `RunSleep`) has [its own section](#lin-sleep-and-wake-up).
 
 ### The EV's LIN-CP progress
 
@@ -197,6 +196,62 @@ The EV's Tinit starts at the first header of schedule Init, not when the EV choo
 Tglitch leads from every state to "waits for SeVersionList", with start values (9.4.1.3), but for "stopped", which needs the connector out. An internal
 fault with S2 open holds the EV where it is, with Error in the status of the task in progress.
 
+### LIN sleep and wake-up
+
+`lin_sleep.c`, J3068 10.1. "Asleep" means that LIN is quiet and the node waits for a wake-up: pilot, proximity input, lock, console and watchdog
+go on. Sleep is only for S2 open, the contactor open and CP level 9 (the EV also sleeps at CP level 0), and every way out that leads to LIN starts
+schedule Ver with start values. This is host-tested only: it has not run on a board.
+
+```mermaid
+stateDiagram-v2
+    state "awake: Ver, Init or Op" as Awake
+    state "EV asks: EvAwake = 0" as Asks
+    state "both asleep" as Both
+    state "EV asleep, station's headers go on" as Alone
+    state "EV asleep, CP level 0" as Dark
+    state "EV asleep, S2 open on a PWM pilot" as B2
+    Awake --> Asks: no wish to charge for 60 s and S2 open, or the last restart used up, or an internal fault once its Error is sent
+    Awake --> Both: the SE by itself, 2 s after the Error of its fault, or after 60 s with nothing to offer
+    Awake --> Dark: CP level 0 for longer than Tglitch, the connector in
+    Awake --> B2: no wish to charge for 60 s, no LIN
+    Asks --> Awake: the wish to charge returns, EvAwake = 1
+    Asks --> Both: the SE sends the go-to-sleep command once, or no header for more than TnoLIN
+    Asks --> Alone: headers still come 10 s after the request
+    Both --> Awake: the EV sends wake-up signals, S2 closes, CP level 0 ends, or the SE sends headers
+    Dark --> Awake: CP level 0 ends
+    B2 --> Awake: the wish to charge returns, a steady pilot begins to oscillate, or headers
+    Alone --> Awake: the wish to charge returns, or headers after a silence of more than TnoLIN
+    Alone --> Both: the go-to-sleep command comes after all
+```
+
+* A node wakes the other side only for a new reason: the wish to charge, or the ability to supply, begins again. The console names the cause of
+  every sleep and wake-up ([CONSOLE.md](CONSOLE.md)). There is one exception: when the EV asked for sleep before Initialization had completed,
+  the SE wakes it once, 60 s later, and only once in a connection.
+* An EV that slept because a negotiation had failed makes one attempt when headers wake it, not four.
+* A vehicle that does not want to charge asks for sleep again at once when a station wakes it. One whose controllers do not answer
+  (`lincp_ev_set_vehicle()`) is woken over its wake line and has 60 s to answer.
+* An SE that reads EvAwake = 0 from the EV's first answer on negotiates first, because an EV may have kept the value from its last sleep. It lets
+  the EV sleep once nothing has come of the session for 3 s.
+* The EV sends up to three blocks of three wake-up signals, 60 s apart, until a header comes. It sends none while headers are on the bus.
+* An EV that starts, restarts after a reset, or sees the end of CP level 0, with CP level 9, and sees no header for more than TnoLIN cannot know whether the station sleeps. It
+  wakes it if it wants to charge, and stays quiet otherwise.
+* A station that ignores the request does not conform, but the EV still has to be able to sleep. It then answers no header: its own frames are
+  taken out of the identifier list of the LIN core (`lin_cfg_answer_LI0()`, made by `tools/lin_cfg_split_init.py`), while the station's frames and
+  the go-to-sleep command are still received. After the third such sleep in one connection, headers no longer wake it.
+
+The standards know more wake-up paths than LIN's:
+
+| Path | Who wakes whom | Source | Here |
+|---|---|---|---|
+| LIN wake-up signal | the EV wakes the SE | J3068 10.1.2 | yes |
+| LIN headers | the SE wakes the EV | J3068 10.1.3 | yes |
+| steady pilot to PWM (B1 to B2) | the station wakes the EV | J1772 Appendix E, transition 14 | yes |
+| S2 closed and opened again | the EV wakes a sleeping station | J1772 6.4.8.1; IEC 61851-1:2017 Table A.6, sequence 11, for vehicles and stations with ISO 15118 communication | yes, in LIN sleep, as an extra: the standards define it only with that communication |
+| pause agreed in the digital session | either side sleeps, then one of the above | J1772 6.4.8; ISO 15118 | no |
+| CP level 0 for 4 s (state E) | the station wakes certain older vehicles | J1772 Appendix K, informative | no |
+
+While the pilot already oscillates, a station has no means on the pilot to wake an EV.
+
 ## The LIN configuration
 
 ```mermaid
@@ -228,7 +283,7 @@ and compile, but the generated LIN configuration's second interface is inert (`i
 * The PWM-only charging mode (`PWM_CHARGE_ENABLE`) is compiled out; the tests cover LIN-CP, and of PWM only the time of the fallback (J3068 9.5.2.2).
 * No load-current measurement reaches the application (the seam has none), which is why one deviation stays open
   ([CONFORMANCE.md](CONFORMANCE.md)).
-* J3068/2 power control and grid codes, the SunSpec tunnel, and LIN sleep and wake-up are not implemented
+* J3068/2 power control and grid codes, and the SunSpec tunnel are not implemented
   ([CONFORMANCE.md](CONFORMANCE.md#known-non-conformances)).
 * No product interface beyond the console and the few calls of `lincp.h` (`lincp_ev_current_limit`, `lincp_se_set_connector_coding`, ...).
 

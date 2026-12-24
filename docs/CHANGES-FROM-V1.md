@@ -27,7 +27,7 @@ Where a change rests on this project's reading of a clause rather than on the cl
 | The S12X-only paging pragmas of the identification buffers are removed | the S12G96 has no data paging; they made the compiler treat the buffers as far data |
 | Frame 13 is named SeErrorList, as in the standard (it was StErrorList) | `lin/ldf/CHANGES-vs-83b9ff0.txt` |
 | The SE's connector is configured as an SAE J3068 AC6 (type 2), case C, coded 32 A; the reference had type 1 | the J3068 three-phase case; `config.h` sets it |
-| The J1939 transmit hook, the five-minute debug print and the EV's old sleep check are not carried over | not part of J3068; the sleep path is to be derived from the standard again |
+| The J1939 transmit hook, the five-minute debug print and the EV's old sleep check are not carried over | not part of J3068; the sleep path was derived from the standard again (`lin_sleep.c`, 2026-12-24) |
 | A compile-time guard compares the generated frame identifiers with the standard's | an earlier description file had EvID and SeID swapped |
 
 ## Behaviour

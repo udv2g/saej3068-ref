@@ -178,6 +178,31 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
 #define EV_RESTART_RETRIES 3                    /* J3068 10.4.1: restarts after a failed selection or Init, per connection; after the last, the EV requests sleep and stops */
 #define SE_RESTART_RETRIES 3                    /* J3068 10.4.2: the SE's restarts after a failed Init, per connection; after the last it keeps its Error */
 
+/*<LIN sleep (J3068 10.1; times in ms). TnoLIN and Tver are the standard's (lin-cp.h); these are this implementation's choices */
+#ifndef EV_SLEEP_DELAY
+#define EV_SLEEP_DELAY (60*RTI_TICKS_PER_SECOND)        /* the vehicle has not wanted to charge for this long: the EV asks for sleep */
+#endif
+#define EV_SLEEP_GRACE (10*RTI_TICKS_PER_SECOND)        /* headers for this long after the first request: the EV sleeps anyway and answers no more */
+#define EV_UNCONDITIONAL_MAX 3                          /* after this many sleeps of that kind in one connection headers no longer wake the EV */
+#define EV_WAKE_REPEAT 200U                             /* between two wake-up signals of a block (ISO 17987-2 5.3.3: 150 to 250 ms) */
+#define EV_WAKE_BLOCKS 3                                /* blocks of three signals for one reason to wake */
+#ifndef EV_WAKE_PAUSE
+#define EV_WAKE_PAUSE (60*RTI_TICKS_PER_SECOND)         /* between two blocks */
+#endif
+#define EV_BOOT_LEVEL9 1000U                            /* an EV that sees CP level 9 this soon after its start was started with the connector in */
+#define EV_REASON_KEPT 1000U                            /* a wish to charge counts as new for this long while headers go on: a go-to-sleep command may cross it */
+#ifndef SE_SLEEP_DELAY
+#define SE_SLEEP_DELAY (60*RTI_TICKS_PER_SECOND)        /* the SE has had nothing to offer for this long, contactor open: it starts LIN sleep itself */
+#endif
+#ifndef SE_RETRY_WAKE
+#define SE_RETRY_WAKE (60*RTI_TICKS_PER_SECOND)         /* asleep before Initialization had completed: the SE wakes the EV once after this time, once per connection */
+#endif
+#define SE_STALE_REQUEST 3000U                          /* EvAwake = 0 from the EV's first answer on: the SE negotiates first, and sleeps once nothing has come of the session for this long */
+//#define EV_BATTERY_SECONDS 3600                       /* EV: a simulated battery, full after S2 has been closed for this many seconds in a connection: the EV stops wanting to charge */
+#define SE_SLEEP_COMMAND_TIME 500U                      /* the longest the SE waits for its go-to-sleep command to leave */
+#define SE_WAKE_TO_HEADER 120U                          /* from a wake-up signal to schedule Ver: at least 100 ms (ISO 17987-2 5.3.3), within TSEstart (0.5 s, 9.4.1.2) */
+/*LIN sleep>*/
+
 /****<DO NOT MODIFY******/
 #if defined(SINGLE_PHASE) || defined(TYPE_I_COUPLER)
   #undef  SE_NOMINAL_VOLTAGE_LL

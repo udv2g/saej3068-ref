@@ -21,17 +21,16 @@
   },
   "numbered_requirements": {
     "comment": "[numbered requirements in the standard, of them with a row in oracle/requirements.py], as tools/req_gaps.py counts them from the standards' text (std/, not distributed).",
-    "counts": {"J3068": [204, 100], "J3068/1": [50, 13], "J3068/2": [79, 13]},
+    "counts": {"J3068": [204, 110], "J3068/1": [50, 13], "J3068/2": [79, 13]},
     "note": "J3068/1's own index lists 47: it leaves out 5.1.2.1, 5.1.6.1 and 7.2.3.1, which its body numbers."
   },
   "non_conformances": [
-    ["J3068 9.6.2.3", "An SE with a socket-outlet does not compare EvMinCurrentX with the coding of the plug of the cable assembly in it.", "The reference SE has a connector on a cable (case C); the check is for socket-outlets only."],
-    ["J3068 10.1", "The SE never runs the go-to-sleep schedule: the state machine has its states, but nothing selects them.", "LIN sleep was not carried over; no scenario puts the SE to sleep."]
+    ["J3068 9.6.2.3", "An SE with a socket-outlet does not compare EvMinCurrentX with the coding of the plug of the cable assembly in it.", "The reference SE has a connector on a cable (case C); the check is for socket-outlets only."]
   ],
   "limitations": [
     "One channel only (`CH_A_ONLY`): channel B's code compiles, but the generated LIN configuration's second interface is inert, so channel B cannot run LIN-CP ([CONFIGURATION](docs/CONFIGURATION.md)).",
     "J3068/2: no power control, no grid codes, no SunSpec tunnel. The EV offers no power-control mode, and Protocol Version 252 is off by default ([CONFIGURATION](docs/CONFIGURATION.md#protocol-versions)).",
-    "The SE never sends the go-to-sleep command; LIN sleep and wake-up are not implemented.",
+    "LIN sleep and wake-up are host-tested only ([ARCHITECTURE](docs/ARCHITECTURE.md#lin-sleep-and-wake-up)). The LIN transceiver is not switched to its own sleep mode.",
     "No PWM-only charging by default (`PWM_CHARGE_ENABLE` is off; the tests cover the time of the fallback, not a PWM charging session).",
     "No load-current input: the EV's ramp-down before it interrupts the supply is the known deviation ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)).",
     "No temperature input, no inlet lock in the default EV, no cable assembly as a LIN node.",

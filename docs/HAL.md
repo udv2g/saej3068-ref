@@ -213,7 +213,7 @@ Available (`identity_ref.c`); a product writes its own.
 ## What the port calls (`lincp.h`)
 
 <!-- BEGIN GENERATED entry-points (tools/gen_docs.py): do not edit by hand -->
-13 functions in `lincp/include/lincp.h`:
+14 functions in `lincp/include/lincp.h`:
 
 * `void lincp_init(void)`
 * `void lincp_data_init(void)`
@@ -227,6 +227,7 @@ Available (`identity_ref.c`); a product writes its own.
 * `bool lincp_se_set_connector_coding(uint8_t ch, uint8_t coded_amps)`
 * `bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps)`
 * `bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min)`
+* `bool lincp_ev_set_vehicle(uint8_t ch, uint8_t says)`
 * `bool lincp_report_fault(uint8_t ch, bool fault)`
 <!-- END GENERATED entry-points -->
 
@@ -244,6 +245,7 @@ Available (`identity_ref.c`); a product writes its own.
 | `lincp_se_set_connector_coding(ch, amps)` | SE application | a new reading of the current coding of its connector (13, 20, 32 or 63 A, J3068 Table 10), or for a socket-outlet SE of the plug in it (Table B1, also 48 A, and `LINCP_CODING_0_A` for 0 A). The PWM duty follows at once, SeAvailableCurrentX at its next write (J3068 9.7.3.5). Any other value, the EV, or a channel other than 0 or 1: false, nothing changed |
 | `lincp_se_set_safety_limit(ch, amps)` | SE application | a limit of the cable or connector for a reason other than its coding (for example heat); 255 removes it. Never exceeded, and offered even below EvMinCurrentX unless the EV reports a fixed load (info code 0x25): then the SE stops as in J3068 9.7.5.1 and resumes when the limit allows EvMinCurrentX. Not for a reduction of the SE's own, which follows 9.6.2.5 |
 | `lincp_report_fault(ch, fault)` | the application, both roles | the product's own tests say that charging is not possible or has to stop (J3068 10.8.1, 10.8.2), or, with false, that it is possible again. A supply that is on is interrupted first; then the status of the task in progress is Error for as long as the fault lasts. A channel other than 0 or 1: false |
+| `lincp_ev_set_vehicle(ch, says)` | EV application | what the vehicle says: `LINCP_VEHICLE_WANTS` (at the start), `LINCP_VEHICLE_DOES_NOT` (S2 opens, and later the EV asks for LIN sleep) or `LINCP_VEHICLE_SILENT` (its controllers do not answer: the same, but a station that wakes the EV gives the vehicle time to answer). The SE, another value, or a channel other than 0 or 1: false |
 | `lincp_ev_set_fixed_load(ch, on)` | EV application | whether the vehicle needs at least EvMinCurrentX now to supply a fixed load such as a refrigerated trailer (J3068 8.3.9, Table 15 info code 0x25). The SE returns false |
 
 ## The host port
