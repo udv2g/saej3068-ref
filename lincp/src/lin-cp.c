@@ -1062,6 +1062,29 @@ void ReadEvStatus(uint8_t ch) {
   EvStatusFrame[ch] = Received; // No other frames use "Received" value, they use "Compatible" or "Incompatible" instead
 }
 
+/* An EV controller that answers on LIN but has not been configured sends 0 for every limit in schedule Init: no SE can be compatible with that, and starting over does not help. It is judged only on
+   all three limit frames of this control sequence, and only after they have shown 0 for SE_UNCONFIGURED_TIME, because an EV may send its values a little late. The SE then keeps its Error without
+   using up its restarts, and says why on the console, once in a connection. When valid values come it starts over */
+static uint32_t ev_zero_since[2];          /* 0: not all of them are 0, or not all have been read */
+static bool ev_unconfigured[2], ev_unconfigured_said[2];
+
+static void se_check_ev_configured(uint8_t ch) {
+  if (EvMaxVoltsFrame[ch] == NotReceived || EvCurrentsFrame[ch] == NotReceived || EvMinVoltsFrame[ch] == NotReceived) return;
+  if (EvMaxVoltsLL[ch] || EvMaxVoltsLN[ch] || EvMinVoltsLL[ch] || EvMinVoltsLN[ch] || EvMinAmpsL1[ch] || EvMinAmpsL2[ch] || EvMinAmpsL3[ch] || EvFrequencies[ch]) {
+    ev_zero_since[ch]   = 0;
+    ev_unconfigured[ch] = FALSE;
+  } else if (!ev_zero_since[ch]) {
+    ev_zero_since[ch] = GetCurrentRTITime() | 1U;
+  } else if (!ev_unconfigured[ch] && (uint32_t)((GetCurrentRTITime() | 1U) - ev_zero_since[ch]) >= SE_UNCONFIGURED_TIME) {
+    ev_unconfigured[ch] = TRUE;
+    if (!ev_unconfigured_said[ch]) {
+      ev_unconfigured_said[ch] = TRUE;
+      PrintConsoleString(ch ? "EV ch B: " : "EV ch A: ", 0);
+      PrintConsoleString("controller not configured, all its limits are 0\r\n", 0);
+    }
+  }
+}
+
 /* The energy management's setting is 0 A: an ordinary stop (9.7.5.1: zeros, Trampdown, Deny_V), not an offer of 0 A that lasts, which 9.6.2.5 does not allow below EvMinCurrentX. So it is
    when every line contact is at 0, and when a contact that the SE supplies is at 0 and the EV needs current there (N goes by EvMinCurrentL1, as in the offer). Otherwise that contact is offered
    0 and the others their setting. The SE says why (Table 16, 0x19) and supplies again when the setting allows it (9.7.5.4). */
@@ -1129,6 +1152,8 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       InitializeLINvariables(ch);
       init_restarts[ch] = 0;
       init_error_since[ch] = 0;
+      ev_unconfigured[ch] = FALSE;
+      ev_unconfigured_said[ch] = FALSE;
       se_sleep_unplugged(ch);
       lin_Restart[ch] = FALSE;  //disconnect means this is not a restart
       ver_Restart[ch] = FALSE;
@@ -1153,6 +1178,8 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       LFC(ch, EvVersionList);   /* 9.4.1.2, 9.5.2.3: the new selection acts on the EV's frames of this schedule only, not on one read before the restart */
       LFC(ch, EvStatus);
       init_error_since[ch] = 0;
+      ev_zero_since[ch] = 0;
+      ev_unconfigured[ch] = FALSE;
       fault_error[ch] = FALSE;
       ver_list_sent[ch] = FALSE;
       LFC(ch, SeVersionList);
@@ -1348,16 +1375,13 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         }
       } else if ((EvMaxVoltsFrame[ch] == Incompatible) || (EvCurrentsFrame[ch] == Incompatible) || (EvMinVoltsFrame[ch] == Incompatible)) {
         SeStatusInit[ch] = Error2bit;
-        //add check for unconfigured vector EVCC
-        if (!EvMaxVoltsLL[ch] && !EvMaxVoltsLN[ch] && !EvMinAmpsL1[ch] && !EvMinAmpsL2[ch]  && !EvMinAmpsL3[ch] && !EvFrequencies[ch] && !EvMinVoltsLL[ch] && !EvMinVoltsLN[ch])  {
-          DetermineEvseState(ch, BSC_FAILED);
-        }
       }
+      se_check_ev_configured(ch);
       if (SeStatusInit[ch] != Error2bit || charging_fault_p(ch)) {
         init_error_since[ch] = 0;                                          /* a fault holds its Error for as long as it lasts */
       } else if (!init_error_since[ch]) {
         init_error_since[ch] = GetCurrentRTITime() | 1U;
-      } else if ((SchedulePicker[ch] == RunInit) && (init_restarts[ch] < SE_RESTART_RETRIES) && ((uint32_t)((GetCurrentRTITime() | 1U) - init_error_since[ch]) >= T_INIT_HOLD)) {
+      } else if ((SchedulePicker[ch] == RunInit) && !ev_unconfigured[ch] && (init_restarts[ch] < SE_RESTART_RETRIES) && ((uint32_t)((GetCurrentRTITime() | 1U) - init_error_since[ch]) >= T_INIT_HOLD)) {
         init_restarts[ch]++;
         ver_Restart[ch] = TRUE;
         SchedulePicker[ch] = StartVer;                                     /* 10.2.2, 9.4.1.2 */

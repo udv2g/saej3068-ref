@@ -3786,6 +3786,39 @@ static void sc_stopped_ev_takes_part_again(void) {
     CHECK(both_charge(), "the EV, which had stopped, does not take part again");
 }
 
+/* An EV controller that has not been configured: it sends 0 for all eight limits of schedule Init. The argument: 0 all are 0 for 4 s, then valid; 1 to 8 one of them is valid all the time; 11 to 18 one of them is
+   Not Available; 20 all are 0 for the first 0.5 s of Init only; 27, 28, 29 all are 0 and that limit frame does not reach the SE for 2 s; 30 the EV is built like that (a variant) and stays so. The SE
+   says so once, only in the cases 0, 27 to 30, and only when it has read 0 in all three frames for 1 s; it keeps its Error and does not start over by itself any more; with valid values the pair charges */
+/* REQ: J3068 10.4.2.1 */
+static void sc_unconfigured_ev(void) {
+    static const unsigned OK[8] = { 2770, 4800, 1200, 2080, 0, 0, 0, 3 }, SOUND[8] = { 2770, 4800, 1200, 2080, 6, 6, 6, 2 };
+    unsigned v[8] = { 0, 0, 0, 0, 0, 0, 0, 0 }, p = (unsigned)g_param, k, told = 0, told_at = 0, ver = 0, is = p == 0U || p >= 27U;
+    unsigned long t_init, ms;
+    if (p >= 1U && p <= 8U) v[p - 1U] = SOUND[p - 1U];
+    if (p >= 11U && p <= 18U) v[p - 11U] = p <= 14U ? 0xFFFFU : 0xFFU;
+    bench_start(200);
+    if (p >= 27U && p <= 29U) hear_wrong(p - 20U, SE_N, 10, 0x01U, -1);
+    for (k = 0; k < 300000U && nodes[SE_N]->schedule_picker(0) != 5; k++) { step(); if (p != 30U) nodes[EV_N]->poke_limits(v); }
+    t_init = t_us;
+    for (ms = 0; ms < 4000UL; ms++) {
+        run_ms(1);
+        if (p != 30U) nodes[EV_N]->poke_limits(p == 20U && ms >= 500UL ? OK : v);
+        if (ms == 2000UL) vb_clear_faults();
+        if (!told && said(SE_N, "not configured")) { told = 1; told_at = (unsigned)ms; }
+        if (nodes[SE_N]->schedule_picker(0) == 3 && (told || p < 27U || p == 30U)) ver = 1;   /* with a frame missing it cannot know yet, and starts over once as with any failed Initialization */
+    }
+    INFO("case %u: %s after %u ms of Init; SeStatusInit = Error %d", p, told ? "recognised" : "not taken for an unconfigured EV", told_at, wire_value_since("SeStatusInit", 2, t_init) != 0);
+    CHECK(said(SE_N, "not configured") == is, "the SE says %u times that the EV is not configured, %u expected", said(SE_N, "not configured"), is);
+    if (is) {
+        CHECK(told_at >= (p >= 27U && p <= 29U ? 2900U : 1000U) && told_at <= (p >= 27U && p <= 29U ? 3400U : 1500U), "it was judged after %u ms, not when all three frames had shown 0 for 1 s", told_at);
+        CHECK(!ver, "10.4.2: the SE started over although nothing can come of it");
+        CHECK(nodes[SE_N]->schedule_picker(0) == 5 && !nodes[SE_N]->hal->contactor[0], "the SE has left schedule Init, or closed the contactor");
+    }
+    if (p == 30U) { run_ms(26000); CHECK(said(SE_N, "not configured") == 1 && !nodes[SE_N]->hal->contactor[0], "the SE says it %u times in one connection", said(SE_N, "not configured")); return; }
+    for (ms = 0; ms < 9000UL; ms++) { run_ms(1); nodes[EV_N]->poke_limits(OK); }
+    CHECK(both_charge(), "no charging within 9 s of valid values");
+}
+
 /* An EV that comes onto the bus only after the SE's Tver: its choice (a variant: our own EV makes none while the SE shows an Error) does not shorten the time for which the SE shows SeStatusVer = Error (1.5 to 2.5 s), and the pair charges after the restart */
 /* REQ: J3068 10.3.2.1 */
 static void sc_late_choice_keeps_the_error(void) {
@@ -4669,7 +4702,7 @@ static const scenario_t SCENARIOS[] = {
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
     { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
-    { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again }, { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact }, { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
+    { "unconfigured_ev", sc_unconfigured_ev }, { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again }, { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact }, { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
     { "bringup", sc_bringup },
 };
 

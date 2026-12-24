@@ -119,6 +119,7 @@ SCENARIOS += [("offer_limits_ev_minimum_0", "offer_limits", (0,))]
 SCENARIOS += [("sleep_wake_block_lost", "sleep_command_lost", (1,)), ("sleep_command_other_first_byte", "sleep_unasked", (1,)), ("sleep_command_other_data", "sleep_unasked", (2,)),
               ("sleep_unplugged_short", "sleep_unplugged", (700,))]
 # another EV's wake-up signal 0, 3 and 10 ms after the command, the command at three places against the SE's 20 ms pass; and the SE's own reason while its command is on the way
+SCENARIOS += [("unconfigured_ev_%d" % k, "unconfigured_ev", (k,)) for k in (0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 15, 18, 20, 27, 28, 29)]
 SCENARIOS += [("ev_reads_level_0_%d_ms" % k, "ev_reads_level_0", (k,)) for k in (800, 1500)] + [("dead_bus_%d_ms_%s_then_%d_v" % (d, ("charging", "s2_open", "in_init", "early")[w], (9, 6, 12)[b]), "dead_bus_at_level_0", (d * 100 + w * 10 + b,))
     for d, w, b in [(d, w, 0) for d in (1000, 3000, 10000) for w in range(3)] + [(1750, 3, 0)] + [(3000, w, b) for w in (0, 2) for b in (1, 2)]]
 SCENARIOS += [("sleep_se_own_fault", "sleep_se_own_reason", (0,)), ("sleep_se_no_energy", "sleep_se_own_reason", (1,))]
@@ -391,6 +392,9 @@ VARIANTS = [
     ("se_forgets_its_stop_in_sleep", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10"), ("src/lin-cp.c", "    return (bool)(setting_0[ch] && SchedulePicker[ch] != StartNull", "    return (bool)(FALSE && setting_0[ch] && SchedulePicker[ch] != StartNull")],
      "setting_per_contact", (1,), ("fail", "the SE woke the EV")),
     ("ev_takes_only_1_v_for_level_0", [("src/pilot.c", "      (!ev_cp0[ch] && !pilot_check_below_level_6(ch, FILTER_HIGH_THRESH))) {", "      (!ev_cp0[ch] && !pilot_check_state_E(ch, FILTER_HIGH_THRESH))) {")], "ev_reads_level_0", (1500,), ("fail", "Table 9")),
+    ("ev_built_without_a_configuration", [("include/config.h", "#define EV_FREQUENCIES FiftyOrSixtyHz", "#define EV_FREQUENCIES 0"), ("include/config.h", "#define EV_MAX_VOLTAGE_LL 4800", "#define EV_MAX_VOLTAGE_LL 0"), ("include/config.h", "#define EV_MAX_VOLTAGE_LN 2770", "#define EV_MAX_VOLTAGE_LN 0"), ("include/config.h", "#define EV_MIN_VOLTAGE_LL 2080", "#define EV_MIN_VOLTAGE_LL 0"), ("include/config.h", "#define EV_MIN_VOLTAGE_LN 1200", "#define EV_MIN_VOLTAGE_LN 0")], "unconfigured_ev", (30,), ("pass", None)),
+    ("se_does_not_wait_for_late_values", [("include/config.h", "#define SE_UNCONFIGURED_TIME 1000U ", "#define SE_UNCONFIGURED_TIME 100U ")], "unconfigured_ev", (20,), ("fail", "0 expected")),
+    ("se_starts_over_with_an_unconfigured_ev", [("src/lin-cp.c", "&& !ev_unconfigured[ch] && (init_restarts[ch]", "&& (init_restarts[ch]")], "unconfigured_ev", (0,), ("fail", "10.4.2")),
     ("se_restarts_at_level_0", [("src/lin-cp.c", "  if (SchedulePicker[ch] == StartVer && se_cp_level_0_p(ch)) return;\n", "")], "dead_bus_at_level_0", (300020,), ("fail", "with CP still there")),
     ("ev_without_proximity_at_level_0", [NO_PROX], "ev_reads_level_0", (1500,), ("pass", None)),
     ("ev_chooses_a_version_at_level_0", [NO_PROX, ("src/lin-cp.c", "        !ev_cp_level_0_p(ch)) { ", "        TRUE) { ")], "ev_reads_level_0", (1500,), ("fail", "no charging within 8 s of the end")),

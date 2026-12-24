@@ -32,6 +32,7 @@
     "J3068/2: no power control, no grid codes, no SunSpec tunnel. The EV offers no power-control mode, and Protocol Version 252 is off by default ([CONFIGURATION](docs/CONFIGURATION.md#protocol-versions)).",
     "LIN sleep and wake-up are host-tested only ([ARCHITECTURE](docs/ARCHITECTURE.md#lin-sleep-and-wake-up)). The LIN transceiver is not switched to its own sleep mode.",
     "No PWM-only charging by default (`PWM_CHARGE_ENABLE` is off; the tests cover the time of the fallback, not a PWM charging session).",
+    "An EV controller that has not been configured (it sends 0 for all its limits) is recognised, but not charged: there is no change to PWM for it.",
     "No load-current input: the EV's ramp-down before it interrupts the supply is the known deviation ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)).",
     "No temperature input, no inlet lock in the default EV, no cable assembly as a LIN node.",
     "The S12G96 port has never run on a board; the XET256 port has run on one bench pair, with proximity checking off.",

@@ -176,6 +176,7 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
                                                    and 0 A while S3 is pressed. Without it such a connector gives 0 A. No effect with TYPE_I_COUPLER. */
 #define EV_FAIL_HOLD (2*RTI_TICKS_PER_SECOND)   /* J3068 10.3.1.1, 10.4.1.1: how long the EV holds its Error (communication goes on) before it requests a restart */
 #define EV_RESTART_RETRIES 3                    /* J3068 10.4.1: restarts after a failed selection or Init, per connection; after the last, the EV requests sleep and stops */
+#define SE_UNCONFIGURED_TIME 1000U              /* SE: the EV has sent 0 for every limit for this long (ms): its controller has not been configured */
 #define SE_RESTART_RETRIES 3                    /* J3068 10.4.2: the SE's restarts after a failed Init, per connection; after the last it keeps its Error */
 
 /*<LIN sleep (J3068 10.1; times in ms). TnoLIN and Tver are the standard's (lin-cp.h); these are this implementation's choices */

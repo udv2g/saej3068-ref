@@ -108,6 +108,7 @@ taken out again by a public variant of `tests/test_pair_bench.py`:
 | J3068 9.8.2.1, 10.5.1.3 | the user's request to end the session stands until the connector is out. Before, a restart by the SE forgot it, and the EV charged again (2026-12-24) |
 | J3068 9.7.5.1, 9.6.2.5 | a setting of 0 A, on every line or on a contact on which the EV needs current, is an ordinary stop with info code 0x19. Before, the SE offered 0 A with Permit_V for as long as it lasted (2026-12-24) |
 | J3068 10.8.1, 10.8.2 | an internal fault shows as Error in the status of the task in progress, on both sides, and the product has a call to report one (`lincp_report_fault`). Before, only Deny_V showed (2026-12-24) |
+| J3068 10.4.2 | an EV controller that has not been configured (every limit 0) is recognised, named on the console and not restarted. Before, the check for it had no effect: it ran before two of the three frames had come, and nothing acted on it (2026-12-24) |
 | J3068 9.5.2.2 | with `PWM_CHARGE_ENABLE`, the SE falls back to PWM 1.4 s after its first header, not 2.0 s (2026-12-23) |
 
 ## Version 1 after 83b9ff0
