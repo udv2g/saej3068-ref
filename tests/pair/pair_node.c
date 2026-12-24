@@ -390,6 +390,15 @@ static int n_set_vehicle(int says) {
 #endif
 }
 
+static int n_start_mark(int set) {
+#ifdef ROLE_EV
+    (void)set;
+    return -1;
+#else
+    if (set) l_u8_wr_LI0_SeTimeStamp(0x55);
+    return l_u8_rd_LI0_SeTimeStamp() == 0x55;
+#endif
+}
 static void n_restart(void) {
 #ifndef ROLE_EV
     SchedulePicker[0] = StartVer;
@@ -425,6 +434,6 @@ static int n_pwm_duty_for(unsigned amps) {
 #endif
 
 const pair_node_t *PAIR_NODE_GETTER(void) {
-    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_poke_max_volts, n_poke_limits, n_own_status, n_state_pass, n_clock_step, n_restart, n_set_vehicle, n_report_fault, n_pwm_duty_for };
+    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_poke_max_volts, n_poke_limits, n_own_status, n_state_pass, n_clock_step, n_restart, n_start_mark, n_set_vehicle, n_report_fault, n_pwm_duty_for };
     return &node;
 }

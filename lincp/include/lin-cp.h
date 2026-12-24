@@ -24,6 +24,7 @@ uint8_t lin_cp_se_connection_type(uint8_t ch);   /* EV: SeConnectionType read in
 uint8_t lin_cp_ev_connection_type(uint8_t ch);   /* SE: EvConnectionType read in Init (Not Available before) */
 bool lin_cp_two_wire(uint8_t ch);                /* the session runs on two wires, as Init says (the 63 A coding is then 70 A) */
 void lin_cp_ev_connection_ended(uint8_t ch);     /* EV: the connector is out, the restart retries start again */
+bool lin_cp_se_asleep_p(uint8_t ch);             /* SE: it goes to LIN sleep, or sleeps */
 void lin_cp_ev_start_values(uint8_t ch);         /* EV: CP level 0, the control sequence is over */
 void lin_cp_no_connection(uint8_t ch);  /* SE: CP level 12 measured, no connection session spans that reset */
 

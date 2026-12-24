@@ -170,6 +170,8 @@ void PrintLinCPStatus(uint8_t ch) {
 
 void InitializeLINvariables(uint8_t ch);
 
+bool lin_cp_se_asleep_p(uint8_t ch) { return (bool)(SchedulePicker[ch] == StartSleep || SchedulePicker[ch] == RunSleep); }   /* in both builds: pilot.c asks */
+
 #ifdef EV_CONFIG
 
 /**********************************************************

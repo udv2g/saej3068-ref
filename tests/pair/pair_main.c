@@ -199,7 +199,8 @@ static void track(void) {
     if (c != prev_contactor) { prev_contactor = c; note('K', c); }        /* the SE's contactor */
     if (p != prev_picker) { prev_picker = p; note('P', p); }              /* the SE's LIN-CP schedule state */
     if (m != prev_pilot_mode) { prev_pilot_mode = m; note('M', m); }      /* the SE's pilot output mode */
-    if (c && s != 'C') { if (!exposed_since_us) exposed_since_us = t_us; if (t_us - exposed_since_us > max_exposed_us) max_exposed_us = t_us - exposed_since_us; }
+    if (c && s != 'C' && !(pl.force_on && pl.force_volts > 5.0 && pl.force_volts < 7.0)) {   /* not while the bench holds CP at level 6 itself: the SE cannot know then */
+        if (!exposed_since_us) exposed_since_us = t_us; if (t_us - exposed_since_us > max_exposed_us) max_exposed_us = t_us - exposed_since_us; }
     else exposed_since_us = 0;
 }
 /* the connector out, as each side sees it, and in again with a cord whose coding the proximity input shows (0x66: 32 A, 0x38: 63 A) */
@@ -3736,6 +3737,61 @@ static void sc_ev_reads_level_0(void) {
     CHECK(both_charge(), "no charging within 8 s of the end");
 }
 
+/* 0 V with a dead bus, as in a short circuit of the pilot, around Tglitch (1 s). The argument: ms * 100 + stage * 10 + eye. Stage: 0 charging, 1 in Op with S2 open, 2 in Initialization, 3 in version selection after the
+   EV's first answer, 4 before it. Eye: 0 the EV sees the 0 V as well, 1 it does not (another make: it reads 9 V, or 6 V while charging), so that nothing comes from the EV. Up to 1 s nothing happens: no opening, no Error, no
+   new start. After more than 1.1 s the contactor is open, the SE waits, and a new control sequence begins within TSEstart (0.5 s) of the return, not before (project decisions, 2026-12-24) */
+/* REQ: J3068 10.8.3.1, J3068 9.7.2.6 */
+static void sc_cp_0_for_a_second(void) {
+    unsigned long d = g_param / 100UL, t0, t_back, t_ver, t_k, n, i;
+    unsigned stage = (unsigned)(g_param / 10UL % 10UL), k, errors = 0;
+    int e[4] = { 0, 0, 0, 0 };
+    bench_start(200);
+    if (stage <= 1U) { CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(500); }
+    if (stage == 1U) { console_send(EV_N, ">EU:85:S#"); run_ms(3000); }
+    if (stage == 2U) for (k = 0; k < 300000U && nodes[SE_N]->schedule_picker(0) != 5; k++) step();
+    if (stage == 3U) for (k = 0; k < 300000U && e[0] != 1; k++) { step(); nodes[EV_N]->own_status(e); }
+    if (stage == 4U) for (k = 0; k < 300000U && nodes[SE_N]->schedule_picker(0) != 3; k++) step();
+    t0 = t_us;
+    if (g_param % 10UL) pl.ev_reads = stage == 0U ? 6.0 : 9.0;
+    pl.cp_short = 1; vb_attach(1, 1);
+    t_ver = 0;
+    if (stage >= 3U) {   /* from schedule Ver to schedule Ver: the schedule state does not show it, a mark that goes with the old control sequence does. The bus is dead for 0.3 s more */
+        (void)nodes[SE_N]->start_mark(1);
+        for (t_back = t0 + MS(d); t_us < t_back + MS(300); ) {
+            if (t_us >= t_back) pl.cp_short = 0;
+            step();
+            if (!t_ver && !nodes[SE_N]->start_mark(0)) t_ver = t_us;
+        }
+    } else {
+        run_ms(d);
+        t_back = t_us;
+    }
+    pl.cp_short = 0; vb_attach(1, 0);
+    t_k = when('K', 0, t0);
+    run_ms(100);
+    pl.ev_reads = 0.0;
+    if (stage == 1U) console_send(EV_N, ">EU:85:C#");
+    run_ms(900);
+    if (stage < 3U) t_ver = when('P', 3, t0 + MS(20));
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f && f->nbytes == 9U && (f->id == 0 || f->id == 2) && frame_start_us(f) > t0 && (sig(f, "SeStatusVer") == 2U || sig(f, "SeStatusInit") == 2U)) errors++;
+    }
+    INFO("0 V for %lu ms: the contactor open after %.0f ms, schedule Ver %.0f ms after the return", d, DT_MS(t_k, t0), t_ver ? DT_MS(t_ver, t_back) : -1.0);
+    CHECK(errors == 0, "%u frames with an SE status Error because of 0 V for %lu ms", errors, d);
+    if (d <= 950UL) {
+        CHECK(t_k == 0, "10.8.3.1: 0 V for %lu ms opened the contactor", d);
+        CHECK(t_ver == 0, "a dip of %lu ms made the SE start over", d);
+    } else {
+        if (stage == 0U) CHECK(t_k >= t0 + MS(1000) && t_k <= t0 + MS(1150), "10.8.3.1: the contactor opened after %.0f ms, not after 1 s", DT_MS(t_k, t0));
+        CHECK(t_ver >= t_back && t_ver <= t_back + MS(500), "9.4.1.2: schedule Ver %.0f ms after the pilot's return, not within 0.5 s", t_ver ? DT_MS(t_ver, t_back) : -1.0);
+        CHECK(!when('K', 1, t0) || when('K', 1, t0) > t_ver, "the contactor closed again in the old control sequence");
+    }
+    run_ms(8000);
+    CHECK(both_charge(), "no charging within 9 s of the return");
+}
+
 /* 0 V with a dead bus, as in a short circuit of the pilot. The argument: ms * 100 + when * 10 + how CP returns. When: 0 charging, 1 in Op with S2 open, 2 in Initialization, 3 from 0.25 s after the
    plug-in. Return: 0 to 9 V, 1 to 6 V for 1 s, 2 to 12 V for 2 s (the connector is out), then 9 V. While CP is at level 0 the SE does not start schedule Ver, although no LIN answer comes for more than
    TnoLIN; the restart is put off until CP is back, and then comes within TSEstart (0.5 s) (project decisions, 2026-12-24). The contactor stays open until then, the pair charges in the end, and
@@ -3759,7 +3815,7 @@ static void sc_dead_bus_at_level_0(void) {
     if (back == 2U) { pl.cp_open = 1; run_ms(2000); pl.cp_open = 0; t_back = t_us; }
     run_ms(8000);
     t_ver = when('P', 3, t_back);
-    if (kind != 3U && (d > 2100UL || kind == 0U)) CHECK(t_ver && t_ver <= t_back + MS(500), "9.4.1.2: schedule Ver began %.0f ms after the pilot's return, not within TSEstart (0.5 s)", DT_MS(t_ver, t_back));
+    if (kind != 3U && d > 1150UL) CHECK(t_ver && t_ver <= t_back + MS(500), "9.4.1.2: schedule Ver began %.0f ms after the pilot's return, not within TSEstart (0.5 s)", DT_MS(t_ver, t_back));
     if (t_ver) CHECK(when('K', 1, t0) >= t_ver, "the contactor closed again in the old control sequence");
     CHECK(both_charge(), "no charging within 8 s of the pilot's return");
     n = vb_frame_count(0);
@@ -3895,8 +3951,8 @@ static void sc_setting_per_contact(void) {
     CHECK(both_charge() && nodes[EV_N]->avail_amps(1) == 16, "9.7.5.4: no three-phase supply after a setting of 16 A");
 }
 
-/* A CP voltage that stays while the contactor is closed; the argument is the voltage in tenths. CP level 12 opens the contactor within TSE_12, CP level 0 at once, and everything else that is
-   not level 6 after Tglitch (1 s), whether it lies in a band of the layer or between two (9.7.2.6, 9.7.4.2, 10.8.3.1, 10.8.4.1, Table 9). Deny_V goes out with the opening, not before. After
+/* A CP voltage that stays while the contactor is closed; the argument is the voltage in tenths. CP level 12 opens the contactor within TSE_12, and everything else that is
+   not level 6 after Tglitch (1 s), whether it lies in a band of the layer or between two, 0 V too (9.7.2.6, 9.7.4.2, 10.8.3.1, 10.8.4.1, Table 9; project decision, 2026-12-24). Deny_V goes out with the opening, not before. After
    CP level 0, which is anything under 4.5 V, the SE waits for the pilot, and within TSEstart of its return it starts over with start values and schedule Ver (project decision, 2026-12-24).
    When CP is right again, the pair charges again */
 /* REQ: J3068 9.7.2.6, J3068 9.7.4.2, J3068 10.8.3.1, J3068 10.8.4.1 */
@@ -3921,7 +3977,6 @@ static void sc_cp_level_held(void) {
         CHECK(t_open != 0, "the contactor stays closed with CP at %.1f V", v / 10.0);
         if (!t_open) return;
         if (v == 120U) CHECK(t_open <= t0 + MS(100), "10.8.4.1: the contactor opened after TSE_12 (100 ms)");
-        else if (v == 0U) CHECK(t_open <= t0 + MS(200), "10.8.3.1: the contactor did not open at once at CP level 0");
         else CHECK(t_open >= t0 + MS(1000) && t_open <= t0 + MS(1300), "9.7.2.6: the contactor opened %.0f ms after CP left level 6, not after Tglitch (1 s)", DT_MS(t_open, t0));
         CHECK(!t_deny || t_deny + MS(20) >= t_open, "Deny_V went out %.0f ms before the contactor opened", DT_MS(t_open, t_deny));
         if (v < 80U || v > 100U) CHECK(v == 120U || (t_deny != 0 && t_deny <= t_open + MS(300)), "9.7.5: no Deny_V with the opening");
@@ -3937,10 +3992,10 @@ static void sc_cp_level_held(void) {
     if (low) CHECK(t_ver != 0 && t_ver <= t_back + MS(500) && when('K', 1, t_back) > t_ver, "10.8.3.1, 9.4.1.2: no new control sequence within 0.5 s of the pilot's return, before the contactor closed again");
 }
 
-/* The same voltages for 0.8 s, less than Tglitch: nothing happens, not even a Deny_V, which would make the EV stop. CP level 12 and CP level 0 are not ridden through */
+/* The same voltages for 0.8 s, less than Tglitch, and 0, 3 and 9 V one after the other within 0.8 s: nothing happens, not even a Deny_V, which would make the EV stop. Only CP level 12 is not ridden through */
 /* REQ: J3068 9.7.2.6 */
 static void sc_cp_level_glitch(void) {
-    static const unsigned V[] = { 15, 20, 30, 43, 78, 90, 102, 105 };
+    static const unsigned V[] = { 0, 15, 20, 30, 43, 78, 90, 102, 105, 999 };   /* 999: 0, 3 and 9 V in turn */
     unsigned i;
     unsigned long t0;
     bench_start(200);
@@ -3948,10 +4003,12 @@ static void sc_cp_level_glitch(void) {
     for (i = 0; i < sizeof V / sizeof V[0]; i++) {
         run_ms(1000);
         t0 = t_us;
-        pl.force_on = 1; pl.force_volts = V[i] / 10.0;
-        run_ms(800);
+        pl.force_on = 1; pl.force_volts = V[i] == 999U ? 0.0 : V[i] / 10.0;
+        if (V[i] == 999U) { run_ms(270); pl.force_volts = 3.0; run_ms(270); pl.force_volts = 9.0; run_ms(260); }
+        else run_ms(800);
         pl.force_on = 0;
         run_ms(1500);
+        CHECK(when('P', 3, t0) == 0, "10.8.3.1: 0.8 s at %.1f V restarted the control sequence", V[i] / 10.0);
         CHECK(when('K', 0, t0) == 0 && when('S', 'B', t0) == 0, "9.7.2.6: 0.8 s at %.1f V opened the contactor or S2", V[i] / 10.0);
         CHECK(wire_value_since("SeStatusOp", 0, t0) == 0, "9.7.2.6: Deny_V on the wire after 0.8 s at %.1f V", V[i] / 10.0);
     }
@@ -4701,7 +4758,7 @@ static const scenario_t SCENARIOS[] = {
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
-    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
+    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 }, { "cp_0_for_a_second", sc_cp_0_for_a_second },
     { "unconfigured_ev", sc_unconfigured_ev }, { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again }, { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact }, { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
     { "bringup", sc_bringup },
 };

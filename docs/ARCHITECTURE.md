@@ -151,13 +151,13 @@ stateDiagram-v2
     Ver --> Ver: restart after SeStatusVer = Error held 2 s, or TnoLIN after the EV's first response
     Init --> Ver: restart when EvSelectedVersion or EvStatusVer changes, after SeStatusInit = Error held 2 s (at most 3 times), or on TnoLIN
     Op --> Ver: restart when EvSelectedVersion, EvStatusVer or EvStatusInit changes, or on TnoLIN (currents 0, Deny_V)
-    Op --> Ver: CP level 0 has opened the contactor and is over (pilot.c sends startLIN)
+    Op --> Ver: CP level 0 for longer than 1 s, once it is over (pilot.c sends startLIN)
     Ver --> Idle: stopLIN (pilot.c, SE states A0 and B1)
     Init --> Idle: stopLIN
     Op --> Idle: stopLIN
 ```
 
-While CP is at level 0 every one of these restarts waits until the pilot is back ([CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard)). LIN sleep
+CP level 0 for longer than 1 s ends the control sequence in every one of these states, not only in Op; a shorter dip changes nothing. While CP is at level 0 every restart waits until the pilot is back ([CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard)). LIN sleep
 (`StartSleep`, `RunSleep`) has [its own section](#lin-sleep-and-wake-up).
 
 ### The EV's LIN-CP progress

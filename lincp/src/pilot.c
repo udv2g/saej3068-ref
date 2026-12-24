@@ -762,7 +762,7 @@ typedef struct {
 } hold_state_info_t;
 
 static uint32_t lr_away_since[2];     /* when CP left level 6 in the LIN-ready state (0: it has not) */
-static bool cp0_wait[2];              /* CP level 0 has interrupted the supply: the SE waits for the pilot, then starts over */
+static bool cp0_wait[2];              /* CP level 0 has interrupted the supply, or ended a control sequence with the contactor open: the SE waits for the pilot, then starts over */
 
 bool se_waits_for_pilot_p(uint8_t ch) { return cp0_wait[ch]; }
 /* it begins when 10 of 12 samples are under 4.5 V (Table 9) and is over when at most 2 are, as for the EV */
@@ -771,6 +771,25 @@ bool se_cp_level_0_p(uint8_t ch) {
   if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1)) low[ch] = FALSE;
   else if (pilot_check_below_level_6(ch, FILTER_HIGH_THRESH)) low[ch] = TRUE;
   return (bool)(cp0_wait[ch] || low[ch]);
+}
+
+/* With the contactor open: CP level 0 for longer than Tglitch ends the control sequence (project decision, 2026-12-24); the SE then waits for the pilot. TRUE once, when CP is back at any level but 0:
+   a new control sequence begins. A shorter dip changes nothing. LIN sleep has its own rule for CP level 0 (lin_sleep.c) */
+static bool se_level_0_over(uint8_t ch) {
+  static uint32_t since[2];
+  bool back = (bool)!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1);
+  if (back || lin_cp_se_asleep_p(ch)) {
+    bool over = (bool)(back && cp0_wait[ch]);
+    since[ch] = 0;
+    if (over) cp0_wait[ch] = FALSE;
+    return over;
+  }
+  if (!since[ch]) {
+    if (pilot_check_below_level_6(ch, FILTER_HIGH_THRESH)) since[ch] = GetCurrentRTITime() | 1U;
+  } else if ((uint32_t)((GetCurrentRTITime() | 1U) - since[ch]) >= T_GLITCH) {
+    cp0_wait[ch] = TRUE;
+  }
+  return FALSE;
 }
 
 void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
@@ -867,23 +886,23 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
         SetEvseState(ch, EVSE_LN);
       } else if (code == BSC_FAILED) {
         SetEvseState(ch, EVSE_B1);
+      } else {
+        restart = se_level_0_over(ch);
       }
       break;
 
     case EVSE_LN: //LIN Not Ready to charge
-      if (cp0_wait[ch]) {   /* no way back into the control sequence that CP level 0 has ended */
-        if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1)) { cp0_wait[ch] = FALSE; restart = TRUE; }   /* the pilot is back, at any level but 0 */
+      restart = se_level_0_over(ch);
+      if (cp0_wait[ch] || restart) {   /* no way back into the control sequence that CP level 0 has ended */
       } else if (LINPermitVoltage[ch] && desire_to_charge_p(ch) && pilot_check_state_C(ch, FILTER_VERY_HIGH_THRESH))
         SetEvseState(ch, EVSE_LR);
       break;
 
     case EVSE_LR:              //LIN Ready to charge
       contactor_state[ch] = 1; //closed
-      if (pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {          /* 10.8.3.1: CP level 0 interrupts the supply at once */
-        cp0 = TRUE;
-      } else if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch)) {   /* 9.7.4.2, 9.7.5; 9.7.5.1: an ordinary stop only after Trampdown */
+      if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch)) {   /* 9.7.4.2, 9.7.5; 9.7.5.1: an ordinary stop only after Trampdown */
         SetEvseState(ch, EVSE_LN);
-      } else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH)) {   /* 9.7.2.6: anything but CP level 6, in a band or between two, opens the contactor after Tglitch */
+      } else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH)) {   /* 9.7.2.6, 10.8.3.1: anything but CP level 6, in a band or between two, 0 V too, opens the contactor after Tglitch; one time for all of it, whatever the voltage changes to meanwhile. CP level 12: above */
         if (!lr_away_since[ch]) {
           lr_away_since[ch] = GetCurrentRTITime() | 1U;
         } else if ((uint32_t)((GetCurrentRTITime() | 1U) - lr_away_since[ch]) >= T_GLITCH) {   /* | 1 on both sides, as in DetermineEvState() */
