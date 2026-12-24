@@ -26,6 +26,12 @@ Version 252 (J3068/2) is a build option, because this implementation covers J306
 `--version-252` of the two `prepare` commands ([BUILDING.md](BUILDING.md)). The XET256's `--bench` includes it. At 252 the EV offers no
 power-control mode. The pair bench is built with 252; its variants run sessions at 2 and 3, and with the default list (`op_frames_by_version`).
 
+## Paged exchanges
+
+| Symbol | Where | Effect | Tested |
+|---|---|---|---|
+| `SEND_CRC_PAGES` | `config.h`, on | close every cycle of the identification, data and certification pages with the CRC page (J3068/1 7.2.2.7, 7.2.4.1; J3068/2 8.2.2, 8.3.2). The standard makes it optional. Without it the control page says that no CRC is sent. A CRC the other device announces is checked either way | on: everywhere; off in the EV, in the SE and in both: variants (`crc_pages`) |
+
 ## Ratings and connector
 
 Voltages are in tenths of a volt, currents in amperes.

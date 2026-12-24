@@ -2093,7 +2093,7 @@ static void collect_statuses(unsigned frame_id, unsigned long *t, int *v, unsign
     }
 }
 
-/* REQ: J3068/1 7.2.2.4, J3068/1 7.2.2.5, J3068/1 7.2.2.6, J3068/1 7.2.3.1, J3068/1 7.2.3.2, J3068/1 7.2.4.2, J3068/1 7.3.1.2, J3068/1 7.4.1.2 */
+/* REQ: J3068/1 7.2.2.4, J3068/1 7.2.2.5, J3068/1 7.2.2.6, J3068/1 7.2.3.1, J3068/1 7.2.3.2, J3068/1 7.2.4.2 */
 static void sc_id_protocol(void) {
     static const uint8_t example[16] = { 0x68, 0x58, 0x1B, 0xD0, 0x84, 0xFA, 0xAF, 0xFF, 0x69, 0x48, 0x71, 0x12, 0x7A, 0xAF, 0xFF, 0xFF };
     id_audit_t ev, se;
@@ -2672,7 +2672,7 @@ static void sc_data_pages_on_wire(void) {
     }
 }
 
-/* REQ: J3068/2 8.1.1.1, J3068/2 8.4.1.1, J3068/2 8.4.2.1, J3068/2 8.2.2.2, J3068/2 8.3.2.2 */
+/* REQ: J3068/2 8.1.1.1, J3068/2 8.4.1.1, J3068/2 8.4.2.1 */
 static void sc_j3072_protocol(void) {
     /* EvJ3072 (23) and SeJ3072 (24) follow the multiplexed exchange of J3068/1 with "certification" for "identification" and "SunSpec" for "data" (8.1.1.1): the same audit,
        with the page ranges of Tables 7, 8, 10 and 11 */
@@ -2697,6 +2697,289 @@ static void sc_j3072_protocol(void) {
     CHECK(ev.bad_crc_absent + se.bad_crc_absent == 0, "a CRC page was sent although the control page says no CRC is transmitted (EV %u, SE %u)", ev.bad_crc_absent, se.bad_crc_absent);
     INFO("certification complete on the wire before the SunSpec stage: EV %s, SE %s (both allowed, as for ID_COMPLETE)", ev.skipped_complete ? "skipped" : "sent", se.skipped_complete ? "skipped" : "sent");
     CHECK(ev.bad_data_before_peer_complete + se.bad_data_before_peer_complete == 0, "a device signalled the SunSpec stage while the other had not signalled complete (EV %u, SE %u)", ev.bad_data_before_peer_complete, se.bad_data_before_peer_complete);
+}
+
+/* ---- the CRC page of the paged exchanges (J3068/1 7.3.1, 7.4.1; J3068/2 8.2.2, 8.3.2) ------------------------------------------------------- */
+
+/* The four streams. Each device's control page carries its own CrcStatus (byte 5 of the response): the high nibble says whether it sends a CRC, the low nibble what
+   it found in the other device's last cycle. `other` is the stream the other device sends. */
+typedef struct {
+    unsigned id, other, listener;          /* the frame, the other device's frame, and the node that receives this one */
+    const char *what;
+    unsigned long next;                    /* the first frame of the log not looked at yet */
+    uint8_t cycle[260 * 8];                /* the pages of the cycle in progress, control page left out */
+    unsigned n;                            /* bytes in it */
+    int status, crc_status, last_announced;  /* of the last control page; -1 before any */
+    unsigned first_page;
+    uint8_t page[256][8];
+    uint8_t have[256];
+    int newest;                            /* the page of the stream's newest response, -1 when none came since the last look */
+    unsigned tampered, tampered_control;
+} crc_stream_t;
+static crc_stream_t g_crc[4];
+
+static void crc_streams_init(void) {
+    static const unsigned IDS[4] = { 15, 16, 23, 24 };
+    static const char *const WHAT[4] = { "EvID", "SeID", "EvJ3072", "SeJ3072" };
+    unsigned i;
+    memset(g_crc, 0, sizeof g_crc);
+    for (i = 0; i < 4; i++) {
+        g_crc[i].id = IDS[i]; g_crc[i].other = IDS[i ^ 1U]; g_crc[i].listener = (i & 1U) ? EV_N : SE_N; g_crc[i].what = WHAT[i];
+        g_crc[i].status = g_crc[i].crc_status = g_crc[i].last_announced = g_crc[i].newest = -1;
+    }
+}
+
+/* the CRC page a cycle needs, from this bench's own routine (checked against the standard's example), least significant byte in byte A (J3068/1 6.2) */
+static void crc_page_of(const uint8_t *cycle, unsigned n, uint8_t *page) {
+    uint32_t crc = crc32_hdlc(cycle, n);
+    page[0] = 251; page[1] = (uint8_t)crc; page[2] = (uint8_t)(crc >> 8); page[3] = (uint8_t)(crc >> 16); page[4] = (uint8_t)(crc >> 24);
+    page[5] = page[6] = page[7] = 0xFF;
+}
+
+/* read the new responses of a stream from the log */
+static void crc_stream_look(crc_stream_t *s) {
+    unsigned long n = vb_frame_count(0);
+    s->newest = -1;
+    for (; s->next < n; s->next++) {
+        const vb_frame_t *f = vb_frame(0, s->next);
+        if (f->id != s->id) { if (s->next + 1U == n && f->nbytes != 9U) break; continue; }
+        if (f->nbytes != 9U) { if (s->next + 1U == n) break; continue; }   /* still on the wire: look again */
+        s->newest = f->bytes[0];
+        memcpy(s->page[f->bytes[0]], f->bytes, 8); s->have[f->bytes[0]] = 1;
+        if (f->bytes[0] == 0) { s->status = f->bytes[1]; s->first_page = f->bytes[3]; s->last_announced = f->bytes[4]; s->crc_status = f->bytes[5]; s->n = 0; }
+        else if (f->bytes[0] != 251U && s->n + 8U <= sizeof s->cycle) { memcpy(s->cycle + s->n, f->bytes, 8); s->n += 8U; }
+    }
+}
+
+/* the next response of the frame reaches the listener with these bits of wire byte `index` flipped (2: the page number, 3 to 9: bytes A to G, 10: the checksum) */
+static void crc_flip(const crc_stream_t *s, int index, unsigned mask) {
+    vb_fault_t f;
+    memset(&f, 0, sizeof f);
+    f.bus = 0; f.frame_no = -1; f.id = (int)s->id; f.byte_index = index; f.xor_mask = (l_u8)mask; f.and_mask = 0xFF; f.listeners = 1U << s->listener; f.remaining = 1;
+    CHECK(vb_add_fault(&f) >= 0, "no fault slot");
+}
+
+/* the next response, known to be `sent`, reaches the listener with bit 0 of byte A flipped and a checksum that fits: LIN sees a good frame */
+static void crc_flip_with_good_checksum(const crc_stream_t *s, const uint8_t *sent) {
+    uint8_t heard[8], pid = lin_pid((uint8_t)s->id);
+    memcpy(heard, sent, 8);
+    heard[1] ^= 0x01U;
+    crc_flip(s, 3, 0x01U);
+    crc_flip(s, 10, (unsigned)(lin_checksum_enhanced(pid, sent, 8) ^ lin_checksum_enhanced(pid, heard, 8)));
+}
+
+enum { CRC_WRONG = 1, CRC_MISSING, CRC_DAMAGED_PAGE, CRC_NEVER_SENT };
+
+/* CRC_NEVER_SENT: the control page is heard with CrcStatus 0x instead of 1x. Byte F, reserved, goes from FF to 10, which leaves the checksum as it was */
+static void crc_hide_in_control_page(crc_stream_t *s) { crc_flip(s, 7, 0x10U); crc_flip(s, 8, 0xEFU); s->tampered_control++; }
+
+/* one look at a stream: when its newest response is the one before the page to change, change that page as the other device hears it */
+static void crc_tamper(crc_stream_t *s, unsigned mode) {
+    int crc_next;
+    crc_stream_look(s);
+    if (s->newest < 0) return;
+    crc_next = s->newest == s->last_announced && (s->crc_status & 0xF0) == 0x10;
+    if (mode == CRC_WRONG && crc_next) {
+        uint8_t sent[8];
+        crc_page_of(s->cycle, s->n, sent);
+        crc_flip_with_good_checksum(s, sent);
+        s->tampered++;
+    } else if (mode == CRC_DAMAGED_PAGE && s->newest == 0 && s->have[s->first_page]) {   /* from the second cycle on: the page's content is known from the first */
+        crc_flip_with_good_checksum(s, s->page[s->first_page]);
+        s->tampered++;
+    } else if ((mode == CRC_MISSING || mode == CRC_NEVER_SENT || (mode == CRC_DAMAGED_PAGE && !s->tampered)) && crc_next) {
+        crc_flip(s, 10, 0x01U);                                                          /* the checksum no longer fits: the response is not received */
+        if (mode != CRC_DAMAGED_PAGE) s->tampered++;
+    } else if (mode == CRC_NEVER_SENT && s->newest == 251) {
+        crc_hide_in_control_page(s);
+    }
+}
+static void crc_run_tampered(unsigned long ms, unsigned mode, unsigned nstreams) {
+    unsigned long end = t_us + ms * 1000UL;
+    unsigned i;
+    while (t_us < end) { for (i = 0; i < nstreams; i++) crc_tamper(&g_crc[i], mode); run_ms(1); }
+}
+
+/* which low nibbles of CrcStatus a frame's control pages carried in [from, to), as a bit mask, and the last one; *not_sent counts those whose high nibble is not 1 */
+static unsigned crc_nibbles(unsigned id, unsigned long from_us, unsigned long to_us, int *last, int *stage, unsigned *not_sent) {
+    unsigned long n = vb_frame_count(0), i;
+    unsigned mask = 0;
+    *last = -1; *stage = -1; *not_sent = 0;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id != id || f->nbytes != 9U || f->bytes[0] != 0 || frame_start_us(f) < from_us || frame_start_us(f) >= to_us) continue;
+        *stage = f->bytes[1];
+        if (id >= 23U && f->bytes[1] == 3U) continue;   /* the SunSpec stage has no CRC: its status is 00 */
+        mask |= 1U << (f->bytes[5] & 0x0FU); *last = f->bytes[5] & 0x0F;
+        if ((f->bytes[5] & 0xF0U) != 0x10U) (*not_sent)++;
+    }
+    return mask;
+}
+
+/* whether the frame `id` closed a whole cycle with a CRC page, in the stage (0 the first, 1 the second) its control page announced, before log entry `before` */
+static int crc_cycle_before(unsigned id, unsigned stage, unsigned long before) {
+    unsigned long i;
+    int now = -1;
+    for (i = 0; i < before; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (f->id != id || f->nbytes != 9U) continue;
+        if (f->bytes[0] == 0) now = f->bytes[1] == 3U ? 1 : 0;
+        else if (f->bytes[0] == 251U && now == (int)stage) return 1;
+    }
+    return 0;
+}
+
+/* Every cycle on the wire against the clauses. The argument says who sends no CRC: 1 the EV, 2 the SE, 3 both (variants of the layer). */
+/* REQ: J3068/1 6.2.1, J3068/1 6.2.4, J3068/1 7.2.2.7, J3068/1 7.3.1.1, J3068/1 7.3.1.2, J3068/1 7.3.1.3, J3068/1 7.4.1.1, J3068/1 7.4.1.2, J3068/1 7.4.1.3, J3068/2 8.2.2.1, J3068/2 8.2.2.2, J3068/2 8.2.2.3, J3068/2 8.3.2.1, J3068/2 8.3.2.2, J3068/2 8.3.2.3 */
+static void sc_crc_pages(void) {
+    unsigned i;
+    unsigned long n, j;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(14000);
+    n = vb_frame_count(0);
+    CHECK(n < 4000UL, "the bus model's frame log (4096 frames) is nearly full: the last frames may be missing from the check");
+    for (i = 0; i < 4; i++) {
+        static const unsigned IDS[4] = { 15, 16, 23, 24 };
+        static const char *const WHAT[4] = { "EvID", "SeID", "EvJ3072", "SeJ3072" };
+        unsigned id = IDS[i], sends = !(g_param & ((i & 1U) ? 2U : 1U)), peer_sends = !(g_param & ((i & 1U) ? 1U : 2U));
+        unsigned good[2] = { 0, 0 }, wrong = 0, missing = 0, early = 0, bad_unused = 0, unannounced = 0, in_sunspec = 0, bad_sunspec = 0, bad_high = 0;
+        unsigned nbytes = 0, crc_pages = 0, after = 0, nib_seen = 0, bad_nib = 0, first_nib = 0xFFU, last_nib = 0xFFU, controls = 0, other_stage = 0, back = 0, matched[2] = { 0, 0 };
+        int status = -1, last = -1, prev = -1;
+        uint8_t cycle[260 * 8], want[8];
+        for (j = 0; j < n; j++) {
+            const vb_frame_t *f = vb_frame(0, j);
+            unsigned pg;
+            if (f->id != id || f->nbytes != 9U) continue;
+            pg = f->bytes[0];
+            if (pg == 0) {
+                unsigned sunspec = id >= 23U && f->bytes[1] == 3U;
+                /* the cycle this control page closes is whole unless the stage changed before its last page (7.2.3.2) */
+                if (status >= 0 && !(id >= 23U && status == 3) && prev != 0 && sends && crc_pages == 0 && !(f->bytes[1] != (unsigned)status)) missing++;
+                status = f->bytes[1]; last = f->bytes[4]; nbytes = 0; crc_pages = 0; after = 0;
+                controls++;
+                if (sunspec) { if (f->bytes[5] != 0x00U) bad_sunspec++; }
+                else {
+                    unsigned nib = f->bytes[5] & 0x0FU;
+                    if ((f->bytes[5] >> 4) != (sends ? 1U : 0U)) bad_high++;
+                    if (first_nib == 0xFFU) first_nib = nib;
+                    last_nib = nib; nib_seen |= 1U << nib;
+                    if (!(nib == 0x0FU || nib == (peer_sends ? 0x01U : 0x00U))) bad_nib++;
+                    if (peer_sends) {   /* 6.1.10, 6.1.63: the status is that of the current stage */
+                        unsigned stage = f->bytes[1] == 3U ? 1U : 0U;
+                        if (nib == 0x01U && !crc_cycle_before(IDS[i ^ 1U], stage, j)) other_stage++;
+                        if (nib == 0x01U) matched[stage] = 1; else if (matched[stage]) back++;
+                    }
+                }
+            } else if (pg == 251U) {
+                crc_pages++;
+                if (id >= 23U && status == 3) in_sunspec++;
+                if (!sends) unannounced++;
+                if (prev != last || crc_pages > 1U) early++;
+                crc_page_of(cycle, nbytes, want);
+                if (memcmp(want, f->bytes, 5) != 0) wrong++; else good[status == 3 ? 1 : 0]++;
+                if (memcmp(want + 5, f->bytes + 5, 3) != 0) bad_unused++;
+            } else {
+                if (crc_pages) after++;
+                if (nbytes + 8U <= sizeof cycle) { memcpy(cycle + nbytes, f->bytes, 8); nbytes += 8U; }
+            }
+            if (after) { early++; after = 0; }
+            prev = (int)pg;
+        }
+        INFO("%s: %u control pages, CRC pages right in the first stage %u and in the second %u, wrong %u; what it found in the other's cycles: first %X, last %X (seen, as bits: %04X)", WHAT[i], controls, good[0], good[1], wrong,
+             first_nib, last_nib, nib_seen);
+        CHECK(status == 3, "%s: the exchange did not reach the second stage (status %d)", WHAT[i], status);
+        CHECK(wrong == 0, "%s: %u CRC pages do not carry the CRC-32 of the cycle's pages, byte A least significant (7.3.1.1, 7.3.1.2, 7.4.1.1, 7.4.1.2)", WHAT[i], wrong);
+        CHECK(missing == 0, "%s: %u whole cycles without a CRC page although the control page announces one (7.2.2.7)", WHAT[i], missing);
+        CHECK(early == 0, "%s: a CRC page did not come once, right after the cycle's last page (%u times) (7.2.2.7)", WHAT[i], early);
+        CHECK(bad_unused == 0, "%s: bytes E to G of %u CRC pages are not Not Available", WHAT[i], bad_unused);
+        CHECK(unannounced == 0, "%s: %u CRC pages from a device that sends none", WHAT[i], unannounced);
+        CHECK(in_sunspec == 0 && bad_sunspec == 0, "%s: %u CRC pages in the SunSpec stage, %u of its control pages with a CrcStatus other than 00 (J3068/2 8.2.2, 8.3.2, 7.3.9, 7.3.38)", WHAT[i], in_sunspec, bad_sunspec);
+        CHECK(bad_high == 0, "%s: the high nibble of CrcStatus is wrong on %u control pages (the device %s a CRC)", WHAT[i], bad_high, sends ? "sends" : "does not send");
+        CHECK(first_nib == 0x0FU, "%s: the first CrcStatus says %X, not F (no complete cycle received yet)", WHAT[i], first_nib);
+        CHECK(bad_nib == 0, "%s: %u control pages with a low nibble other than F and %u (seen, as bits: %04X)", WHAT[i], bad_nib, peer_sends ? 1U : 0U, nib_seen);
+        CHECK(other_stage == 0, "%s: %u control pages report a match before the other device has sent a whole cycle in the same stage (6.1.10, 6.1.63)", WHAT[i], other_stage);
+        CHECK(back == 0, "%s: %u control pages fell back from a match although every cycle matched", WHAT[i], back);
+        if (id < 23U) CHECK(last_nib == (peer_sends ? 0x01U : 0x00U), "%s: the last CrcStatus says %X, expected %u", WHAT[i], last_nib, peer_sends ? 1U : 0U);
+        if (sends) CHECK(good[0] >= 1U && (id >= 23U || good[1] >= 2U), "%s: too few CRC pages to judge (%u and %u)", WHAT[i], good[0], good[1]);
+    }
+}
+
+/* What a receiver does with a CRC page that is wrong (1), one that never arrives (2), a page damaged under a good LIN checksum (3), and a peer that never sends a CRC (4): the argument.
+   All four streams are changed on their way to the receiver from the first frame on, for 14 s; then the bus is left alone. */
+/* REQ: J3068/1 7.2.3.1, J3068/1 7.3.1.3, J3068/1 7.4.1.3, J3068/2 8.1.1.1, J3068/2 8.2.2.3, J3068/2 8.3.2.3 */
+static void sc_crc_faults(void) {
+    unsigned mode = (unsigned)g_param, i, not_sent;
+    unsigned long t_off;
+    int last, stage;
+    crc_streams_init();
+    bench_start(200);
+    if (mode == CRC_NEVER_SENT) for (i = 0; i < 4; i++) crc_hide_in_control_page(&g_crc[i]);
+    crc_run_tampered(14000, mode, 4);
+    t_off = t_us;
+    CHECK(nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C', "the session does not charge while the paged exchange is disturbed (contactor %d, EV %c)", nodes[SE_N]->hal->contactor[0], nodes[EV_N]->hal->ev_state[0]);
+    for (i = 0; i < 4; i++) {
+        const crc_stream_t *s = &g_crc[i];
+        unsigned mask = crc_nibbles(s->other, 0, t_off, &last, &stage, &not_sent);
+        INFO("%s changed %u times: its receiver's status %d, CrcStatus low nibble last %X (seen, as bits: %04X)", s->what, s->tampered, stage, (unsigned)last, mask);
+        CHECK(s->tampered >= (mode == CRC_NEVER_SENT ? 1U : 2U), "%s: only %u cycles were changed", s->what, s->tampered);
+        CHECK(not_sent == 0, "the receiver of %s stopped announcing its own CRC", s->what);
+        if (mode == CRC_NEVER_SENT) {
+            CHECK(stage == 3, "the receiver of %s did not complete the exchange with a peer that sends no CRC (status %d)", s->what, stage);
+            CHECK((mask & (1U << 0x0E)) == 0, "the receiver of %s reports a CRC that does not match, and none was sent", s->what);
+            CHECK((mask & 1U) != 0 || s->id >= 23U, "the receiver of %s never reported that it checks no CRC", s->what);
+        } else {
+            CHECK(stage == 1, "the receiver of %s took a cycle whose CRC does not match, or did not come, as complete (status %d) (7.2.3.1)", s->what, stage);
+            CHECK((mask & 0x0003U) == 0, "the receiver of %s reports a match, or no check (seen, as bits: %04X)", s->what, mask);
+            CHECK(last == (mode == CRC_MISSING ? 0x0F : 0x0E), "the receiver of %s reports %X, expected %X", s->what, (unsigned)last, mode == CRC_MISSING ? 0x0FU : 0x0EU);
+        }
+    }
+    vb_clear_faults();
+    run_ms(14000);
+    CHECK(vb_frame_count(0) < 4000UL, "the bus model's frame log (4096 frames) is nearly full: the last frames may be missing from the check");
+    for (i = 0; i < 4; i++) {
+        unsigned mask = crc_nibbles(g_crc[i].other, t_off + 8000000UL, t_us, &last, &stage, &not_sent);
+        (void)mask;
+        CHECK(stage == 3, "the receiver of %s did not complete the exchange once its cycles arrived whole (status %d)", g_crc[i].what, stage);
+        if (g_crc[i].id < 23U) CHECK(last == 0x01, "the receiver of %s reports %X at the end, not a match", g_crc[i].what, (unsigned)last);
+    }
+}
+
+/* The data stage: values of a cycle whose CRC does not match do not reach the application, which keeps those of the last cycle that did */
+/* REQ: J3068/1 7.3.1.3, J3068/1 7.4.1.3 */
+static void sc_crc_data_stage(void) {
+    unsigned t, i, good[2], total[2], not_sent;
+    unsigned long from;
+    int last, stage;
+    char bad[2][400];
+    crc_streams_init();
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    for (t = 0; t < 14000U; t += 10U) { nodes[SE_N]->data_tx(1); nodes[EV_N]->data_tx(1); run_ms(10); }
+    for (i = 0; i < 2; i++) good[i] = nodes[i]->data_rx(1, bad[i], sizeof bad[i], &total[i]);
+    CHECK(good[0] == total[0] && good[1] == total[1], "before the damage the layers hold %u of %u and %u of %u values", good[0], total[0], good[1], total[1]);
+    from = t_us;
+    for (t = 0; t < 9000U; t += 1U) {
+        if (t % 10U == 0) { nodes[SE_N]->data_tx(2); nodes[EV_N]->data_tx(2); }
+        crc_tamper(&g_crc[0], CRC_WRONG); crc_tamper(&g_crc[1], CRC_WRONG);
+        run_ms(1);
+    }
+    for (i = 0; i < 2; i++) {
+        good[i] = nodes[i]->data_rx(1, bad[i], sizeof bad[i], &total[i]);
+        crc_nibbles(g_crc[i].other, from + 5000000UL, t_us, &last, &stage, &not_sent);
+        INFO("%s: %u cycles with a wrong CRC; the receiver holds %u of the %u values from before, CrcStatus low nibble %X", g_crc[i].what, g_crc[i].tampered, good[i], total[i], (unsigned)last);
+        CHECK(g_crc[i].tampered >= 3U, "%s: only %u cycles were changed", g_crc[i].what, g_crc[i].tampered);
+        CHECK(last == 0x0E, "the receiver of %s reports %X for cycles whose CRC does not match, not E", g_crc[i].what, (unsigned)last);
+        CHECK(stage == 3, "the receiver of %s left the data stage (status %d)", g_crc[i].what, stage);
+    }
+    for (i = 0; i < 2; i++) CHECK(good[i] == total[i], "node %u took values from cycles whose CRC does not match: it holds %u of the %u earlier ones: %s", i, good[i], total[i], bad[i]);
+    vb_clear_faults();
+    for (t = 0; t < 8000U; t += 10U) { nodes[SE_N]->data_tx(2); nodes[EV_N]->data_tx(2); run_ms(10); }
+    for (i = 0; i < 2; i++) {
+        good[i] = nodes[i]->data_rx(2, bad[i], sizeof bad[i], &total[i]);
+        CHECK(good[i] == total[i], "node %u holds %u of the %u new values once the CRC matches again: %s", i, good[i], total[i], bad[i]);
+    }
+    CHECK(vb_frame_count(0) < 4000UL, "the bus model's frame log (4096 frames) is nearly full: the last frames may be missing from the check");
 }
 
 /* REQ: J3068 10.5.1.1 */
@@ -3101,7 +3384,7 @@ static const scenario_t SCENARIOS[] = {
     { "cp_level_12_while_charging", sc_cp_level_12_while_charging }, { "cp_level_0_while_charging", sc_cp_level_0_while_charging },
     { "identity_arrives", sc_identity_arrives }, { "checksum_faults", sc_checksum_faults }, { "ver_outcome", sc_ver_outcome }, { "init_outcome", sc_init_outcome },
     { "se_restarts_on_ev_not_available", sc_se_restarts_on_ev_not_available }, { "se_init_restart_storm", sc_se_init_restart_storm }, { "ev_restarts_on_se_not_available", sc_ev_restarts_on_se_not_available },
-    { "schedule_repetition", sc_schedule_repetition }, { "id_protocol", sc_id_protocol }, { "id_content", sc_id_content }, { "data_values", sc_data_values }, { "current_signals", sc_current_signals }, { "j3068_2_values", sc_j3068_2_values }, { "j3072_pages_on_wire", sc_j3072_pages_on_wire }, { "data_pages_on_wire", sc_data_pages_on_wire }, { "j3072_protocol", sc_j3072_protocol }, { "se_power_outage", sc_se_power_outage }, { "driver_counters", sc_driver_counters }, { "console_commands", sc_console_commands }, { "replug", sc_replug }, { "signal_values", sc_signal_values }, { "op_frames_by_version", sc_op_frames_by_version }, { "init_values_are_valid", sc_init_values_are_valid }, { "init_handshake", sc_init_handshake }, { "bus_fuzz", sc_bus_fuzz }, { "rti_pass_budget", sc_rti_pass_budget }, { "ev_follows_deny_v", sc_ev_follows_deny_v }, { "closing_times", sc_closing_times }, { "ev_stops_and_resumes", sc_ev_stops_and_resumes }, { "se_stops", sc_se_stops }, { "current_adaptation", sc_current_adaptation }, { "se_ramp_down", sc_se_ramp_down }, { "se_resumes_during_ramp_down", sc_se_resumes_during_ramp_down }, { "se_fault_stop", sc_se_fault_stop }, { "se_keeps_ev_minimum", sc_se_keeps_ev_minimum }, { "current_coding", sc_current_coding }, { "coding_tracks", sc_coding_tracks }, { "plug_codings", sc_plug_codings }, { "se_limits_below_ev_minimum", sc_se_limits_below_ev_minimum }, { "pwm_duty_cap", sc_pwm_duty_cap }, { "j1772_proximity", sc_j1772_proximity }, { "ev_init_failure_retries", sc_ev_init_failure_retries }, { "ev_waits_for_tver", sc_ev_waits_for_tver }, { "ev_ramp_down", sc_ev_ramp_down }, { "session_end_by_user", sc_session_end_by_user }, { "watchdog_reset_se", sc_watchdog_reset_se }, { "watchdog_reset_se_nothing_connected", sc_watchdog_reset_se_nothing_connected }, { "watchdog_reset_ev", sc_watchdog_reset_ev },
+    { "schedule_repetition", sc_schedule_repetition }, { "id_protocol", sc_id_protocol }, { "crc_pages", sc_crc_pages }, { "crc_faults", sc_crc_faults }, { "crc_data_stage", sc_crc_data_stage }, { "id_content", sc_id_content }, { "data_values", sc_data_values }, { "current_signals", sc_current_signals }, { "j3068_2_values", sc_j3068_2_values }, { "j3072_pages_on_wire", sc_j3072_pages_on_wire }, { "data_pages_on_wire", sc_data_pages_on_wire }, { "j3072_protocol", sc_j3072_protocol }, { "se_power_outage", sc_se_power_outage }, { "driver_counters", sc_driver_counters }, { "console_commands", sc_console_commands }, { "replug", sc_replug }, { "signal_values", sc_signal_values }, { "op_frames_by_version", sc_op_frames_by_version }, { "init_values_are_valid", sc_init_values_are_valid }, { "init_handshake", sc_init_handshake }, { "bus_fuzz", sc_bus_fuzz }, { "rti_pass_budget", sc_rti_pass_budget }, { "ev_follows_deny_v", sc_ev_follows_deny_v }, { "closing_times", sc_closing_times }, { "ev_stops_and_resumes", sc_ev_stops_and_resumes }, { "se_stops", sc_se_stops }, { "current_adaptation", sc_current_adaptation }, { "se_ramp_down", sc_se_ramp_down }, { "se_resumes_during_ramp_down", sc_se_resumes_during_ramp_down }, { "se_fault_stop", sc_se_fault_stop }, { "se_keeps_ev_minimum", sc_se_keeps_ev_minimum }, { "current_coding", sc_current_coding }, { "coding_tracks", sc_coding_tracks }, { "plug_codings", sc_plug_codings }, { "se_limits_below_ev_minimum", sc_se_limits_below_ev_minimum }, { "pwm_duty_cap", sc_pwm_duty_cap }, { "j1772_proximity", sc_j1772_proximity }, { "ev_init_failure_retries", sc_ev_init_failure_retries }, { "ev_waits_for_tver", sc_ev_waits_for_tver }, { "ev_ramp_down", sc_ev_ramp_down }, { "session_end_by_user", sc_session_end_by_user }, { "watchdog_reset_se", sc_watchdog_reset_se }, { "watchdog_reset_se_nothing_connected", sc_watchdog_reset_se_nothing_connected }, { "watchdog_reset_ev", sc_watchdog_reset_ev },
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
     { "bringup", sc_bringup },
 };

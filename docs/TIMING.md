@@ -91,6 +91,11 @@ included; the real tick's length on a part is not known until it is measured the
 driver's counters show whether it is: overruns (`ovr`) and merged ticks (`mg`) that grow during a soak mean it is too long
 ([CONSOLE.md](CONSOLE.md)).
 
+Every page of the paged exchanges (J3068/1, J3068/2) goes through the CRC-32 in this tick: 8 bytes a page, and at most two pages in one tick
+on the pair bench. By a hand count a page takes about 1 900 bus cycles, 80 µs at a 24 MHz bus clock and 40 µs at 48 MHz.
+That is an estimate; neither the compiler's listing nor a part has been checked. `lincp/src/paged_crc.c` works with a table of 16 entries
+(64 bytes); a table of 256 entries (1 KB) would make it several times faster.
+
 ## Pilot measurement
 
 * The pilot is a 1 kHz PWM, so its period is about 1 ms. The application accepts 960 to 1040 Hz, twice the standard's tolerance, using limits it

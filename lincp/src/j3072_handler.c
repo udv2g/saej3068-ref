@@ -5,6 +5,7 @@
 #include "globals.h"
 #include "ids_handler.h"
 #include "j3072_handler.h"
+#include "paged_crc.h"
 #include "utils.h"
 #include "hal.h"
 
@@ -107,6 +108,12 @@ const uint8_t cert_pages_to_send[NUM_CERT_PGS2SND] = { 0, 1, 2, 3, 4, 5, 6, 7, 8
 ///<pgs_to_send
 
 static bool first_data[2] = {FALSE, FALSE};
+static paged_crc_t cert_crc[2];   /* the CRC page of SeJ3072 and EvJ3072 (certification stage only), set up by j3072_init() */
+#ifdef SEND_CRC_PAGES
+#define CRC_PGS2SND 1U            /* the CRC page follows the last page of a cycle (J3068/1 7.2.2.7, by J3068/2 8.1.1.1) */
+#else
+#define CRC_PGS2SND 0U
+#endif
 /* The page pointer of the stream this device sends (the certification stage). A restart (j3072_init) sets it back to the control page, so the first cycle
    after a restart sends the pages its control page announces, from the first (J3068/1 7.2.2.4, 7.2.2.6; J3068 9.4.1.2, 9.4.1.3). */
 static uint8_t xmit_pgs_indx[2] = {0, 0};
@@ -172,6 +179,7 @@ void j3072_init(uint8_t ch) {
   clear_cert_xmit_buff(inact_cert_xmit[ch]);
   clear_cert_rcv_buff(act_cert_rcv[ch]);
   clear_cert_rcv_buff(inact_cert_rcv[ch]);
+  paged_crc_init(&cert_crc[ch]);
   cert_xmit(ch, 0); //preload the control page
 
 ///<j3072_init()
@@ -182,7 +190,6 @@ void j3072_init(uint8_t ch) {
 #define RM_J3072_STATUS(ch)        se_j3072_status[ch]
 #define READ_LC_PAGE_NUMBER(ch)    LR(ch, l_u8, EvJ3072Page)
 #define READ_RM_PAGE_NUMBER(ch)    LR(ch, l_u8, SeJ3072Page)
-#define READ_RM_BYTE_A(ch)         LR(ch, l_u8, SeJ3072ByteA)
 
 #else
 
@@ -190,15 +197,38 @@ void j3072_init(uint8_t ch) {
 #define RM_J3072_STATUS(ch)        ev_j3072_status[ch]
 #define READ_LC_PAGE_NUMBER(ch)    LR(ch, l_u8, SeJ3072Page)
 #define READ_RM_PAGE_NUMBER(ch)    LR(ch, l_u8, EvJ3072Page)
-#define READ_RM_BYTE_A(ch)         LR(ch, l_u8, EvJ3072ByteA)
 
 #endif
 }
 
+static void read_rm_page(uint8_t ch, uint8_t *bytes) {   /* the seven data bytes of the page the other device sent last */
+#ifdef EV_CONFIG
+  bytes[0] = LR(ch, l_u8, SeJ3072ByteA);
+  bytes[1] = LR(ch, l_u8, SeJ3072ByteB);
+  bytes[2] = LR(ch, l_u8, SeJ3072ByteC);
+  bytes[3] = LR(ch, l_u8, SeJ3072ByteD);
+  bytes[4] = LR(ch, l_u8, SeJ3072ByteE);
+  bytes[5] = LR(ch, l_u8, SeJ3072ByteF);
+  bytes[6] = LR(ch, l_u8, SeJ3072ByteG);
+#else
+  bytes[0] = LR(ch, l_u8, EvJ3072ByteA);
+  bytes[1] = LR(ch, l_u8, EvJ3072ByteB);
+  bytes[2] = LR(ch, l_u8, EvJ3072ByteC);
+  bytes[3] = LR(ch, l_u8, EvJ3072ByteD);
+  bytes[4] = LR(ch, l_u8, EvJ3072ByteE);
+  bytes[5] = LR(ch, l_u8, EvJ3072ByteF);
+  bytes[6] = LR(ch, l_u8, EvJ3072ByteG);
+#endif
+}
+
 void on_j3072_frame_receipt(uint8_t ch)  {
+  uint8_t bytes[7];
+
+  read_rm_page(ch, bytes);
   if (READ_RM_PAGE_NUMBER(ch) == 0)  {   //make sure we are always reading the status
-    RM_J3072_STATUS(ch) = READ_RM_BYTE_A(ch);
+    RM_J3072_STATUS(ch) = bytes[0];
   }
+  paged_crc_received(&cert_crc[ch], READ_RM_PAGE_NUMBER(ch), bytes);
 
   if (LC_J3072_STATUS(ch) == CERT_INCOMPLETE && cert_parse(ch)) {
     LC_J3072_STATUS(ch) = CERT_COMPLETE;
@@ -230,7 +260,7 @@ void on_j3072_frame_xmit(uint8_t ch) {
   void* temp_ptr;
 
   if (LC_J3072_STATUS(ch) == CERT_INCOMPLETE || LC_J3072_STATUS(ch) == CERT_COMPLETE) {
-    if (xmit_pgs_indx[ch] == NUM_CERT_PGS2SND-1)  {
+    if (xmit_pgs_indx[ch] == NUM_CERT_PGS2SND-1U+CRC_PGS2SND)  {
       xmit_pgs_indx[ch] = 0;
       temp_ptr = inact_cert_xmit[ch];            //swap cert xmit buffers
       inact_cert_xmit[ch] = act_cert_xmit[ch];
@@ -239,7 +269,7 @@ void on_j3072_frame_xmit(uint8_t ch) {
     } else  {
       xmit_pgs_indx[ch]++;
     }
-    cert_xmit(ch, cert_pages_to_send[xmit_pgs_indx[ch]]);
+    cert_xmit(ch, (xmit_pgs_indx[ch] == NUM_CERT_PGS2SND) ? CRC_PAGE : cert_pages_to_send[xmit_pgs_indx[ch]]);
   }
 
   if (LC_J3072_STATUS(ch) == SUNSPEC ) {
@@ -250,7 +280,7 @@ void on_j3072_frame_xmit(uint8_t ch) {
     LW(ch, l_u8, EvJ3072ByteB, 0);                     //number of pages
     LW(ch, l_u8, EvJ3072ByteC, 0xFF);                  //first page
     LW(ch, l_u8, EvJ3072ByteD, 0xFF);                  //last page
-    LW(ch, l_u8, EvJ3072ByteE, 0x00);                  //CRC status
+    LW(ch, l_u8, EvJ3072ByteE, 0x00);                  //CRC status: no CRC page in the SunSpec stage (J3068/2 7.3.9, 7.3.38)
     LW(ch, l_u8, EvJ3072ByteF, 0xFF);                  //unused
     LW(ch, l_u8, EvJ3072ByteG, 0xFF);                  //unused
 #else
@@ -259,7 +289,7 @@ void on_j3072_frame_xmit(uint8_t ch) {
     LW(ch, l_u8, SeJ3072ByteB, 0);                     //number of pages
     LW(ch, l_u8, SeJ3072ByteC, 0xFF);                  //first page
     LW(ch, l_u8, SeJ3072ByteD, 0xFF);                  //last page
-    LW(ch, l_u8, SeJ3072ByteE, 0x00);                  //CRC status
+    LW(ch, l_u8, SeJ3072ByteE, 0x00);                  //CRC status: no CRC page in the SunSpec stage (J3068/2 7.3.9, 7.3.38)
     LW(ch, l_u8, SeJ3072ByteF, 0xFF);                  //unused
     LW(ch, l_u8, SeJ3072ByteG, 0xFF);                  //unused
 #endif
@@ -378,7 +408,7 @@ bool cert_parse(uint8_t ch) {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == cert_pgs_to_read[ch]) && (LR(ch, l_u8, SeJ3072Page) == cert_last_pg[ch]))  {
+  if (paged_crc_cycle_complete(&cert_crc[ch], LR(ch, l_u8, SeJ3072Page), pgs_read[ch], cert_pgs_to_read[ch], cert_last_pg[ch]))  {
     temp_ptr = inact_cert_rcv[ch];            //swap cert rcv buffers
     inact_cert_rcv[ch] = act_cert_rcv[ch];
     act_cert_rcv[ch] = temp_ptr;
@@ -405,7 +435,7 @@ void cert_xmit(uint8_t ch, uint8_t page){
       buffer[1] = NUM_CERT_PGS2SND - 1U + CONTROL_PAGE_COUNTED;   //pages to be sent after the control page
       buffer[2] =  1; //first (non zero) page
       buffer[3] = 14; //last page
-      buffer[4] = 0x00; //CRC neither sent nor read
+      buffer[4] = paged_crc_status(&cert_crc[ch], buffer[0]);
       mask = 0b0000011;
       break;
     case 1:
@@ -465,6 +495,9 @@ void cert_xmit(uint8_t ch, uint8_t page){
       source_ptr = (act_cert_xmit[ch]->t).EvUpdateTime;
       is_string = FALSE;
       break;
+    case CRC_PAGE:
+      paged_crc_fill_page(&cert_crc[ch], buffer);
+      break;
   }
   ///<ev_cert_xmit
 
@@ -474,6 +507,7 @@ void cert_xmit(uint8_t ch, uint8_t page){
   }
 
   invalidate_bytes_page(buffer, mask);
+  paged_crc_sent(&cert_crc[ch], page, buffer);
 
   LW(ch, l_u8, EvJ3072Page, page);
   LW(ch, l_u8, EvJ3072ByteA, buffer[0]);
@@ -583,7 +617,7 @@ bool cert_parse(uint8_t ch) {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == cert_pgs_to_read[ch]) && (LR(ch, l_u8, EvJ3072Page) == cert_last_pg[ch]))  {
+  if (paged_crc_cycle_complete(&cert_crc[ch], LR(ch, l_u8, EvJ3072Page), pgs_read[ch], cert_pgs_to_read[ch], cert_last_pg[ch]))  {
     temp_ptr = inact_cert_rcv[ch];            //swapcert rcv buffers
     inact_cert_rcv[ch] = act_cert_rcv[ch];
     act_cert_rcv[ch] = temp_ptr;
@@ -610,7 +644,7 @@ void cert_xmit(uint8_t ch, uint8_t page){
       buffer[1] = NUM_CERT_PGS2SND - 1U + CONTROL_PAGE_COUNTED;   //pages to be sent after the control page
       buffer[2] =  1; //first (non zero) page
       buffer[3] =  9; //last page
-      buffer[4] = 0x00; //CRC neither sent nor read
+      buffer[4] = paged_crc_status(&cert_crc[ch], buffer[0]);
       mask = 0b0000011;
       break;
     case 1:
@@ -683,6 +717,9 @@ void cert_xmit(uint8_t ch, uint8_t page){
       buffer[3] = ((act_cert_xmit[ch]->v).SeHV2TimeA >> 8) & 0xFF;
       mask = 0b0000111;
       break;
+    case CRC_PAGE:
+      paged_crc_fill_page(&cert_crc[ch], buffer);
+      break;
   }
   ///<se_cert_xmit
 
@@ -692,6 +729,7 @@ void cert_xmit(uint8_t ch, uint8_t page){
   }
 
   invalidate_bytes_page(buffer, mask);
+  paged_crc_sent(&cert_crc[ch], page, buffer);
 
   LW(ch, l_u8, SeJ3072Page, page);
   LW(ch, l_u8, SeJ3072ByteA, buffer[0]);

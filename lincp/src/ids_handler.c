@@ -5,6 +5,7 @@
 #include "lin-cp.h"
 #include "globals.h"
 #include "ids_handler.h"
+#include "paged_crc.h"
 #include "utils.h"
 #include "console.h"
 #include "hal.h"
@@ -61,6 +62,12 @@ const uint8_t data_pages_to_send[NUM_DATA_PGS2SND] = { 0, 98, 99, };
 ///<pgs_to_send
 
 static bool first_data[2] = {FALSE, FALSE};
+static paged_crc_t id_crc[2];   /* the CRC page of SeID and EvID, set up by ids_init() */
+#ifdef SEND_CRC_PAGES
+#define CRC_PGS2SND 1U          /* the CRC page follows the last page of a cycle (J3068/1 7.2.2.7, 7.2.4.1) */
+#else
+#define CRC_PGS2SND 0U
+#endif
 /* The page pointer of the stream this device sends (both stages). A restart (ids_init) sets it back to the control page, so the first cycle
    after a restart sends the pages its control page announces, from the first (J3068/1 7.2.2.4, 7.2.2.6; J3068 9.4.1.2, 9.4.1.3). */
 static uint8_t xmit_pgs_indx[2] = {0, 0};
@@ -183,6 +190,7 @@ void ids_init(uint8_t ch) {
   clear_data_rcv_buff(act_data_rcv[ch]);
   clear_data_rcv_buff(inact_data_rcv[ch]);
 
+  paged_crc_init(&id_crc[ch]);
   id_xmit(ch, 0); //preload the control page
 
 #ifdef EV_CONFIG
@@ -198,7 +206,6 @@ void ids_init(uint8_t ch) {
 #define RM_ID_STATUS(ch)           se_id_status[ch]
 #define READ_LC_PAGE_NUMBER(ch)    LR(ch, l_u8, EvIDPage)
 #define READ_RM_PAGE_NUMBER(ch)    LR(ch, l_u8, SeIDPage)
-#define READ_RM_BYTE_A(ch)         LR(ch, l_u8, SeIDByteA)
 
 #else
 
@@ -206,14 +213,37 @@ void ids_init(uint8_t ch) {
 #define RM_ID_STATUS(ch)           ev_id_status[ch]
 #define READ_LC_PAGE_NUMBER(ch)    LR(ch, l_u8, SeIDPage)
 #define READ_RM_PAGE_NUMBER(ch)    LR(ch, l_u8, EvIDPage)
-#define READ_RM_BYTE_A(ch)         LR(ch, l_u8, EvIDByteA)
 
 #endif
 
+static void read_rm_page(uint8_t ch, uint8_t *bytes) {   /* the seven data bytes of the page the other device sent last */
+#ifdef EV_CONFIG
+  bytes[0] = LR(ch, l_u8, SeIDByteA);
+  bytes[1] = LR(ch, l_u8, SeIDByteB);
+  bytes[2] = LR(ch, l_u8, SeIDByteC);
+  bytes[3] = LR(ch, l_u8, SeIDByteD);
+  bytes[4] = LR(ch, l_u8, SeIDByteE);
+  bytes[5] = LR(ch, l_u8, SeIDByteF);
+  bytes[6] = LR(ch, l_u8, SeIDByteG);
+#else
+  bytes[0] = LR(ch, l_u8, EvIDByteA);
+  bytes[1] = LR(ch, l_u8, EvIDByteB);
+  bytes[2] = LR(ch, l_u8, EvIDByteC);
+  bytes[3] = LR(ch, l_u8, EvIDByteD);
+  bytes[4] = LR(ch, l_u8, EvIDByteE);
+  bytes[5] = LR(ch, l_u8, EvIDByteF);
+  bytes[6] = LR(ch, l_u8, EvIDByteG);
+#endif
+}
+
 void on_id_frame_receipt(uint8_t ch)  {
+  uint8_t bytes[7];
+
+  read_rm_page(ch, bytes);
   if (READ_RM_PAGE_NUMBER(ch) == 0)  {   //make sure we are always reading the status
-    RM_ID_STATUS(ch) = READ_RM_BYTE_A(ch);
+    RM_ID_STATUS(ch) = bytes[0];
   }
+  paged_crc_received(&id_crc[ch], READ_RM_PAGE_NUMBER(ch), bytes);   /* in both stages, whatever this device still needs: EvCrcStatus and SeCrcStatus tell of the last cycle */
 
   if (LC_ID_STATUS(ch) == ID_INCOMPLETE && id_parse(ch)) {
     LC_ID_STATUS(ch) = ID_COMPLETE;
@@ -263,7 +293,7 @@ void on_id_frame_xmit(uint8_t ch) {
   void * _FAR_ temp_ptr;
 
   if (LC_ID_STATUS(ch) == ID_INCOMPLETE || LC_ID_STATUS(ch) == ID_COMPLETE) {
-    if (xmit_pgs_indx[ch] == NUM_ID_PGS2SND-1)  {
+    if (xmit_pgs_indx[ch] == NUM_ID_PGS2SND-1U+CRC_PGS2SND)  {
       xmit_pgs_indx[ch] = 0;
       temp_ptr = inact_ids_xmit[ch];            //swap id xmit buffers
       inact_ids_xmit[ch] = act_ids_xmit[ch];
@@ -272,7 +302,7 @@ void on_id_frame_xmit(uint8_t ch) {
     } else  {
       xmit_pgs_indx[ch]++;
     }
-    id_xmit(ch, id_pages_to_send[xmit_pgs_indx[ch]]);
+    id_xmit(ch, (xmit_pgs_indx[ch] == NUM_ID_PGS2SND) ? CRC_PAGE : id_pages_to_send[xmit_pgs_indx[ch]]);
   }
 
   if (LC_ID_STATUS(ch) == DATA ) {
@@ -281,7 +311,7 @@ void on_id_frame_xmit(uint8_t ch) {
       first_data[ch] = FALSE;
     } else  {
       //printf("Success!\n");
-      if (xmit_pgs_indx[ch] == NUM_DATA_PGS2SND-1)  {
+      if (xmit_pgs_indx[ch] == NUM_DATA_PGS2SND-1U+CRC_PGS2SND)  {
         xmit_pgs_indx[ch] = 0;
         temp_ptr = inact_data_xmit[ch];            //swap data xmit buffers
         inact_data_xmit[ch] = act_data_xmit[ch];
@@ -291,7 +321,7 @@ void on_id_frame_xmit(uint8_t ch) {
         xmit_pgs_indx[ch]++;
       }
     }
-    data_xmit(ch, data_pages_to_send[xmit_pgs_indx[ch]]);
+    data_xmit(ch, (xmit_pgs_indx[ch] == NUM_DATA_PGS2SND) ? CRC_PAGE : data_pages_to_send[xmit_pgs_indx[ch]]);
   }
 }
 
@@ -456,7 +486,7 @@ bool id_parse(uint8_t ch) {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == id_pgs_to_read[ch]) && (LR(ch, l_u8, SeIDPage) == id_last_pg[ch]))  {
+  if (paged_crc_cycle_complete(&id_crc[ch], LR(ch, l_u8, SeIDPage), pgs_read[ch], id_pgs_to_read[ch], id_last_pg[ch]))  {
     temp_ptr = inact_ids_rcv[ch];            //swap id rcv buffers
     inact_ids_rcv[ch] = act_ids_rcv[ch];
     act_ids_rcv[ch] = temp_ptr;
@@ -482,7 +512,7 @@ void id_xmit(uint8_t ch, uint8_t page){
       buffer[1] = NUM_ID_PGS2SND - 1U + CONTROL_PAGE_COUNTED;   //pages to be sent after the control page
       buffer[2] =  1; //first (non zero) page
       buffer[3] = 38; //last page
-      buffer[4] = 0x00; //CRC neither sent nor read
+      buffer[4] = paged_crc_status(&id_crc[ch], buffer[0]);
       mask = 0b0000011;
       break;
     case 1:
@@ -553,6 +583,9 @@ void id_xmit(uint8_t ch, uint8_t page){
     case 38:
       source_ptr = (uint8_t * _FAR_ ) (act_ids_xmit[ch]->s).EvManufacturer + 35;
       break;
+    case CRC_PAGE:
+      paged_crc_fill_page(&id_crc[ch], buffer);
+      break;
   }
   ///<ev_id_xmit
 
@@ -562,6 +595,7 @@ void id_xmit(uint8_t ch, uint8_t page){
   }
 
   invalidate_bytes_page(buffer, mask);
+  paged_crc_sent(&id_crc[ch], page, buffer);
 
 #ifdef __HIWARE__
 #pragma MESSAGE DISABLE C2705 
@@ -595,7 +629,7 @@ void data_xmit(uint8_t ch, uint8_t page) {
       buffer[1] = NUM_DATA_PGS2SND - 1U + CONTROL_PAGE_COUNTED;   //pages to be sent after the control page
       buffer[2] = 97; //first (non zero) page
       buffer[3] = 110; //last page
-      buffer[4] = 0x00; //CRC neither sent nor read
+      buffer[4] = paged_crc_status(&id_crc[ch], buffer[0]);
       mask = 0b0000011;
       break;
     case 97:
@@ -705,6 +739,9 @@ void data_xmit(uint8_t ch, uint8_t page) {
       buffer[5] = ((act_data_xmit[ch]->v).EvHVESSTemp) & 0xFF;
       mask = 0b0000001;
       break;
+    case CRC_PAGE:
+      paged_crc_fill_page(&id_crc[ch], buffer);
+      break;
   }
   ///<ev_data_xmit
 
@@ -713,6 +750,7 @@ void data_xmit(uint8_t ch, uint8_t page) {
   }
 
   invalidate_bytes_page(buffer, mask);
+  paged_crc_sent(&id_crc[ch], page, buffer);
 
 #ifdef __HIWARE__
 #pragma MESSAGE DISABLE C2705 
@@ -786,7 +824,7 @@ void data_parse(uint8_t ch)  {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == data_pgs_to_read[ch]) && (LR(ch, l_u8, SeIDPage) == data_last_pg[ch]))  {
+  if (paged_crc_cycle_complete(&id_crc[ch], LR(ch, l_u8, SeIDPage), pgs_read[ch], data_pgs_to_read[ch], data_last_pg[ch]))  {
     temp_ptr = inact_data_rcv[ch];           //swap data rcv buffers
     inact_data_rcv[ch] = act_data_rcv[ch];
     act_data_rcv[ch] = temp_ptr;
@@ -905,7 +943,7 @@ bool id_parse(uint8_t ch) {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == id_pgs_to_read[ch]) && (LR(ch, l_u8, EvIDPage) == id_last_pg[ch]))  {
+  if (paged_crc_cycle_complete(&id_crc[ch], LR(ch, l_u8, EvIDPage), pgs_read[ch], id_pgs_to_read[ch], id_last_pg[ch]))  {
     temp_ptr = inact_ids_rcv[ch];            //swap id rcv buffers
     inact_ids_rcv[ch] = act_ids_rcv[ch];
     act_ids_rcv[ch] = temp_ptr;
@@ -931,7 +969,7 @@ void id_xmit(uint8_t ch, uint8_t page){
       buffer[1] = NUM_ID_PGS2SND - 1U + CONTROL_PAGE_COUNTED;   //pages to be sent after the control page
       buffer[2] =  1; //first (non zero) page
       buffer[3] = 38; //last page
-      buffer[4] = 0x00; //CRC neither sent nor read
+      buffer[4] = paged_crc_status(&id_crc[ch], buffer[0]);
       mask = 0b0000011;
       break;
     case 1:
@@ -1050,6 +1088,9 @@ void id_xmit(uint8_t ch, uint8_t page){
     case 38:
       source_ptr = (uint8_t * _FAR_ ) (act_ids_xmit[ch]->s).SePublicName + 35;
       break;
+    case CRC_PAGE:
+      paged_crc_fill_page(&id_crc[ch], buffer);
+      break;
   }
   ///<se_id_xmit
 
@@ -1059,6 +1100,7 @@ void id_xmit(uint8_t ch, uint8_t page){
   }
 
   invalidate_bytes_page(buffer, mask);
+  paged_crc_sent(&id_crc[ch], page, buffer);
 
   LW(ch, l_u8, SeIDPage, page);
   LW(ch, l_u8, SeIDByteA, buffer[0]);
@@ -1086,7 +1128,7 @@ void data_xmit(uint8_t ch, uint8_t page) {
       buffer[1] = NUM_DATA_PGS2SND - 1U + CONTROL_PAGE_COUNTED;   //pages to be sent after the control page
       buffer[2] = 98; //first (non zero) page
       buffer[3] = 99; //last page
-      buffer[4] = 0x00; //CRC neither sent nor read
+      buffer[4] = paged_crc_status(&id_crc[ch], buffer[0]);
       mask = 0b0000011;
       break;
     case 98:
@@ -1105,6 +1147,9 @@ void data_xmit(uint8_t ch, uint8_t page) {
       buffer[5] = ((act_data_xmit[ch]->v).SeHVESSEnergyCalc >> 16) & 0xFF;
       mask = 0b0000001;
       break;
+    case CRC_PAGE:
+      paged_crc_fill_page(&id_crc[ch], buffer);
+      break;
   }
   ///<se_data_xmit
 
@@ -1113,6 +1158,7 @@ void data_xmit(uint8_t ch, uint8_t page) {
   }
 
   invalidate_bytes_page(buffer, mask);
+  paged_crc_sent(&id_crc[ch], page, buffer);
 
   LW(ch, l_u8, SeIDPage, page);
   LW(ch, l_u8, SeIDByteA, buffer[0]);
@@ -1265,7 +1311,7 @@ void data_parse(uint8_t ch)  {
     copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
   }
 
-  if ((pgs_read[ch] == data_pgs_to_read[ch]) && (LR(ch, l_u8, EvIDPage) == data_last_pg[ch]))  {
+  if (paged_crc_cycle_complete(&id_crc[ch], LR(ch, l_u8, EvIDPage), pgs_read[ch], data_pgs_to_read[ch], data_last_pg[ch]))  {
     temp_ptr = inact_data_rcv[ch];           //swap data rcv buffers
     inact_data_rcv[ch] = act_data_rcv[ch];
     act_data_rcv[ch] = temp_ptr;

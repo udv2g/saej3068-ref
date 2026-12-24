@@ -31,7 +31,7 @@ summarised and cited by clause number; some rows follow the standard's wording. 
 ## Requirements and their tests
 
 <!-- BEGIN GENERATED requirements (tools/gen_docs.py): do not edit by hand -->
-149 requirement rows are typed in `oracle/requirements.py`; 149 of them have at least one test. Statements are summaries, and some follow the standard's wording: the clause itself is what counts. *Evidence* says how the row is shown (the legend is under the table).
+160 requirement rows are typed in `oracle/requirements.py`; 160 of them have at least one test. Statements are summaries, and some follow the standard's wording: the clause itself is what counts. *Evidence* says how the row is shown (the legend is under the table).
 
 | Requirement | Kind | Statement (summary) | Tests that show it | Evidence |
 |---|---|---|---|---|
@@ -125,13 +125,24 @@ summarised and cited by clause number; some rows follow the standard's wording. 
 | J3068/1 7.2.2.6 | shall | ID pages are sent in order of page number within a cycle. | `pair/pair_main.c:sc_id_protocol` | 3 builds |
 | J3068/1 7.2.3.2 | shall | A device that has set ID_COMPLETE goes on to DATA once the other shows ID_COMPLETE or DATA; read as allowing the move in the same pass, so ID_COMPLETE need not be on the wire, and every receiver accepts DATA in its place (project decision, 2026-12-02). Never before the other shows ID_COMPLETE or DATA. | `pair/pair_main.c:sc_id_protocol` | 3 builds |
 | J3068/1 7.2.4.2 | shall | In the data stage a page that has been sent is sent in every later cycle. | `pair/pair_main.c:sc_id_protocol` | 3 builds |
-| J3068/1 7.3.1.2 | shall | The EV's CRC page is not sent unless it holds a valid CRC. | `pair/pair_main.c:sc_id_protocol` | vacuous: no CRC page is ever sent |
-| J3068/1 7.4.1.2 | shall | The SE's CRC page is not sent unless it holds a valid CRC. | `pair/pair_main.c:sc_id_protocol` | vacuous: no CRC page is ever sent |
-| J3068/2 8.1.1.1 | shall | The multiplexed exchange of the J3072 pages follows every requirement of J3068/1's exchange (certification for identification, SunSpec for data). | `pair/pair_main.c:sc_j3072_protocol` | 3 builds |
+| J3068/1 6.2.1 | fact | The EV's control page carries EvCrcStatus in byte E; its CRC page (251) carries EvCrc32 in bytes A to D, byte A the least significant. | `pair/pair_main.c:sc_crc_pages`; `test_paged_crc: PagedCrc.test_the_standards_example` | 3 builds, host |
+| J3068/1 6.2.4 | fact | The SE's control page carries SeCrcStatus in byte E; its CRC page (251) carries SeCrc32 in bytes A to D, byte A the least significant. | `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/1 7.2.2.7 | shall | A device that sends a CRC sends the CRC page (251) after the cycle's ID pages. | `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/1 7.3.1.1 | shall | The EV's CRC covers the page number and every data byte of the cycle's pages, in the order sent, without the control page. | `pair/pair_main.c:sc_crc_pages`; `test_paged_crc: PagedCrc.test_against_zlib`; `test_paged_crc: PagedCrc.test_the_standards_example` | 3 builds, host |
+| J3068/1 7.3.1.2 | shall | The EV's CRC page is not sent unless it holds a valid CRC. | `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/1 7.3.1.3 | shall | EvCrcStatus tells the SE whether the EV sends a CRC, whether it checks the SE's, and what the last check gave (values of 6.1.10). | `pair/pair_main.c:sc_crc_data_stage`; `pair/pair_main.c:sc_crc_faults`; `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/1 7.4.1.1 | shall | The SE's CRC covers the page number and every data byte of the cycle's pages, in the order sent, without the control page. | `pair/pair_main.c:sc_crc_pages`; `test_paged_crc: PagedCrc.test_against_zlib` | 3 builds, host |
+| J3068/1 7.4.1.2 | shall | The SE's CRC page is not sent unless it holds a valid CRC. | `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/1 7.4.1.3 | shall | SeCrcStatus tells the EV whether the SE sends a CRC, whether it checks the EV's, and what the last check gave (values of 6.1.63). | `pair/pair_main.c:sc_crc_data_stage`; `pair/pair_main.c:sc_crc_faults`; `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/2 8.1.1.1 | shall | The multiplexed exchange of the J3072 pages follows every requirement of J3068/1's exchange (certification for identification, SunSpec for data). | `pair/pair_main.c:sc_crc_faults`; `pair/pair_main.c:sc_j3072_protocol` | 3 builds |
 | J3068/2 8.4.1.1 | shall | EvJ3072 pages are not sent outside the stage they are defined for. | `pair/pair_main.c:sc_j3072_protocol` | 3 builds |
 | J3068/2 8.4.2.1 | shall | SeJ3072 pages are not sent outside the stage they are defined for. | `pair/pair_main.c:sc_j3072_protocol` | 3 builds |
-| J3068/2 8.2.2.2 | shall | The EvJ3072 CRC page is not sent unless it holds a valid CRC. | `pair/pair_main.c:sc_j3072_protocol` | vacuous: no CRC page is ever sent |
-| J3068/2 8.3.2.2 | shall | The SeJ3072 CRC page is not sent unless it holds a valid CRC. | `pair/pair_main.c:sc_j3072_protocol` | vacuous: no CRC page is ever sent |
+| J3068/2 8.2.2.1 | shall | The EvJ3072 CRC covers the page number and every data byte of the certification cycle's pages, in the order sent, without the control page. | `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/2 8.2.2.2 | shall | The EvJ3072 CRC page is not sent unless it holds a valid CRC. | `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/2 8.2.2.3 | shall | EvJ3072CrcStatus tells the SE whether the EV sends a CRC, whether it checks the SE's, and what the last check gave (values of 7.3.9). | `pair/pair_main.c:sc_crc_faults`; `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/2 8.3.2.1 | shall | The SeJ3072 CRC covers the page number and every data byte of the certification cycle's pages, in the order sent, without the control page. | `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/2 8.3.2.2 | shall | The SeJ3072 CRC page is not sent unless it holds a valid CRC. | `pair/pair_main.c:sc_crc_pages` | 3 builds |
+| J3068/2 8.3.2.3 | shall | SeJ3072CrcStatus tells the EV whether the SE sends a CRC, whether it checks the EV's, and what the last check gave (values of 7.3.38). | `pair/pair_main.c:sc_crc_faults`; `pair/pair_main.c:sc_crc_pages` | 3 builds |
 | J3068 10.5.1.1 | shall | When the SE's control power fails during charging and the EV sees CP level 0 with the proximity circuit connected, the EV prepares to restart; when CP is not 0 again it wakes and proceeds as in 9.4. | `pair/pair_main.c:sc_se_power_outage` | 3 builds |
 | J3068 9.6.2.3 | shall | The SE's Complete follows the EV's: only when it has received all of the EV's Init frames and sees EvStatusInit = Complete does the SE run its compatibility check (nominal voltages against the EV's range, its maximum currents against EvMinCurrentX, frequencies; an SE with a socket-outlet also the plug's coding), and it writes SeStatusInit = Complete once the check passes. | `pair/pair_main.c:sc_init_handshake`; `pair/pair_main.c:sc_init_outcome`; `test_pair_bench: PairBenchInitMatrix.test_init_matrix` | 3 builds |
 | J3068 9.6.3.1 | shall | The EV writes EvStatusInit = Complete only after it has verified that the EV and the SE are compatible. | `pair/pair_main.c:sc_init_handshake`; `pair/pair_main.c:sc_init_outcome`; `test_pair_bench: PairBenchInitMatrix.test_init_matrix` | 3 builds |
@@ -177,7 +188,7 @@ summarised and cited by clause number; some rows follow the standard's wording. 
 | J3068 9.7.2.2 | shall | An EV that wants AC voltage writes EvStatusOp = Permit_V. | `pair/pair_main.c:sc_status_signals` | 3 builds |
 | J3068 9.7.2.3 | shall | An SE that is willing to supply AC voltage writes SeStatusOp = Permit_V. | `pair/pair_main.c:sc_status_signals` | 3 builds |
 | J3068 9.7.3.1 | shall | While the contactor is closed the SE writes SeAvailableCurrentX, the largest load current the EV may draw (constant or varying). | `pair/pair_main.c:sc_current_signals` | 3 builds |
-| J3068/1 7.2.3.1 | shall | A device sets ID_COMPLETE once it holds the identification it needs from the other (here: one whole cycle of the other's ID pages). | `pair/pair_main.c:sc_id_protocol` | 3 builds |
+| J3068/1 7.2.3.1 | shall | A device sets ID_COMPLETE once it holds the identification it needs from the other (here: one whole cycle of the other's ID pages). | `pair/pair_main.c:sc_crc_faults`; `pair/pair_main.c:sc_id_protocol` | 3 builds |
 | J3068 9.7.3.4 | shall | The EV draws no more than the coupler's current coding shows, unless the connection types rule out an EV cable assembly and a dumb adapter (the 32 A and 63 A / 70 A codings: 'or higher if permitted by LIN signals', Table 10). | `pair/pair_main.c:sc_coding_tracks`; `pair/pair_main.c:sc_current_coding`; `pair/pair_main.c:sc_j1772_proximity`; `pair/pair_main.c:sc_plug_codings` | 3 builds |
 | J3068 9.7.3.5 | shall | The SE offers no more than its connector's current coding shows, unless it is case C and the connection types rule out a dumb adapter. | `pair/pair_main.c:sc_coding_tracks`; `pair/pair_main.c:sc_current_coding`; `pair/pair_main.c:sc_plug_codings`; `pair/pair_main.c:sc_pwm_duty_cap`; `pair/pair_main.c:sc_se_limits_below_ev_minimum` | 3 builds |
 | J3068 10.4.1 | may | An EV whose Initialization fails may request a restart (10.2.1), for a limited number of retries. | `pair/pair_main.c:sc_ev_init_failure_retries` | variant only |
@@ -204,11 +215,11 @@ summarised and cited by clause number; some rows follow the standard's wording. 
 <!-- BEGIN GENERATED coverage (tools/gen_docs.py): do not edit by hand -->
 The three standards number their requirements at the fourth level: 204 in J3068, 50 in J3068/1, 79 in J3068/2, 333 in all. J3068/1's own index lists 47: it leaves out 5.1.2.1, 5.1.6.1 and 7.2.3.1, which its body numbers.
 
-The table has rows for 113 of them (J3068 96, J3068/1 8, J3068/2 9), and 36 more rows for tables and clauses without a number. `tools/req_gaps.py` lists, from the standards' text in `std/`, every numbered requirement without a row, by clause number (its output is not published: the standards are not distributed).
+The table has rows for 122 of them (J3068 96, J3068/1 13, J3068/2 13), and 38 more rows for tables and clauses without a number. `tools/req_gaps.py` lists, from the standards' text in `std/`, every numbered requirement without a row, by clause number (its output is not published: the standards are not distributed).
 <!-- END GENERATED coverage -->
 
 Whole areas have no row: the couplers, wiring and circuits of J3068 clauses 5 to 7; J3068/2 power control, V2X and the SunSpec tunnel (clauses 9
-to 11, but for 9.5.2.1: the EV offers no mode); the CRC of the paged exchanges; LIN sleep and wake-up; PWM-only charging (but for the time of the fallback, 9.5.2.2); the second channel; the inlet lock; the cable assembly as a LIN
+to 11, but for 9.5.2.1: the EV offers no mode); LIN sleep and wake-up; PWM-only charging (but for the time of the fallback, 9.5.2.2); the second channel; the inlet lock; the cable assembly as a LIN
 node (CaProperties).
 
 ## Known deviations
@@ -231,7 +242,6 @@ reaches the case), it is listed here, as the code is today. Each is a known item
 | Clause | What the code does | Why the bench does not show it |
 |---|---|---|
 | J3068 10.1 | The SE never runs the go-to-sleep schedule: the state machine has its states, but nothing selects them. | LIN sleep was not carried over; no scenario puts the SE to sleep. |
-| J3068/1 7.3, 7.4; J3068/2 8.2, 8.3 | No CRC page is sent or read in the identification, data and certification exchanges: every CrcStatus says no CRC was sent or read. The rows on the CRC page (J3068/1 7.3.1.2, 7.4.1.2; J3068/2 8.2.2.2, 8.3.2.2) hold only because no CRC page is ever sent. | Not implemented. |
 <!-- END GENERATED non-conformances -->
 
 ## Readings of the standard
@@ -244,6 +254,13 @@ behaviour.
 | Clause | The question | This implementation | Shown by |
 |---|---|---|---|
 | J3068/1 6.1.45, 7.2.2.4, 7.2.3.1; J3068/2 7.3.12 | Does the page count on the control page include the control page itself? | No. Senders announce only the pages after the control page (EV 22, 12, 11; SE 38, 2, 9). Receivers complete only on exactly that many; there is no dual acceptance (project decision, 2026-11-29) | `id_protocol`, `j3072_protocol`, `data_values` |
+| J3068/1 7.2.2.7, 7.2.3.1, 6.1.36, 6.1.45 | Are the CRC page's number and presence part of the page count and of the last page on the control page? | No. Both speak of the ID (or data) pages and end at 250, and the CRC page is 251 and comes after them. A cycle announces the same count with and without a CRC (proposed 2026-12-24, not decided yet) | `id_protocol`, `crc_pages` |
+| J3068/1 7.3.1.1, 7.4.1.1, 6.1.10; J3068/2 8.2.2.1, 8.3.2.1 | The CRC covers the pages "transmitted in the stage": of the whole stage so far, or of one cycle? | Of one cycle: 6.1.10 compares the data and the CRC of the last cycle, and the example has one cycle's pages (proposed 2026-12-24, not decided yet) | `crc_pages` |
+| J3068/1 7.2.3.1, 7.2.4.1, 6.1.10 | What does a receiver do when the CRC does not match? The clause only says that such a cycle does not complete the identification | It reports the mismatch in its CrcStatus, takes nothing from the cycle and waits for the next one, without a limit. In the data stage the application keeps the values of the last cycle that matched. Charging does not depend on it (proposed 2026-12-24, not decided yet) | `crc_faults`, `crc_data_stage` |
+| J3068/1 7.2.3.1, 6.1.10, 6.1.63 | What if the other device sends no CRC? | Its control page says so (high nibble other than 1). A cycle then completes with its last page, as without this function, and this device's CrcStatus says that it checks none (low nibble 0). A page 251 that is not announced is ignored (proposed 2026-12-24, not decided yet) | `crc_faults`, `crc_pages` |
+| J3068/1 3.13, 7.2.3.1, 6.1.10 | What if a CRC page is announced and does not arrive? | The cycle is not complete, so nothing is taken from it, and CrcStatus keeps what the last complete cycle gave (F before the first) (proposed 2026-12-24, not decided yet) | `crc_faults` |
+| J3068/2 7.3.8, 7.3.37, Tables 7 and 10 | In which order do the four bytes of the certification stage's CRC travel? | Byte A is the least significant, as J3068/1 6.2 has it for EvCrc32 and SeCrc32 (proposed 2026-12-24, not decided yet) | `crc_pages` |
+| J3068/2 6.1.5, 6.1.12; 8.2.2, 8.3.2 | The page signals' tables reserve the numbers from 8 (EV) and 5 (SE) to 253, to be ignored, but the certification pages go further and the CRC page is 251 | The certification clauses and Tables 7 to 11 apply (proposed 2026-12-24, not decided yet) | `crc_pages`, `j3072_pages_on_wire` |
 | J3068/1 7.2.3.2; J3068/2 8.1.1.1 | Must ID_COMPLETE appear on the wire before a device moves to DATA? | No. A device that has set ID_COMPLETE moves to DATA as soon as the other side shows ID_COMPLETE or DATA, even in the same pass, and every receiver accepts DATA in place of ID_COMPLETE. A device never moves before the other side shows one of the two (project decision, 2026-12-02) | `id_protocol`, `j3072_protocol` |
 | J3068 9.5.2.1 | Must the SE wait for EvStatusVer = Incomplete before it completes the selection? | No. The literal wait is read as an error in the text. The SE accepts EvStatusVer = Complete together with a valid EvSelectedVersion (project decision, 2026-11-25) | `signal_values`, `watchdog_reset_se` |
 | J3068 10.2.2.3 | When does the EV's restart on SeSelectedVersion = Not Available apply? | Only during Initialization and Operation: the clause sits in 10.2, intentional restarts during those phases. During version selection, a restart by the SE looks to the EV like a new plug-in (project decision, 2026-11-25) | `ev_restarts_on_se_not_available` |
@@ -274,6 +291,7 @@ does. Each is a constant or a configuration option, so a product can choose diff
 | J3068 9.7.2.6 | the length of the CP level-9 glitch filter | 1 s, the longest Tglitch allows (`T_GLITCH`) |
 | J3068 9.7.3.5, Table 10 | the PWM duty above 80 A | the SE's PWM never signals more than 80 A (`PWM_MAX_AMPS`) |
 | J3068 8.3.9, 9.6.2.5 | an SE limit of the cable or connector (heat) below EvMinCurrentX | offered as it is, unless the EV reports a fixed load (info code 0x25); then the SE stops as in 9.7.5.1 and resumes when the limit allows the minimum (`lincp_se_set_safety_limit`) |
+| J3068/1 7.2.2.7, 6.1.9; J3068/2 8.2.2 | whether a device sends a CRC, and whether it checks the other's | it sends one in every cycle of every stage that has one (a build option, `SEND_CRC_PAGES`, on by default), and checks every CRC the other device announces |
 | J3068 8.3.12.3, 8.3.26.2 | the single-phase unit | a build option (`SINGLE_PHASE`): the SE supplies contact 1 only, the EV draws single-phase only ([CONFIGURATION.md](CONFIGURATION.md)) |
 
 ## Reproducing the evidence

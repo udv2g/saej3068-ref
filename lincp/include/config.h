@@ -67,6 +67,10 @@
 //#define SUPPORTED_PVERSIONS   //3068/null only
 /*Protocol Versions>*/
 
+#define SEND_CRC_PAGES                          /* close every cycle of the paged exchanges (SeID/EvID, SeJ3072/EvJ3072) with the CRC page (J3068/1 7.2.2.7, 7.2.4.1). The
+                                                   standard makes it optional; a peer that ignores page 251 is not disturbed by it. Without it none is sent. A CRC the other device
+                                                   sends is checked either way. */
+
 //Connection Types
 #define CONNTP_EV_CASE_A      0
 #define CONNTP_SE_OUTLET      0

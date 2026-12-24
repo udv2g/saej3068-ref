@@ -181,10 +181,6 @@ VACUOUS = {
     "J3068 8.3.10.2": "every run's EV wires every contact",
     "J3068 8.3.11.2": "every run's EV wires every contact",
     "J3068 8.3.28.1": "no run has an SE that supplies contact 1 only",
-    "J3068/1 7.3.1.2": "no CRC page is ever sent",
-    "J3068/1 7.4.1.2": "no CRC page is ever sent",
-    "J3068/2 8.2.2.2": "no CRC page is ever sent",
-    "J3068/2 8.3.2.2": "no CRC page is ever sent",
 }
 # Rows whose scenario runs on the three default builds, but whose check only runs for a contact that is not wired: every contact is wired in the
 # default builds, so the variant single_phase_configuration (contacts 1 and 4 only) is what shows them.
@@ -417,7 +413,7 @@ def gen_status():
              "| Host tests | %d tests. With the manuals' text and the standards' PDFs in `std/` they pass%s; on a fresh clone %d skip ([why](docs/TESTING.md#inputs-that-are-not-in-the-tree)). %s |"
              % (test_count(), "".join(", except %d %s" % (k, why) for k, why in st.get("fresh_clone_failures", [])), skips, st["platforms"]),
              "| Pair bench | %d scenarios: %s; %d variants of the layer. The bench shows %d deviation from the standard ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)); "
-             "%d known non-conformances it cannot show are listed there too ([list](docs/CONFORMANCE.md#known-non-conformances)) |" % (n_scen, scen, len(tpb.VARIANTS), devs, ncs),
+             "%d known non-conformance%s it cannot show %s listed there too ([list](docs/CONFORMANCE.md#known-non-conformances)) |" % (n_scen, scen, len(tpb.VARIANTS), devs, ncs, "" if ncs == 1 else "s", "is" if ncs == 1 else "are"),
              "| Requirements | %d rows in `oracle/requirements.py` (%s), each with at least one test. They cover %d of the %d requirements the three standards number (%s); "
              "the other %d rows are tables and clauses without a number. Each row's evidence is in [CONFORMANCE](docs/CONFORMANCE.md) |"
              % (len(reqs), ", ".join("%d %s" % (kinds[k], {"fact": "table facts"}.get(k, k)) for k in ("shall", "may", "fact") if k in kinds), with_row, total,

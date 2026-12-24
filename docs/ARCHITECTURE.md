@@ -124,7 +124,8 @@ sequenceDiagram
 | version selection, Init, Op, their time-outs, restarts, TnoLIN | `lin-cp.c` (`DetermineLINCPState`, `InitChecks`, `verify_comm_ver`) |
 | the version list pages | `protocol_version_handler.c` |
 | what the SE offers: ratings, current coding, safety limits, energy management, the PWM duty | `evse_smarts.c` |
-| J3068/1 identification and data pages (control page, ID pages, CRC page, data stage) | `ids_handler.c` |
+| J3068/1 identification and data pages (control page, ID pages, data stage) | `ids_handler.c` |
+| the CRC page that closes each cycle of the paged exchanges, sent and checked | `paged_crc.c` |
 | J3068/2 certification and SunSpec pages | `j3072_handler.c` |
 | information code lists (SeInfoList, EvInfoList) | `info_code_handler.c`, `info_codes.h`, `InfoCodeStrings.h` |
 | the inlet lock (EV) | `lock.c` |
@@ -221,7 +222,7 @@ and compile, but the generated LIN configuration's second interface is inert (`i
 * The PWM-only charging mode (`PWM_CHARGE_ENABLE`) is compiled out; the tests cover LIN-CP, and of PWM only the time of the fallback (J3068 9.5.2.2).
 * No load-current measurement reaches the application (the seam has none), which is why one deviation stays open
   ([CONFORMANCE.md](CONFORMANCE.md)).
-* J3068/2 power control and grid codes, the SunSpec tunnel, the CRC pages of the paged exchanges, and LIN sleep and wake-up are not implemented
+* J3068/2 power control and grid codes, the SunSpec tunnel, and LIN sleep and wake-up are not implemented
   ([CONFORMANCE.md](CONFORMANCE.md#known-non-conformances)).
 * No product interface beyond the console and the few calls of `lincp.h` (`lincp_ev_current_limit`, `lincp_se_set_connector_coding`, ...).
 

@@ -8,7 +8,7 @@ S12G family reference manual and the S12 CPU reference manual; no vendor start-u
 is described in [docs/BUILDING.md](../../docs/BUILDING.md); this page is what the port does and why.
 
 <!-- BEGIN GENERATED g96-status (tools/gen_docs.py): do not edit by hand -->
-**Status on 2026-12-23.** Never run on a board; it is host-tested (its HAL on a register file, its LIN glue through the whole pair bench on the part's model). Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-11-25, and again on 2026-12-23 with the firmware sources of commit `d5b4480`: 0 errors, no initialised data, build gate passed. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
+**Status on 2026-12-24.** Never run on a board; it is host-tested (its HAL on a register file, its LIN glue through the whole pair bench on the part's model). Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-11-25, and again on 2026-12-23 with the firmware sources of commit `d5b4480`: 0 errors, no initialised data, build gate passed. The CRC pages of 2026-12-24 have not been built with it. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
 <!-- END GENERATED g96-status -->
 
 ## Files

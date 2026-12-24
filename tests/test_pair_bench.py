@@ -108,9 +108,10 @@ SCENARIOS = [(n, n, ()) for n in ("session", "se_starts_ver_in_time", "ev_ready_
                                   "schedule_frames", "ev_no_headers_s2_closed", "se_no_responses_contactor_closed", "se_no_responses_contactor_open", "se_silent_ev_from_plug_in",
                                   "ev_no_headers_s2_open", "cp_level_12_while_charging", "cp_level_0_while_charging", "identity_arrives", "checksum_faults",
                                   "se_restarts_on_ev_not_available", "se_init_restart_storm", "ev_restarts_on_se_not_available", "closing_times", "ev_stops_and_resumes", "se_stops",
-                                  "j3072_times", "no_power_control_offered", "info_code_pages", "cp_glitch_is_ignored", "cp_level_9_stays", "schedule_repetition", "id_protocol", "id_content", "data_values", "data_pages_on_wire", "current_signals", "current_adaptation", "se_ramp_down", "se_resumes_during_ramp_down", "se_fault_stop", "se_keeps_ev_minimum", "ev_ramp_down", "session_end_by_user", "j3068_2_values", "j3072_pages_on_wire", "j3072_protocol", "se_power_outage", "replug", "signal_values", "init_handshake", "op_frames_by_version", "init_values_are_valid",
+                                  "j3072_times", "no_power_control_offered", "info_code_pages", "cp_glitch_is_ignored", "cp_level_9_stays", "schedule_repetition", "id_protocol", "crc_pages", "crc_data_stage", "id_content", "data_values", "data_pages_on_wire", "current_signals", "current_adaptation", "se_ramp_down", "se_resumes_during_ramp_down", "se_fault_stop", "se_keeps_ev_minimum", "ev_ramp_down", "session_end_by_user", "j3068_2_values", "j3072_pages_on_wire", "j3072_protocol", "se_power_outage", "replug", "signal_values", "init_handshake", "op_frames_by_version", "init_values_are_valid",
                                   "driver_counters", "console_commands")]
-SCENARIOS += [("current_coding_types_match", "current_coding", (48,)), ("coding_tracks_types_match", "coding_tracks", (48,)), ("plug_codings_reference", "plug_codings", (48,)), ("pwm_duty_cap_reference", "pwm_duty_cap", (32,)), ("ver_outcome_nominal", "ver_outcome", (0,)), ("init_outcome_nominal", "init_outcome", (0,)),
+SCENARIOS += [("crc_wrong", "crc_faults", (1,)), ("crc_page_missing", "crc_faults", (2,)), ("crc_damaged_page", "crc_faults", (3,)), ("crc_never_sent", "crc_faults", (4,)),
+              ("current_coding_types_match", "current_coding", (48,)), ("coding_tracks_types_match", "coding_tracks", (48,)), ("plug_codings_reference", "plug_codings", (48,)), ("pwm_duty_cap_reference", "pwm_duty_cap", (32,)), ("ver_outcome_nominal", "ver_outcome", (0,)), ("init_outcome_nominal", "init_outcome", (0,)),
               ("rti_pass_0", "rti_pass_budget", (0,)), ("rti_pass_200", "rti_pass_budget", (200,)), ("rti_pass_400", "rti_pass_budget", (400,)),
               ("bus_fuzz_1", "bus_fuzz", (1,)), ("bus_fuzz_2", "bus_fuzz", (2,)), ("bus_fuzz_3", "bus_fuzz", (3,))]
 
@@ -290,6 +291,22 @@ VARIANTS = [
     # the single-phase configuration (SINGLE_PHASE in config.h, a configuration option: project decision, 2026-12-02): 8.3.12.3, the contacts the EV does not wire read zero
     # (changed 2026-12-02); before, they showed Not Available
     ("single_phase_configuration", [("include/config.h", "//#define SINGLE_PHASE\n", "#define SINGLE_PHASE\n")], "current_signals", (), ("pass", None)),
+    # the CRC page of the paged exchanges: a device that sends none (SEND_CRC_PAGES off in the EV, in the SE, in both); then the CRC made wrong in ways both sides share, so that they
+    # agree with each other and only the bench's own CRC shows it; then a receiver that does not look at the result, and a page count that includes the CRC page
+    ("ev_sends_no_crc", [("include/config.h", "#define SEND_CRC_PAGES ", "#ifndef EV_CONFIG\n#define SEND_CRC_PAGES\n#endif\n")], "crc_pages", (1,), ("pass", None)),
+    ("se_sends_no_crc", [("include/config.h", "#define SEND_CRC_PAGES ", "#ifdef EV_CONFIG\n#define SEND_CRC_PAGES\n#endif\n")], "crc_pages", (2,), ("pass", None)),
+    ("no_device_sends_a_crc", [("include/config.h", "#define SEND_CRC_PAGES ", "")], "crc_pages", (3,), ("pass", None)),
+    ("crc_without_the_page_number", [("src/paged_crc.c", "  crc = crc_byte(crc, page);\n", "  (void)page;\n")], "crc_pages", (), ("fail", "do not carry the CRC-32")),
+    ("crc_most_significant_byte_first", [("src/paged_crc.c", "    bytes[i] = (uint8_t)crc;\n", "    bytes[3U - i] = (uint8_t)crc;\n"),
+                                         ("src/paged_crc.c", "((uint32_t)bytes[3] << 24) | ((uint32_t)bytes[2] << 16) | ((uint32_t)bytes[1] << 8) | (uint32_t)bytes[0]",
+                                          "((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) | ((uint32_t)bytes[2] << 8) | (uint32_t)bytes[3]")],
+     "crc_pages", (), ("fail", "do not carry the CRC-32")),
+    ("crc_status_of_the_stage_before", [("src/paged_crc.c", "  if (p->peer_sends && p->rx_stage != stage_of(id_status)) found = CRC_STATUS_NO_CYCLE;\n", "  (void)id_status;\n")],
+     "crc_pages", (), ("fail", "in the same stage")),
+    ("crc_result_not_used", [("src/paged_crc.c", "page == CRC_PAGE && p->rx_status == CRC_STATUS_MATCH &&", "page == CRC_PAGE &&")], "crc_faults", (1,), ("fail", "as complete")),
+    ("crc_mismatch_in_the_data_stage_used", [("src/paged_crc.c", "page == CRC_PAGE && p->rx_status == CRC_STATUS_MATCH &&", "page == CRC_PAGE &&")], "crc_data_stage", (), ("fail", "took values from cycles")),
+    ("se_counts_the_crc_page", [("src/ids_handler.c", "      buffer[0] = se_id_status[ch];\n      buffer[1] = NUM_ID_PGS2SND - 1U + CONTROL_PAGE_COUNTED;", "      buffer[0] = se_id_status[ch];\n      buffer[1] = NUM_ID_PGS2SND + CONTROL_PAGE_COUNTED;")],
+     "id_protocol", (), ("fail", "NumIDPages is not the number")),
     # a peer whose answer the standard has a rule for
     ("ev_selects_a_version_the_se_lacks", [("src/protocol_version_handler.c", "      chosen_pver = pversions_list[i];", "      chosen_pver = 7;")],
      "ver_outcome", (3,), ("pass", None)),

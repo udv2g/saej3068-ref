@@ -92,6 +92,7 @@ taken out again by a public variant of `tests/test_pair_bench.py`:
 | J3068 10.3.2.1, 9.4.1.2 | the SE holds SeStatusVer = Error for 2 s, then restarts the control sequence (2026-12-21) |
 | J3068/2 9.5.2.1, 6.1.8 | the EV offers no power-control mode and no unit scheme, because it operates none (2026-12-23) |
 | J3068/2 7.3.2, 7.3.16, 7.3.49 | the three times of the certification pages are 56-bit numbers from the port (`hal_certification_time()`), not text (2026-12-23) |
+| J3068/1 7.2.2.7, 7.2.3.1, 7.3.1, 7.4.1; J3068/2 8.2.2, 8.3.2 | every cycle of the paged exchanges ends with a CRC page, and a cycle whose announced CRC does not match, or does not arrive, is not used; before, none was sent or read (2026-12-24) |
 | J3068 9.5.2.2 | with `PWM_CHARGE_ENABLE`, the SE falls back to PWM 1.4 s after its first header, not 2.0 s (2026-12-23) |
 
 ## Version 1 after 83b9ff0
