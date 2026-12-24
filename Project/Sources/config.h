@@ -140,8 +140,6 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
 #define SE_MAX_CURRENT_N 48
 #define SE_CONNTP CONNTP_TYPE_1
 
-//SE current is capped to EV_MAX_CURRENT_L in DetermineEvMaxC.  FIXME
-
 //EV settings
 #define EV_FREQUENCIES FiftyOrSixtyHz
 #define EV_MAX_VOLTAGE_LL 4800

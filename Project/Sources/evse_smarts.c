@@ -20,8 +20,6 @@ void evse_set_c(struct evse_state_t *evse_state, three_phase_currents_t current)
   // clang-format on
 
   evse_state->set_c = DetermineEvMaxC(evse_state->ch, current); //Cap set_c to highest allowed value
-
-  evse_state->set_c = current;
   evse_state->duty  = amps2duty(evse_state->set_c.pwm);
   //(void)SendStatusMessage();
 

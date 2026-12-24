@@ -900,8 +900,8 @@ void SetEvseState(uint8_t ch, EVSE_STATE newState) {
       (void)0; //make the thing happy
       break;
 
-    case EVSE_LR:
-      evse_init_current(&(evse_state[ch]));
+    case EVSE_LR:   //the current setting stays as it was last set (R#:9.7.3.1, R#:9.7.3.2)
+      (void)0;
       break;
 
     case EVSE_F0:
@@ -1096,8 +1096,10 @@ three_phase_currents_t DetermineEvMaxC(uint8_t ch, three_phase_currents_t evse_m
 
 #endif
 
+#ifdef EV_CONFIG //the SE's own maximum is applied in evse_set_c
   // Take the min of the EV_MAX_CURRENT_L and cordset_max_c
   if (EV_MAX_CURRENT_L < cordset_max_c) cordset_max_c = EV_MAX_CURRENT_L;
+#endif
 
   if (cordset_max_c < evse_max_c.pwm) evse_max_c.pwm = cordset_max_c;
   if (cordset_max_c < evse_max_c.C1_L1) evse_max_c.C1_L1 = cordset_max_c;

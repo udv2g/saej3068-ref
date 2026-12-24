@@ -802,6 +802,13 @@ void ReadEvStatus(uint8_t ch) {
   EvStatusFrame[ch] = Received; // No other frames use "Received" value, they use "Compatible" or "Incompatible" instead
 }
 
+// The current to offer on one contact: the setting, raised to the EV's minimum if it lies between 0 and that (R#:9.6.2.5), and
+// never above the SE's maximum.  An EV minimum that is Not Available or reserved raises nothing (R#:8.3.21.1).
+static uint8_t OfferedAmps(uint8_t set_c, uint8_t ev_min, uint8_t se_max) {
+  if ((ev_min <= MaxValidCurrent) && (set_c > 0) && (set_c < ev_min)) set_c = ev_min;
+  return (set_c > se_max) ? se_max : set_c;
+}
+
 void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessage) {
   bool ev_limits_read;
   //PrintConsoleHex(SchedulePicker);
@@ -1069,10 +1076,10 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
           SchedulePicker[ch] = StartVer; // Restart if EvSelectedVersion or EvStatus has changed
         }
         LINPermitVoltage[ch] = (LR(ch, l_u8, EvStatusOp_EvStatus) == Permit_V); // = 1 when contactor closure is allowed
-        LW(ch, l_u8, SeAvailableCurrentL1, (((evse_state[ch].set_c.C1_L1 > 0) && (evse_state[ch].set_c.C1_L1 < EvMinAmpsL1[ch])) ? EvMinAmpsL1[ch] : evse_state[ch].set_c.C1_L1));  //R#:9.6.2.5, any value between 0 and MinAmps must be MinAmps
-        LW(ch, l_u8, SeAvailableCurrentL2, SP((((evse_state[ch].set_c.C2_L2 > 0) && (evse_state[ch].set_c.C2_L2 < EvMinAmpsL2[ch])) ? EvMinAmpsL2[ch] : evse_state[ch].set_c.C2_L2), NotAvail_8bit));
-        LW(ch, l_u8, SeAvailableCurrentL3, SP((((evse_state[ch].set_c.C3_L3 > 0) && (evse_state[ch].set_c.C3_L3 < EvMinAmpsL3[ch])) ? EvMinAmpsL3[ch] : evse_state[ch].set_c.C3_L3), NotAvail_8bit));
-        LW(ch, l_u8, SeAvailableCurrentN, (((evse_state[ch].set_c.C4_N > 0) && (evse_state[ch].set_c.C4_N < EvMinAmpsL1[ch])) ? EvMinAmpsL1[ch] : evse_state[ch].set_c.C4_N));     //Not having EvMinAmpsN is kind of a problem, this is the only solution for 1p and seems reasonable for 3p
+        LW(ch, l_u8, SeAvailableCurrentL1, OfferedAmps(evse_state[ch].set_c.C1_L1, EvMinAmpsL1[ch], SeMaxAmpsL1[ch]));  //R#:9.6.2.5, any value between 0 and MinAmps must be MinAmps
+        LW(ch, l_u8, SeAvailableCurrentL2, SP(OfferedAmps(evse_state[ch].set_c.C2_L2, EvMinAmpsL2[ch], SeMaxAmpsL2[ch]), NotAvail_8bit));
+        LW(ch, l_u8, SeAvailableCurrentL3, SP(OfferedAmps(evse_state[ch].set_c.C3_L3, EvMinAmpsL3[ch], SeMaxAmpsL3[ch]), NotAvail_8bit));
+        LW(ch, l_u8, SeAvailableCurrentN, OfferedAmps(evse_state[ch].set_c.C4_N, EvMinAmpsL1[ch], SeMaxAmpsN[ch]));     //Not having EvMinAmpsN is kind of a problem, this is the only solution for 1p and seems reasonable for 3p
       }
       break;
     case StartSleep:
