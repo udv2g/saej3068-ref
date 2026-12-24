@@ -213,6 +213,8 @@ void on_j3072_frame_xmit(uint8_t ch) {
   static uint8_t xmit_pgs_indx[2] = {0, 0};
   void* temp_ptr;
 
+  if (READ_LC_PAGE_NUMBER(ch) == 0) xmit_pgs_indx[ch] = 0;   //the control page was sent: j3072_init() has begun a new cycle, or it is the end of one
+
   if (LC_J3072_STATUS(ch) == CERT_INCOMPLETE || LC_J3072_STATUS(ch) == CERT_COMPLETE) {
     if (xmit_pgs_indx[ch] == NUM_CERT_PGS2SND-1)  {
       xmit_pgs_indx[ch] = 0;

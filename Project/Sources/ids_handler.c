@@ -270,6 +270,8 @@ void on_id_frame_xmit(uint8_t ch) {
   static uint8_t xmit_pgs_indx[2] = {0, 0};
   void * _FAR_ temp_ptr;
 
+  if (READ_LC_PAGE_NUMBER(ch) == 0) xmit_pgs_indx[ch] = 0;   //the control page was sent: ids_init() has begun a new cycle, or it is the end of one
+
   if (LC_ID_STATUS(ch) == ID_INCOMPLETE || LC_ID_STATUS(ch) == ID_COMPLETE) {
     if (xmit_pgs_indx[ch] == NUM_ID_PGS2SND-1)  {
       xmit_pgs_indx[ch] = 0;

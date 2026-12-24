@@ -217,6 +217,8 @@ void InitializeLINvariables(uint8_t ch) {
   { SeSupportedVersion[i] == 255;
   } */
 
+  LFC(ch, EvID);         //a page sent before the restart must not move the new cycle on
+  LFC(ch, EvJ3072);
   ids_init(ch);
   j3072_init(ch);
 }
@@ -669,6 +671,8 @@ void InitializeLINvariables(uint8_t ch) {
   LW(ch, l_u8, SePwrCtrlAuth, PCAUTH_NONE);
   LW(ch, l_u8, SeTimeStamp, 0xFF);
 
+  LFC(ch, SeID);         //a page sent before the restart must not move the new cycle on
+  LFC(ch, SeJ3072);
   ids_init(ch);
   j3072_init(ch);
 
