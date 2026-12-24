@@ -14,6 +14,14 @@
 
 static uint8_t timeoutcounterA, timeoutcounterB;
 
+//On LIN a low sample may be a dominant bit, so CP level 0 only counts if there was no edge for 5 timeouts (J3068 Table 9, note 2).
+//The SE takes any higher level at the first timeout: an unplug has to open the contactor within 100 ms (R#:10.8.4.1).
+#ifdef SE_CONFIG
+#define NOT_DOMINANT(sample) ((sample) >= CP_LEVEL_6_LOWEST)
+#else
+#define NOT_DOMINANT(sample) FALSE
+#endif
+
 /*******************************************************
  * timebase timer interrupt
  ********************************************************/
@@ -41,9 +49,9 @@ interrupt VectorNumber_Vtimer1 void TIM_TIMER1_ISR(void) {
   if (PILOTA_WAKEUP_INTERRUPT_ENABLE == ON){      //no PWM is detected in an appropriate period
     timeoutcounterA++;
     timeoutcounterA %= 5;
-    if (timeoutcounterA == 0 || !InLINState(A)) { //make timeout 5 times longer when in LIN to account for larger gaps.
+    sample = PilotAReadADC();
+    if (timeoutcounterA == 0 || !InLINState(A) || NOT_DOMINANT(sample)) { //make timeout 5 times longer when in LIN to account for larger gaps.
       //DEBUG4 = ! DEBUG4;
-      sample = PilotAReadADC();
       Pilot_Voltage_Filter_Add(A, sample);        //positive and negative the same as signal not changing
       Pilot_Voltage_Neg_Filter_Add(A, sample);
 
@@ -59,8 +67,8 @@ interrupt VectorNumber_Vtimer1 void TIM_TIMER1_ISR(void) {
   if (PILOTB_WAKEUP_INTERRUPT_ENABLE == ON){      //no PWM is detected in an appropriate period
     timeoutcounterB++;
     timeoutcounterB %= 5;
-    if (timeoutcounterB == 0 || !InLINState(B)) { //make timeout 5 times longer when in LIN to account for larger gaps.
-      sample = PilotBReadADC();
+    sample = PilotBReadADC();
+    if (timeoutcounterB == 0 || !InLINState(B) || NOT_DOMINANT(sample)) { //make timeout 5 times longer when in LIN to account for larger gaps.
       Pilot_Voltage_Filter_Add(B, sample);          //positive and negative the same as signal not changing
       Pilot_Voltage_Neg_Filter_Add(B, sample);
 
