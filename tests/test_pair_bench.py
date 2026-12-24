@@ -119,7 +119,8 @@ SCENARIOS += [("offer_limits_ev_minimum_0", "offer_limits", (0,))]
 SCENARIOS += [("sleep_wake_block_lost", "sleep_command_lost", (1,)), ("sleep_command_other_first_byte", "sleep_unasked", (1,)), ("sleep_command_other_data", "sleep_unasked", (2,)),
               ("sleep_unplugged_short", "sleep_unplugged", (700,))]
 # another EV's wake-up signal 0, 3 and 10 ms after the command, the command at three places against the SE's 20 ms pass; and the SE's own reason while its command is on the way
-SCENARIOS += [("ev_reads_level_0_%d_ms" % k, "ev_reads_level_0", (k,)) for k in (800, 1500)] + [("dead_bus_at_level_0_%d" % k, "dead_bus_at_level_0", (k,)) for k in range(3)]
+SCENARIOS += [("ev_reads_level_0_%d_ms" % k, "ev_reads_level_0", (k,)) for k in (800, 1500)] + [("dead_bus_%d_ms_%s_then_%d_v" % (d, ("charging", "s2_open", "in_init", "early")[w], (9, 6, 12)[b]), "dead_bus_at_level_0", (d * 100 + w * 10 + b,))
+    for d, w, b in [(d, w, 0) for d in (1000, 3000, 10000) for w in range(3)] + [(1750, 3, 0)] + [(3000, w, b) for w in (0, 2) for b in (1, 2)]]
 SCENARIOS += [("sleep_se_own_fault", "sleep_se_own_reason", (0,)), ("sleep_se_no_energy", "sleep_se_own_reason", (1,))]
 SCENARIOS += [("sleep_s2_toggle_%d" % k, "sleep_s2_toggle", (k,)) for k in (10, 300, 3500)] + [("sleep_power_loss_%d" % k, "sleep_power_loss", (k,)) for k in range(3)]
 SCENARIOS += [("sleep_random_%d" % k, "sleep_random", (k,)) for k in range(8)]
@@ -239,6 +240,10 @@ STUCK_REQUEST = ("src/lin_sleep.c", "(ev_sleep[ch].state == EV_LIN_ASKING) ? 0 :
 INLET_LOCK = ("include/config.h", "#define INLET_LOCK_TYPE NONE", "#define INLET_LOCK_TYPE FOUR_WIRE")
 SE_BLIND_TO_CP_0 = ("src/lin_sleep.c", "(p->cp0 && Pilot_Voltage[ch] == STATE_B)", "(FALSE)")
 EV_IGNORES_CP_0 = ("src/pilot.c", "  if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1) ||\n", "  if (TRUE ||\n")   # our EV starts over at CP level 0 and so makes the SE start over too
+NO_PROX = ("include/config.h", "//#define DISABLE_PROX_CHECKING", "#define DISABLE_PROX_CHECKING")
+NO_SE_SLEEP = ("src/lin_sleep.c", "return (bool)(!se_contactor_closed_p(ch) && Pilot_Voltage[ch] == STATE_B);", "(void)ch; return FALSE;")
+NO_EV_MIN = ("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 0xFF")
+EV_MAX_LL_ERROR = [("include/config.h", "#define EV_MAX_VOLTAGE_LL 4800", "#define EV_MAX_VOLTAGE_LL 0xFFFE"), ("src/lin-cp.c", "    if(!((EvMaxVoltsLL[ch] <= MaxValidVoltage) && ", "    if(!((TRUE) && ")]   # an EV of another make that calls that Complete
 EV_CHOOSES_ANYWAY = ("src/lin-cp.c", "    if ((SeStatusVer[ch] == Incomplete || EvCommVer[ch] != NotAvail_8bit) && SeStatusInit", "    if ((TRUE) && SeStatusInit")
 SMALL_CORD_MIN = ("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 40")          # with a type 1 connector the 32 A coding counts: no Initialization
 SMALL_CORD_TYPE = ("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#define SE_CONNTP CONNTP_TYPE_1 ")
@@ -386,8 +391,20 @@ VARIANTS = [
     ("se_forgets_its_stop_in_sleep", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10"), ("src/lin-cp.c", "    return (bool)(setting_0[ch] && SchedulePicker[ch] != StartNull", "    return (bool)(FALSE && setting_0[ch] && SchedulePicker[ch] != StartNull")],
      "setting_per_contact", (1,), ("fail", "the SE woke the EV")),
     ("ev_takes_only_1_v_for_level_0", [("src/pilot.c", "      (!ev_cp0[ch] && !pilot_check_below_level_6(ch, FILTER_HIGH_THRESH))) {", "      (!ev_cp0[ch] && !pilot_check_state_E(ch, FILTER_HIGH_THRESH))) {")], "ev_reads_level_0", (1500,), ("fail", "Table 9")),
-    ("se_restarts_at_level_0_without_answers", [("src/lin-cp.c", "  if (se_cp_level_0_p(A)) return T_NOLIN;\n", "")], "dead_bus_at_level_0", (1,), ("fail", "10.7.2.2")),
-    ("ev_drops_its_restart_code_too_early", [("src/lin-cp.c", "        clear_info_codes_but_restarts(ch);", "        clear_all_info_codes(ch);")], "dead_bus_at_level_0", (2,), ("fail", "0x16")),
+    ("se_restarts_at_level_0", [("src/lin-cp.c", "  if (SchedulePicker[ch] == StartVer && se_cp_level_0_p(ch)) return;\n", "")], "dead_bus_at_level_0", (300020,), ("fail", "with CP still there")),
+    ("ev_without_proximity_at_level_0", [NO_PROX], "ev_reads_level_0", (1500,), ("pass", None)),
+    ("ev_chooses_a_version_at_level_0", [NO_PROX, ("src/lin-cp.c", "        !ev_cp_level_0_p(ch)) { ", "        TRUE) { ")], "ev_reads_level_0", (1500,), ("fail", "no charging within 8 s of the end")),
+    ("stopped_ev_and_a_silent_station", [NO_SE_SLEEP], "stopped_ev_takes_part_again", (0,), ("pass", None)),
+    ("stopped_ev_and_a_power_loss", [NO_SE_SLEEP], "stopped_ev_takes_part_again", (1,), ("pass", None)),
+    ("stopped_ev_and_a_restart", [NO_SE_SLEEP], "stopped_ev_takes_part_again", (2,), ("pass", None)),
+    ("stopped_ev_stays_stopped", [NO_SE_SLEEP, ("src/lin-cp.c", "(fail_holding[ch] || fail_stopped[ch]) && EvStatusVer[ch] == Complete) ev_take_part_again(ch);", "FALSE) ev_take_part_again(ch);"),
+                                  ("src/lin-cp.c", "        ev_take_part_again(ch);\n        InitializeLINvariables(ch);\n", "        InitializeLINvariables(ch);\n")], "stopped_ev_takes_part_again", (2,), ("fail", "does not take part again")),
+    ("ev_gives_no_minimum_current", [NO_EV_MIN], "setting_per_contact", (0,), ("pass", None)),
+    ("ev_without_a_minimum_draws_nothing", [NO_EV_MIN, ("src/pilot.c", "((EV_MIN_CURRENT_L < 254U) && (cordset_max_c < EV_MIN_CURRENT_L))", "(cordset_max_c < EV_MIN_CURRENT_L)")], "setting_per_contact", (0,), ("fail", "no single-phase supply")),
+    ("another_ev_gives_an_error_as_its_maximum_voltage", EV_MAX_LL_ERROR, "init_fails_at_the_se", (), ("pass", None)),
+    ("se_accepts_an_error_as_a_maximum_voltage", EV_MAX_LL_ERROR + [("src/lin-cp.c", "((EvMaxVoltsLL[ch] <= MaxValidVoltage) && (EvMaxVoltsLL[ch] >= SeNomVoltsLL[ch]))", "(EvMaxVoltsLL[ch] >= SeNomVoltsLL[ch])")],
+     "init_fails_at_the_se", (), ("fail", "10.4.2")),
+    ("ev_drops_its_restart_code_too_early", [("src/lin-cp.c", "        clear_info_codes_but_restarts(ch);", "        clear_all_info_codes(ch);")], "dead_bus_at_level_0", (175030,), ("fail", "0x16")),
     ("another_ev_chooses_during_the_ses_error", [EV_CHOOSES_ANYWAY], "late_choice_keeps_the_error", (), ("pass", None)),
     ("a_late_choice_ends_the_error", [EV_CHOOSES_ANYWAY, ("src/lin-cp.c", "              if (SeStatusVer[ch] == Error2bit) {\n", "              if (SeStatusVer[ch] == Error2bit) {\n                if (EvStatusVer[ch] == Complete) SchedulePicker[ch] = StartVer;\n")], "late_choice_keeps_the_error", (), ("fail", "10.3.2.1")),
     ("a_residual_current_trip_counts_as_a_fault", [("src/pilot.c", "(charge_control[ch] & CHARGING_DISABLED_ERROR) != 0", "(charge_control[ch] & CHARGE_CONTROL_FAULTS) != 0")], "rcd_trip", (), ("fail", "residual-current trip")),

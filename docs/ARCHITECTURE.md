@@ -151,12 +151,14 @@ stateDiagram-v2
     Ver --> Ver: restart after SeStatusVer = Error held 2 s, or TnoLIN after the EV's first response
     Init --> Ver: restart when EvSelectedVersion or EvStatusVer changes, after SeStatusInit = Error held 2 s (at most 3 times), or on TnoLIN
     Op --> Ver: restart when EvSelectedVersion, EvStatusVer or EvStatusInit changes, or on TnoLIN (currents 0, Deny_V)
+    Op --> Ver: CP level 0 has opened the contactor and is over (pilot.c sends startLIN)
     Ver --> Idle: stopLIN (pilot.c, SE states A0 and B1)
     Init --> Idle: stopLIN
     Op --> Idle: stopLIN
 ```
 
-LIN sleep (`StartSleep`, `RunSleep`) has [its own section](#lin-sleep-and-wake-up).
+While CP is at level 0 every one of these restarts waits until the pilot is back ([CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard)). LIN sleep
+(`StartSleep`, `RunSleep`) has [its own section](#lin-sleep-and-wake-up).
 
 ### The EV's LIN-CP progress
 
@@ -196,6 +198,20 @@ The EV's Tinit starts at the first header of schedule Init, not when the EV choo
 ([CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard), the reading of 2026-12-06). It runs until both sides have completed. CP level 0 for longer than
 Tglitch leads from every state to "waits for SeVersionList", with start values and every restart (9.4.1.3). An internal
 fault with S2 open holds the EV where it is, with Error in the status of the task in progress.
+
+### What ends what
+
+What an event does to the things a node remembers beyond one control sequence:
+
+| Event | the EV's Error hold and stop | the EV's count of restarts | the user's request to end the session | the SE's count of restarts | LIN sleep and what it remembers |
+|---|---|---|---|---|---|
+| the connector is out for more than 1 s | end | 0 | ends | 0, by CP level 12 | ends on both sides; the station, the sleeps without consent and the SE's one timed wake-up are forgotten |
+| CP level 0 for more than 1 s, the connector in | end | 0 | stays | stays | the EV sleeps until CP is back; a sleeping SE wakes when it is back |
+| no header for more than 2 s | end; one attempt if the count is used up | stays | stays | stays | an EV that has asked for sleep takes it as agreed |
+| the SE restarts after a failed Initialization | end; one attempt if the count is used up | stays | stays | +1 if its own hold ran out | an EV that asked because it had stopped takes the request back |
+| both sides complete Initialization | none running | 0 | stays | 0 | the EV's 10 s for a station that ignores its request start afresh |
+| the EV's own hold runs out | restart; after the third, stop | +1 | stays | stays | after the third the EV asks for sleep |
+| an internal fault ends | start values, unless the EV has stopped | stays | stays | stays | the node that had the fault wakes the other side |
 
 ### LIN sleep and wake-up
 

@@ -101,7 +101,8 @@ taken out again by a public variant of `tests/test_pair_bench.py`:
 | J3068 10.4.1.1, 10.4.2.1 | after a failed Initialization the SE holds its Error 2 s and restarts, at most 3 times, and the EV's Tinit runs until both sides have completed. Before, the two could wait for each other without end (2026-12-24) |
 | J3068 10.7.1.2, 10.2.2.4 | the EV's TnoLIN runs in every schedule, from the first header. Before, it ran in Op only, and one left over from Op could reset the EV during the next selection (2026-12-24) |
 | J3068 9.4.1.3 | Initialization frames of the old control sequence do not count in the new one: before, an EV that read the last of them together with the first SeVersionList showed EvStatusInit = Complete in schedule Ver (2026-12-24) |
-| J3068 10.3.2.1, 10.7.2.2 | an EV that chooses a version late does not shorten the SE's Error, and at CP level 0 the SE waits for the pilot also when no LIN answers come (2026-12-24) |
+| J3068 10.3.2.1, 10.7.2.2 | an EV that chooses a version late does not shorten the SE's Error, and at CP level 0 the SE puts every restart off until the pilot is back, also one for missing LIN answers (2026-12-24) |
+| J3068 9.6.2.3, 9.7.3.3 | the SE refuses an EvMaxVoltage above 1000.0 V that is not Not Available, and an EV that gives no EvMinCurrentX may draw current. Before, its own limit was 0 A (2026-12-24) |
 | J3068 11.1, Table 15 | the EV's codes for a restart (0x13 to 0x18) stay until an EvInfoList has carried them. Before, the choice of a version could remove them unsent (2026-12-24) |
 | J3068 9.6.2.3, 8.3.3 | the SE compares EvFrequencies bit by bit. Before, an EV rated for 60 and 400 Hz, or for all three, was refused at 60 Hz (2026-12-24) |
 | J3068 9.8.2.1, 10.5.1.3 | the user's request to end the session stands until the connector is out. Before, a restart by the SE forgot it, and the EV charged again (2026-12-24) |

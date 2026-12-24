@@ -608,7 +608,8 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       SeMaxCurrentsRcvd[ch] = FALSE;
     }
 
-    if ((SeStatusVer[ch] == Incomplete || EvCommVer[ch] != NotAvail_8bit) && SeStatusInit[ch] == Incomplete && SeStatusOp[ch] == Deny_V) {
+    if ((SeStatusVer[ch] == Incomplete || EvCommVer[ch] != NotAvail_8bit) && SeStatusInit[ch] == Incomplete && SeStatusOp[ch] == Deny_V &&
+        !ev_cp_level_0_p(ch)) {   /* no choice at CP level 0: the pilot state machine would not follow it, and S2 would never close */
       chosen_pver = rcv_protocol_version_page(ch);
       if (chosen_pver != NotAvail_8bit) {                 // we need to keep the chosen value in EvCommVer in case it takes the SE into the next paging cycle to reply
         EvCommVer[ch] = chosen_pver;
@@ -852,16 +853,12 @@ void __op_timeout(uint8_t ch)  {
   SchedulePicker[ch] = StartVer; // Restart
 }
 
-/* At CP level 0 the SE waits for the pilot, also when no LIN answers come (project decisions, 2026-12-24): an EV without control pilot does not answer. The time starts again; what CP level 0 has
-   interrupted starts over when the pilot is back (pilot.c) */
 uint32_t op_timeoutA(void * a)  {
-  if (se_cp_level_0_p(A)) return T_NOLIN;
   __op_timeout(A);
   return 0;
 }
 
 uint32_t op_timeoutB(void * a)  {
-  if (se_cp_level_0_p(B)) return T_NOLIN;
   __op_timeout(B);   /* channel B's TnoLIN acts on channel B */
   return 0;
 }
@@ -1122,6 +1119,8 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
   }
   if ((SchedulePicker[ch] == RunVer || SchedulePicker[ch] == RunInit || SchedulePicker[ch] == RunOp) && se_sleep_due(ch)) SchedulePicker[ch] = StartSleep;
 
+  /* At CP level 0 the SE waits for the pilot (project decisions, 2026-12-24, on 10.8.3.1 and 10.7.2.2): a restart, whatever its reason, is put off until CP is back, and then comes at once */
+  if (SchedulePicker[ch] == StartVer && se_cp_level_0_p(ch)) return;
   switch (SchedulePicker[ch]) //done with async messages, continue normal operation
   {
     case StartNull:
@@ -1287,8 +1286,8 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       if (LFT(ch, EvMaxVoltages)) {
         ReadEvMaxVoltsAndFreq(ch);
         EvMaxVoltsFrame[ch] = Compatible; //  Starting assumption to be changed below if needed
-        if (!( ((EvMaxVoltsLL[ch] == NotAvail_16bit) || (SeNomVoltsLL[ch] == NotAvail_16bit) || (EvMaxVoltsLL[ch] >= SeNomVoltsLL[ch])) && 
-               ((EvMaxVoltsLN[ch] == NotAvail_16bit) || (SeNomVoltsLN[ch] == NotAvail_16bit) || (EvMaxVoltsLN[ch] >= SeNomVoltsLN[ch])) )) {
+        if (!( ((EvMaxVoltsLL[ch] == NotAvail_16bit) || (SeNomVoltsLL[ch] == NotAvail_16bit) || ((EvMaxVoltsLL[ch] <= MaxValidVoltage) && (EvMaxVoltsLL[ch] >= SeNomVoltsLL[ch]))) && 
+               ((EvMaxVoltsLN[ch] == NotAvail_16bit) || (SeNomVoltsLN[ch] == NotAvail_16bit) || ((EvMaxVoltsLN[ch] <= MaxValidVoltage) && (EvMaxVoltsLN[ch] >= SeNomVoltsLN[ch]))) )) {
           EvMaxVoltsFrame[ch] = Incompatible;                                       // Voltage too high
           (void)set_priority_info_code(ch, SEINFOENTRY_AVAILABLE_VOLTAGE_TOO_HIGH); // Info code meaning Supply Voltage Too High for EV
         } else if (!voltage_in_common(SeNomVoltsLN[ch], EvMaxVoltsLN[ch], SeNomVoltsLL[ch], EvMaxVoltsLL[ch])) {   /* 9.6.2.3, first term */

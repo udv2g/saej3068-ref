@@ -40,6 +40,7 @@ typedef struct {
     int (*set_fixed_load)(int needs);         /* EV: lincp_ev_set_fixed_load(0, needs), 1 if taken; SE, or a layer without it: 0 / -1 */
     void (*poke_info_page)(unsigned page, const unsigned char entry[6]);   /* write the node's own information-code page signals (EvInfoList or SeInfoList), as a peer with a list of its own would */
     int (*cert_time_rx)(const char *std_name, unsigned long long *v);      /* 1: the certification time the layer holds as received from the peer; 0: not a time of the peer's */
+    void (*poke_max_volts)(unsigned v);       /* EV: both EvMaxVoltage signals, as another vehicle would send them (until the layer writes them again) */
     void (*own_status)(int out[4]);           /* the node's own status signals as it would send them now: Ver, Init, Op, selected version */
     void (*state_pass)(void);                 /* one more pass of the pilot state machine in the same tick, as the LIN code makes them */
     void (*clock_step)(void);                 /* the scheduler's clock goes on by one tick more: another phase between it and the pilot samples */

@@ -139,6 +139,7 @@ void pilot_init(void) {
 #define CHARGE_CONTROL_FAULTS (CHARGING_DISABLED_ERROR | CHARGING_DISABLED_RCD)   /* the supply is interrupted at once */
 
 bool charging_fault_p(uint8_t ch) { return (bool)((charge_control[ch] & CHARGING_DISABLED_ERROR) != 0); }
+bool ev_cp_level_0_p(uint8_t ch) { return (bool)(Ev_State[ch] == EV_E); }
 bool ev_s2_closed_p(uint8_t ch) { return (bool)(Ev_State[ch] == EV_LR || Ev_State[ch] == EV_C2); }
 
 bool desire_to_charge_p(uint8_t ch) {
@@ -764,7 +765,13 @@ static uint32_t lr_away_since[2];     /* when CP left level 6 in the LIN-ready s
 static bool cp0_wait[2];              /* CP level 0 has interrupted the supply: the SE waits for the pilot, then starts over */
 
 bool se_waits_for_pilot_p(uint8_t ch) { return cp0_wait[ch]; }
-bool se_cp_level_0_p(uint8_t ch) { return (bool)(cp0_wait[ch] || pilot_check_below_level_6(ch, FILTER_HIGH_THRESH)); }
+/* it begins when 10 of 12 samples are under 4.5 V (Table 9) and is over when at most 2 are, as for the EV */
+bool se_cp_level_0_p(uint8_t ch) {
+  static bool low[2];
+  if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1)) low[ch] = FALSE;
+  else if (pilot_check_below_level_6(ch, FILTER_HIGH_THRESH)) low[ch] = TRUE;
+  return (bool)(cp0_wait[ch] || low[ch]);
+}
 
 void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
   static uint8_t contactor_state[2] = {0, 0}, last_contactor_state[2] = {0, 0};
@@ -1223,7 +1230,7 @@ three_phase_currents_t DetermineEvMaxC(uint8_t ch, three_phase_currents_t evse_m
   if (cordset_max_c < evse_max_c.C4_N) evse_max_c.C4_N = cordset_max_c;
 
 #ifdef EV_CONFIG //only check prox as an EV
-  if (!prox_safe_to_energize[ch] || (cordset_max_c < EV_MIN_CURRENT_L)) {          //should never be set below EV min current but set to 0 to avoid inverter faults if it does
+  if (!prox_safe_to_energize[ch] || ((EV_MIN_CURRENT_L < 254U) && (cordset_max_c < EV_MIN_CURRENT_L))) {   /* 254, 255: the EV gives no minimum */          //should never be set below EV min current but set to 0 to avoid inverter faults if it does
     evse_max_c.pwm   = 0;
     evse_max_c.C1_L1 = 0;
     evse_max_c.C2_L2 = 0;

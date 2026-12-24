@@ -101,6 +101,7 @@ void init_communication_structs(void);
 bool desire_to_charge_p(uint8_t);
 bool charging_wanted_p(uint8_t ch);         /* as desire_to_charge_p, but a start delay, a request to unlock and a fixed load at a safety limit do not count against it */
 bool charging_fault_p(uint8_t ch);          /* an internal fault has been reported (J3068 10.8.1, 10.8.2) */
+bool ev_cp_level_0_p(uint8_t ch);           /* EV: the state machine is at CP level 0 (or has not seen the pilot yet) */
 bool ev_s2_closed_p(uint8_t ch);            /* EV: the state machine holds S2 closed */
 void disable_desire_to_charge (uint8_t ch, CHARGE_CONTROL cause);
 void enable_desire_to_charge (uint8_t ch, CHARGE_CONTROL cause);
