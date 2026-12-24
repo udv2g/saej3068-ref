@@ -358,6 +358,23 @@ static uint32_t _transition_ev_stateB(void *param) {
 //this is really goofy.  consider changing
 #define _transition_ev_state(x) ((x) ? _transition_ev_stateB : _transition_ev_stateA)
 
+#ifndef DISABLE_PROX_CHECKING
+//The user's request to end the session (console code 85) lasts until the connector is out, whatever the SE does meanwhile
+//(R#:9.8.2.1, R#:10.5.1.3).  A proximity glitch of up to T_GLITCH is not an unplug.
+static void _unlock_request_until_unplug(uint8_t ch) {
+  static uint32_t out_since[2] = {0, 0};          //since when the connector has been out, 0: it is not
+  uint32_t now = GetCurrentRTITime() | 1;         //never 0
+
+  if (evse_prox_present_p(ch)) {
+    out_since[ch] = 0;
+  } else if (out_since[ch] == 0) {
+    out_since[ch] = now;
+  } else if (now - out_since[ch] >= T_GLITCH) {
+    enable_desire_to_charge(ch, CHARGING_DISABLED_UNLOCK_REQ);
+  }
+}
+#endif
+
 void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
   //uint8_t i = 0;
 
@@ -365,6 +382,10 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
   static EV_STATE next_state[2];
 
   last_ready_flags_ptr = (ch ? &last_ready_flagsB : &last_ready_flagsA);
+
+#ifndef DISABLE_PROX_CHECKING
+  _unlock_request_until_unplug(ch);
+#endif
 
   if (code == HIDE) {
     SetEvState(ch, EV_A);
@@ -571,7 +592,9 @@ void SetEvState(uint8_t ch, EV_STATE state) {
 
       //_disable_timeout();
 
-      enable_desire_to_charge(ch, CHARGING_DISABLED_UNLOCK_REQ); //is this an OK place to put this?
+#ifdef DISABLE_PROX_CHECKING
+      enable_desire_to_charge(ch, CHARGING_DISABLED_UNLOCK_REQ); //an unplug cannot be seen, so every new start clears it
+#endif
 
       //$SetSCIRIE(SCI2_BUF, SCI_RIE_OFF);
       break;

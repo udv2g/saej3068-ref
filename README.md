@@ -62,7 +62,7 @@ Options include:
 - Support for single or three phase supplies and type 1 couplers.
 - Nominal/Supported voltages and currents
 - The pin map: leave `PRE_RELEASE_HARDWARE` and `WHITEBOARD_HARDWARE` undefined for the board in `Hardware/`.  They select the pin maps of earlier boards whose design files are not included.
-- `DISABLE_PROX_CHECKING` makes the software report a connected coupler whatever the proximity pin reads.  It is for bench testing only.
+- `DISABLE_PROX_CHECKING` makes the software report a connected coupler whatever the proximity pin reads.  It is for bench testing only.  An unplug cannot be seen then, so an Unlock request (console code 85) is cleared at every new start.
 
 ---
 Deficiencies WRT SAE J3068
@@ -146,7 +146,7 @@ All numbers in commands are hexadecimal, written as two digits with the letters 
 | 82           | Upstream | Charging Disallowed |
 | 83           | Upstream | Error |
 | 84           | Upstream | RCD Fault |
-| 85           | Upstream | Unlock (clears automatically on unplug) |
+| 85           | Upstream | Unlock (clears when the connector has been out for one second) |
 
 ---
 Explanation of Hardware Features
