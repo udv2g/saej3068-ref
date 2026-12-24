@@ -1244,9 +1244,10 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
           if (pvers_rcvd[ch]) {                      // We have the EV support list
             if (check_pver_supported(EvCommVer[ch])) // EV picked a supported version
             {
-              /* 9.5.2.3: the SE takes the EV's choice and completes only once it reads EvStatusVer = Complete; with Incomplete or Error it
-                 does neither, and its own status stays as it is. */
+              /* 9.5.2.3: the SE completes only once it reads EvStatusVer = Complete. It returns a choice that it supports before that, with its own status still Incomplete: an EV may wait to
+                 see its choice in SeSelectedVersion before it writes Complete, as version 1's EV does. The SE follows an EV that changes its choice meanwhile (project decision, 2026-12-24). */
               if (SeStatusVer[ch] == Error2bit) {
+                SeCommVer[ch] = NotAvail_8bit;
                 /* J3068 10.3.2.1, 9.5.2.4: an Error this sequence has written is not turned into Complete, and an EV that completes late does not shorten its time; the SE restarts after
                    the hold time (below) and completes in the new sequence */
               } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {
@@ -1256,6 +1257,8 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
                 SeStatusVer[ch] = Complete;
                 SchedulePicker[ch] = StartInit; // Signal transition to Init schedule, which happens next time through this loop
                 // DetermineEvseStateA(BSC_ESTABLISHED); // Tells the supervior system that LIN Baseband Communication has been established (it does not determine whether it has, we just did that so it is misnamed)
+              } else {
+                SeCommVer[ch] = (EvStatusVer[ch] == Incomplete && !charging_fault_p(ch)) ? EvCommVer[ch] : NotAvail_8bit;
               }
             } else // EvCommVer must be either NotAvailable, Error, or invalid version
             {

@@ -105,6 +105,7 @@ taken out again by a public variant of `tests/test_pair_bench.py`:
 | J3068 9.6.2.3, 9.7.3.3 | the SE refuses an EvMaxVoltage above 1000.0 V that is not Not Available, and an EV that gives no EvMinCurrentX may draw current. Before, its own limit was 0 A (2026-12-24) |
 | J3068 9.4.1.2, 10.7.2.2; J3068/1 7.2.2.1 | a frame of the old control sequence that comes in after a restart no longer counts in the new one: it could move the paged exchange past its control page, and start TnoLIN although the EV had not answered yet (2026-12-24) |
 | (no clause) | scheduled functions run in the tick, one at a time, and console commands and the product's calls change what the tick works on only with interrupts masked. Before, a change by either could be lost (2026-12-24) |
+| J3068 9.5.2.3 | the SE returns the EV's choice while EvStatusVer is still Incomplete, as `main` does. Version 2 had given that up on 2026-12-20, and then never charged version 1's EV, which writes Complete only after it has read its choice (2026-12-24) |
 | J3068 11.1, Table 15 | the EV's codes for a restart (0x13 to 0x18) stay until an EvInfoList has carried them. Before, the choice of a version could remove them unsent (2026-12-24) |
 | J3068 9.6.2.3, 8.3.3 | the SE compares EvFrequencies bit by bit. Before, an EV rated for 60 and 400 Hz, or for all three, was refused at 60 Hz (2026-12-24) |
 | J3068 9.8.2.1, 10.5.1.3 | the user's request to end the session stands until the connector is out. Before, a restart by the SE forgot it, and the EV charged again (2026-12-24) |

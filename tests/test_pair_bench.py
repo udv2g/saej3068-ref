@@ -254,9 +254,83 @@ SMALL_CORD_TYPE = ("include/config.h", "#define SE_CONNTP CONNTP_TYPE_2 ", "#def
 SE_REFUSES = ("src/lin-cp.c", "        if ((EvFrequencies[ch] == NotAvail_8bit) || (SeFrequency[ch]", "        if (TRUE || (EvFrequencies[ch] == NotAvail_8bit) || (SeFrequency[ch]")
 SE_SLOW = ("src/lin-cp.c", "              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {\n",
            "              } else if (GetCurrentRTITime() > 1200U && GetCurrentRTITime() < 5500U) {\n              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {\n")
+# an EV that writes its choice, waits until SeSelectedVersion returns it, and only then writes EvStatusVer = Complete, as version 1's EV does; and one that never writes Complete
+EV_V1_ORDER = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        LW(ch, l_u8, EvConnectionType", "        if (LR(ch, l_u8, SeSelectedVersion_SeVersionList) == EvCommVer[ch]) EvStatusVer[ch] = Complete;\n        LW(ch, l_u8, EvConnectionType")
+EV_NEVER_COMPLETES = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        LW(ch, l_u8, EvConnectionType", "        LW(ch, l_u8, EvConnectionType")
+# the EV of version 1 as a partner, by its behaviour: that order; a stop without Deny_V; no LIN sleep and no CRC pages; after a time-out Error together with EvAwake = 0 for 2 s, then its start values, without a limit.
+# The older one keeps its status and EvAwake = 0 after headers have been missing in Ver or Init, until a go-to-sleep command
+V1_EV = [EV_V1_ORDER,
+         ("src/lin-cp.c", "(desire_to_charge_p(ch) ? Permit_V : Deny_V);   /* 9.7.4: Deny_V when", "Permit_V;   /* 9.7.4: Deny_V when"),
+         ("src/lin_sleep.c", "bool ev_sleep_service(uint8_t ch, uint16_t word) {\n", "bool ev_sleep_service(uint8_t ch, uint16_t word) {\n  if (v1_ev(ch, word)) return FALSE;\n"),
+         ("src/lin_sleep.c", "/* up to EV_WAKE_BLOCKS blocks of three", "static bool v1_ev(uint8_t ch, uint16_t word) { (void)ch; (void)word; return TRUE; }\n/* up to EV_WAKE_BLOCKS blocks of three"),
+         ("src/lin-cp.c", "  fail_holding[ch] = TRUE;\n  schedule_and_reset(EV_FAIL_HOLD", "  fail_holding[ch] = TRUE;\n  l_bool_wr_LI0_EvAwake(0);\n  schedule_and_reset(EV_FAIL_HOLD"),
+         ("src/lin-cp.c", "  if (fail_retries[ch] < EV_RESTART_RETRIES) {", "  if (TRUE) {"),
+         ("include/config.h", "#define SEND_CRC_PAGES ", "#ifndef EV_CONFIG\n#define SEND_CRC_PAGES\n#endif\n#define SEND_CRC_PAGES_OF_THE_SE ")]
+V1_EV_OLDER_PART = [
+         ("src/lin-cp.c", "void __op_timeout(uint8_t ch)  {\n  if (ev_sleep_no_headers(ch)) return;", "static bool v1_stuck;\nvoid __op_timeout(uint8_t ch)  {\n  if (EvStatusInit[ch] != Complete || SeStatusInit[ch] != Complete) {\n    v1_stuck = TRUE;\n    l_bool_wr_LI0_EvAwake(0);\n"
+          "    unschedule(version_timeout(ch)); unschedule(init_timeout(ch)); unschedule(fail_hold_end(ch));\n    return;\n  }\n  if (ev_sleep_no_headers(ch)) return;"),
+         ("src/lin-cp.c", "  if (ev_sleep_service(ch, lin_word)) return;   /* 10.1: LIN sleep */\n", "  if (ev_sleep_service(ch, lin_word)) return;\n  if (v1_stuck && !(lin_word & 0x0008U) && ev_s2_closed_p(ch) == FALSE && Pilot_Voltage[ch] == STATE_B) return;\n  if (v1_stuck) { v1_stuck = FALSE; lin_cp_ev_quiet(ch); return; }\n")]
+NO_FAULT_SHOWN = ("src/pilot.c", "{ return (bool)((charge_control[ch] & CHARGING_DISABLED_ERROR) != 0); }", "{ (void)ch; return FALSE; }")
+V1_EV = V1_EV + [("src/lin-cp.c", "  unschedule(init_timeout(ch));   /* start values: Initialization has not begun", "  enable_desire_to_charge(ch, CHARGING_DISABLED_UNLOCK_REQ);   /* it forgets the user's end when the station starts over */\n  unschedule(init_timeout(ch));   /* start values: Initialization has not begun"),
+                 EV_IGNORES_CP_0, NO_FAULT_SHOWN]   # CP level 0 does nothing by itself, a fault is a stop like any other
+V1_EV_OLDER = V1_EV + V1_EV_OLDER_PART
+# the SE of version 1 as a partner: the choice and Complete go out together; an Error of the Initialization becomes Complete when the limits fit; no LIN sleep, no CRC pages; a pause, a fault or 0 A changes nothing on the bus
+V1_SE = [("src/lin-cp.c", "              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {", "              } else if (EvStatusVer[ch] != Error2bit) {"),
+         ("src/lin-cp.c", "      } else if (SeStatusInit[ch] == Error2bit) {\n        /* 10.4.2.1: an Error", "      } else if (FALSE) {\n        /* 10.4.2.1: an Error"),
+         ("src/lin-cp.c", "(init_restarts[ch] < SE_RESTART_RETRIES) &&", "FALSE &&"),
+         ("src/lin-cp.c", "  se_setting_check(ch);\n  if (SchedulePicker", "  if (SchedulePicker"),
+         ("src/lin-cp.c", "  if (SchedulePicker[ch] == StartVer && se_cp_level_0_p(ch)) return;\n", ""),
+         ("src/lin-cp.c", " && se_sleep_due(ch)) SchedulePicker[ch] = StartSleep;", " && se_sleep_due(ch) && FALSE) SchedulePicker[ch] = StartSleep;"),
+         ("src/lin_sleep.c", "  return (bool)(se_sleep[ch].asked && may_sleep(ch));", "  return FALSE;"),
+         ("src/pilot.c", "  se_rampdown_update(ch);\n  return desire_to_charge_p(ch) || (rampdown_state[ch] == RAMPDOWN_RUNNING);\n", "  se_rampdown_update(ch);\n  return TRUE;\n"),
+         ("src/pilot.c", "  return desire_to_charge_p(ch) || (rampdown_state[ch] == RAMPDOWN_RUNNING) || (rampdown_state[ch] == RAMPDOWN_DENY);\n", "  return desire_to_charge_p(ch);\n"),
+         ("src/pilot.c", "  return !desire_to_charge_p(ch);\n}", "  return FALSE;\n}"),
+         ("src/pilot.c", "{ return (bool)((charge_control[ch] & CHARGING_DISABLED_ERROR) != 0); }", "{\n#ifdef EV_CONFIG\n  return (bool)((charge_control[ch] & CHARGING_DISABLED_ERROR) != 0);\n#else\n  (void)ch; return FALSE;\n#endif\n}"),
+         ("include/config.h", "#define SEND_CRC_PAGES ", "#ifdef EV_CONFIG\n#define SEND_CRC_PAGES\n#endif\n#define SEND_CRC_PAGES_OF_THE_EV ")]
+SE_RETURNS_ONLY_WITH_COMPLETE = ("src/lin-cp.c", "(EvStatusVer[ch] == Incomplete && !charging_fault_p(ch)) ? EvCommVer[ch] : NotAvail_8bit;", "NotAvail_8bit;")
 VARIANTS = [
     ("a_late_page_moves_the_new_exchange_on", [("src/lin-cp.c", "    if (SchedulePicker[ch] == RunOp) on_id_frame_xmit(ch);", "    on_id_frame_xmit(ch);")], "first_pages_after_a_restart", (0,), ("fail", "without its control page")),
     ("old_responses_count_in_the_new_sequence", [("src/lin-cp.c", "    bool in_op = (bool)(SchedulePicker[ch] == RunOp);", "    bool in_op = TRUE;")], "old_responses_after_a_restart", (), ("fail", "10.7.2.2")),
+    ("ev_with_version_1_order_charges", [EV_V1_ORDER], "session", (), ("pass", None)),
+    ("ev_with_version_1_order_se_starts_over", [EV_V1_ORDER], "cp_0_for_a_second", (130000,), ("pass", None)),
+    ("ev_with_version_1_order_se_starts_over_unseen", [EV_V1_ORDER], "cp_0_for_a_second", (130021,), ("pass", None)),
+    ("ev_with_version_1_order_power_loss", [EV_V1_ORDER], "se_power_outage", (), ("pass", None)),
+    ("ev_with_version_1_order_dead_bus", [EV_V1_ORDER], "dead_bus_at_level_0", (300000,), ("pass", None)),
+    ("ev_with_version_1_order_never_accepted", [EV_V1_ORDER, SE_RETURNS_ONLY_WITH_COMPLETE], "session", (), ("fail", "did not close the contactor")),
+    ("v1_ev_session", V1_EV, "v1_ev_session", (), ("pass", None)),
+    ("v1_ev_basic_session", V1_EV, "session", (), ("pass", None)),
+    ("v1_ev_power_loss_of_the_se", V1_EV, "se_power_outage", (), ("pass", None)),
+    ("v1_ev_never_accepted", V1_EV + [SE_RETURNS_ONLY_WITH_COMPLETE], "v1_ev_session", (), ("fail", "no charging within 8 s")),
+    ("v1_ev_random_0", V1_EV, "v1_random", (0,), ("pass", None)),
+    ("v1_ev_random_1", V1_EV, "v1_random", (1,), ("pass", None)),
+    ("v1_ev_random_2", V1_EV, "v1_random", (2,), ("pass", None)),
+    ("v1_ev_random_3", V1_EV, "v1_random", (3,), ("pass", None)),
+    ("v1_ev_random_4", V1_EV, "v1_random", (4,), ("pass", None)),
+    ("v1_ev_random_5", V1_EV, "v1_random", (5,), ("pass", None)),
+    ("v1_ev_interrupted_1000_ms_in_ver", V1_EV, "v1_ev_interrupted", (10000,), ("pass", None)),
+    ("v1_ev_interrupted_1000_ms_in_init", V1_EV, "v1_ev_interrupted", (10001,), ("pass", None)),
+    ("v1_ev_interrupted_3000_ms_in_ver", V1_EV, "v1_ev_interrupted", (30000,), ("pass", None)),
+    ("v1_ev_interrupted_3000_ms_in_init", V1_EV, "v1_ev_interrupted", (30001,), ("pass", None)),
+    ("v1_ev_interrupted_8000_ms_in_ver", V1_EV, "v1_ev_interrupted", (80000,), ("pass", None)),
+    ("v1_ev_interrupted_8000_ms_in_init", V1_EV, "v1_ev_interrupted", (80001,), ("pass", None)),
+    ("v1_older_ev_session", V1_EV_OLDER, "v1_ev_session", (), ("pass", None)),
+    ("v1_older_ev_random_0", V1_EV_OLDER, "v1_random", (1000,), ("pass", None)),
+    ("v1_older_ev_random_1", V1_EV_OLDER, "v1_random", (1001,), ("pass", None)),
+    ("v1_older_ev_random_2", V1_EV_OLDER, "v1_random", (1002,), ("pass", None)),
+    ("v1_older_ev_interrupted_3000_ms_in_ver", V1_EV_OLDER, "v1_ev_interrupted", (30000,), ("pass", None)),
+    ("v1_older_ev_interrupted_3000_ms_in_init", V1_EV_OLDER, "v1_ev_interrupted", (30001,), ("pass", None)),
+    ("v1_older_ev_interrupted_8000_ms_in_ver", V1_EV_OLDER, "v1_ev_interrupted", (80000,), ("pass", None)),
+    ("v1_older_ev_interrupted_8000_ms_in_init", V1_EV_OLDER, "v1_ev_interrupted", (80001,), ("pass", None)),
+    ("v1_se_session", V1_SE, "v1_se_session", (), ("pass", None)),
+    ("v1_se_basic_session", V1_SE, "session", (), ("pass", None)),
+    ("v1_se_random_0", V1_SE, "v1_random", (2000,), ("pass", None)),
+    ("v1_se_random_1", V1_SE, "v1_random", (2001,), ("pass", None)),
+    ("v1_se_random_2", V1_SE, "v1_random", (2002,), ("pass", None)),
+    ("v1_se_random_3", V1_SE, "v1_random", (2003,), ("pass", None)),
+    ("ev_never_completes_version_selection", [EV_NEVER_COMPLETES], "choice_without_complete", (0,), ("pass", None)),
+    ("ev_changes_its_choice_to_2", [EV_NEVER_COMPLETES], "choice_without_complete", (2,), ("pass", None)),
+    ("ev_changes_its_choice_to_3", [EV_NEVER_COMPLETES], "choice_without_complete", (3,), ("pass", None)),
+    ("ev_changes_its_choice_to_9", [EV_NEVER_COMPLETES], "choice_without_complete", (9,), ("pass", None)),
     # (name, [(file under lincp/, old text, new text)], scenario, args, ("fail", text of the failing check) or ("pass", None) or ("known", [texts]))
     ("tnolin_4_s", [("include/lin-cp.h", "#define  T_NOLIN       2*RTI_TICKS_PER_SECOND", "#define  T_NOLIN       4*RTI_TICKS_PER_SECOND")],
      "ev_no_headers_s2_closed", (), ("fail", "TEVopen is 3 s")),
