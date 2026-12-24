@@ -399,6 +399,23 @@ static void test_services(void) {
     CHECK(edge_calls == 0, "an edge reported while disarmed");
 }
 
+extern void (*s12xet256_host_before_mask)(void);
+static void tick_prints(void) { s12xet256_host_before_mask = NULL; (void)hal_console_putc('T'); }
+/* the tick prints just before the main loop queues a character: both go out, in that order */
+static void test_console_from_the_tick(void) {
+    char out[8];
+    unsigned n = 0;
+    after_init();
+    s12xet256_host_before_mask = tick_prints;
+    CHECK(hal_console_putc('m'), "queue refuses early");
+    while (n < sizeof out && (R(SCI4CR2) & S12XE_SCI_CR2_TIE) != 0) {
+        R(SCI4SR1) |= S12XE_SCI_SR1_TDRE;
+        s12xet256_sci4_service();
+        if (R(SCI4CR2) & S12XE_SCI_CR2_TIE) out[n++] = (char)R(SCI4DRL);
+    }
+    CHECK(n == 2U && out[0] == 'T' && out[1] == 'm', "the tick's text and the main loop's: %u characters", n);
+}
+
 static void test_console(void) {
     unsigned i;
     after_init();
@@ -676,6 +693,7 @@ int main(void) {
     test_edge_and_window();
     test_services();
     test_console();
+    test_console_from_the_tick();
     test_atomics_and_identity();
     test_trap();
     test_enter_loader();

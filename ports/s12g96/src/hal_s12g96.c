@@ -37,8 +37,11 @@ void (*s12g96_host_write_hook)(const volatile uint8_t *reg, uint8_t value);   /*
 /* ---- interrupt mask and atomic access ------------------------------------------------------------------------------------------------- */
 
 #ifdef S12G96_HOST_REGFILE
+void (*s12g96_host_before_mask)(void);   /* an interrupt that comes in just before interrupts are masked */
 hal_irq_state_t hal_irq_save(void) {
-    hal_irq_state_t old = s12g96_host_i_masked;
+    hal_irq_state_t old;
+    if (!s12g96_host_i_masked && s12g96_host_before_mask) s12g96_host_before_mask();
+    old = s12g96_host_i_masked;
     s12g96_host_i_masked = 1;
     return old;
 }
@@ -269,9 +272,10 @@ static volatile uint8_t console_head, console_tail;    /* head: next free slot; 
 
 bool hal_console_putc(char c) {
     hal_irq_state_t s;
-    uint8_t next = (uint8_t)(console_head + 1U);
+    uint8_t next;
     bool ok;
-    s = hal_irq_save();
+    s = hal_irq_save();                       /* before the head is read: the tick prints too */
+    next = (uint8_t)(console_head + 1U);
     ok = (next != console_tail);
     if (ok) {
         console_tx[console_head] = (uint8_t)c;

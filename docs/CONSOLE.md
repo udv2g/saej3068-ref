@@ -107,7 +107,7 @@ and print two digits up to FF and four above, so a parser must not assume a widt
 | `hd`, `sh` | sync or PID errors; responses cut short by the next break | 0 |
 | `wk` | wake-ups seen | |
 | `mg`, `ls` | driver ticks run late and merged; ticks the core's time-outs ran slow by | 0; **`mg` that grows means the tick is too long** |
-| `tk`, `to` | the longest run of the application's tick since the start, and the longest in Operation (without the restarts, which clear every page buffer), in ticks of the 24 MHz timer counter (both ports): 9 600 (2580) is 400 µs | under 2580 ([TIMING.md](TIMING.md#the-interrupt-budget)) |
+| `tk`, `to` | the longest run of the application's tick since the start, and the longest in Operation of channel A (without its restarts, which clear every page buffer), in ticks of the 24 MHz timer counter (both ports): 9 600 (2580) is 400 µs | under 2580 ([TIMING.md](TIMING.md#the-interrupt-budget)) |
 | `thr` | the longest engine run in an interrupt, in ticks of the 24 MHz timer counter (both ports): one byte at 19 200 bit/s is about 12 500 (30D4) | well under one byte time |
 | `dec` | the longest wait from a PID to the decision to respond, in the same ticks | |
 | `st` | the core's node state as the driver keeps it | |

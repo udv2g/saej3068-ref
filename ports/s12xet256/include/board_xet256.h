@@ -72,8 +72,8 @@ typedef char board_check_tick_fits[(BOARD_OSC_HZ % 1000UL == 0UL && BOARD_RTI_OS
 #define BOARD_PORTE_COMPANION_5V 3U   /* PE3, pin 53: the companion computer's 5 V rail; left as the loader set it unless BOARD_PE3_DRIVE_HIGH */
 
 /* ---- port A: EV state ------------------------------------------------------------------------------------------------------------------ */
-#define BOARD_PORTA_STATE_B      2U   /* PA2, pin 59: output, high = state B: 3.16 k (J3068 6.2.1.2, Table 6: 3000 ohm) */
-#define BOARD_PORTA_STATE_C      3U   /* PA3, pin 60: output, high = state C: 976 ohm, the whole load of state C (Table 6: 3000 ohm with 1400 ohm in parallel, 955 ohm). Never both: 746 ohm */
+#define BOARD_PORTA_STATE_B      2U   /* PA2, pin 59: output, high = state B: 3.16 k, about 2.98 k with the board's pilot divider in parallel [calculated] (J3068 6.2.1.2, Table 6: 3000 ohm, 3 %) */
+#define BOARD_PORTA_STATE_C      3U   /* PA3, pin 60: output, high = state C: 976 ohm, about 958 ohm with the divider, the whole load of state C (Table 6: 3000 ohm with 1400 ohm in parallel, 955 ohm). Never both: 746 ohm */
 
 /* ---- port P: pilot ---------------------------------------------------------------------------------------------------------------------- */
 #define BOARD_PTP_PILOT_PWM      6U   /* PP6, pin 110: SE: PWM channel 6, high = +12 V, low = -12 V, input = the add-on's output off; EV: input */

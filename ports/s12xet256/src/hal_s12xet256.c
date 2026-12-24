@@ -58,8 +58,11 @@ volatile uint8_t s12xet256_copctl;          /* COPCTL read back after the start-
 /* ---- interrupt mask and atomic access ------------------------------------------------------------------------------------------------- */
 
 #ifdef S12XET256_HOST_REGFILE
+void (*s12xet256_host_before_mask)(void);   /* an interrupt that comes in just before interrupts are masked */
 hal_irq_state_t hal_irq_save(void) {
-    hal_irq_state_t old = s12xet256_host_i_masked;
+    hal_irq_state_t old;
+    if (!s12xet256_host_i_masked && s12xet256_host_before_mask) s12xet256_host_before_mask();
+    old = s12xet256_host_i_masked;
     s12xet256_host_i_masked = 1;
     return old;
 }
@@ -413,9 +416,10 @@ bool hal_console_putc(char c) {
 
 static bool console_queue(char c) {
     hal_irq_state_t s;
-    uint8_t next = (uint8_t)(console_head + 1U);
+    uint8_t next;
     bool ok;
-    s = hal_irq_save();
+    s = hal_irq_save();                       /* before the head is read: the tick prints too */
+    next = (uint8_t)(console_head + 1U);
     ok = (next != console_tail);
     if (ok) {
         console_tx[console_head] = (uint8_t)c;
