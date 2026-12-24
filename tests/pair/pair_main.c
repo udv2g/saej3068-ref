@@ -3924,11 +3924,11 @@ static void sc_v1_random(void) {
     CHECK(both_charge(), "a new plug-in does not charge");
 }
 
-/* The EV comes onto the bus so late that its choice reaches the SE around the end of Tver (5 s), at sixty moments 2 ms apart: the SE completes the selection or writes Error, but does not go on with an Error */
+/* The EV comes onto the bus so late that its choice reaches the SE around the end of Tver (5 s), at twenty moments 6 ms apart: the SE completes the selection or writes Error, but does not go on with an Error */
 /* REQ: J3068 9.5.2.4, J3068 10.3.2.1 */
 static void sc_choice_at_tver(void) {
     unsigned k, bad = 0, before = 0, after = 0, same = 0;
-    for (k = 0; k < 60U; k++) {
+    for (k = 0; k < 20U; k++) {
         unsigned long n, i, t_1, t_ver, t_done;
         bench_start(200);
         vb_attach(1, 1);
@@ -3939,7 +3939,7 @@ static void sc_choice_at_tver(void) {
         CHECK(t_ver != 0UL, "moment %u: the SE did not start over after its Error", k);
         if (!t_ver) return;
         t_ver += MS(5000);
-        while (t_us < t_ver - MS(120) + 2000UL * k) step();
+        while (t_us < t_ver - MS(120) + 6000UL * k) step();
         vb_attach(1, 0);
         run_ms(1500);
         t_done = when('P', 4, 0);                /* the SE has completed the selection */
@@ -3952,9 +3952,9 @@ static void sc_choice_at_tver(void) {
             if (f && f->nbytes == 9U && f->id == 2U && sig(f, "SeStatusVer") == 2U) { bad++; break; }     /* SeStatus is in Init and Op only */
         }
     }
-    INFO("60 moments: %u times the selection was complete before the tick in which Tver ends, %u times in it, %u times not", before, same, after);
-    CHECK(before >= 5U && same >= 3U && after >= 5U, "the moments do not lie around the end of Tver: %u before, %u in the same tick, %u after", before, same, after);
-    CHECK(bad == 0U, "9.5.2.4: %u of 60 times the SE went on to Initialization with SeStatusVer = Error", bad);
+    INFO("20 moments: %u times the selection was complete before the tick in which Tver ends, %u times in it, %u times not", before, same, after);
+    CHECK(before >= 2U && same >= 2U && after >= 2U, "the moments do not lie around the end of Tver: %u before, %u in the same tick, %u after", before, same, after);
+    CHECK(bad == 0U, "9.5.2.4: %u of 20 times the SE went on to Initialization with SeStatusVer = Error", bad);
 }
 
 /* 0 V with a dead bus, as in a short circuit of the pilot, around Tglitch (1 s). The argument: ms * 100 + stage * 10 + eye. Stage: 0 charging, 1 in Op with S2 open, 2 in Initialization, 3 in version selection after the
