@@ -883,7 +883,7 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
       break;
 
     case EVSE_LT: //LIN Test (check for LIN responses)
-#if defined(PWM_CHARGE_ENABLE) && defined(SE_CONFIG)
+#if defined(LIN_CHARGE_ENABLE) && defined(PWM_CHARGE_ENABLE) && defined(SE_CONFIG)
       if (pilot_check_level_0(ch, FILTER_NOM_THRESH)) //no LIN at CP level 0: the time for LIN starts again when the pilot is back
         schedule_and_reset(LIN_DETECT_TIMEOUT, DigitalSolicitationFailed(ch), NULL);
 #endif
