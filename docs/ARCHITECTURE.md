@@ -218,7 +218,7 @@ What an event does to the things a node remembers beyond one control sequence:
 
 `lin_sleep.c`, J3068 10.1. "Asleep" means that LIN is quiet and the node waits for a wake-up: pilot, proximity input, lock, console and watchdog
 go on. Sleep is only for S2 open, the contactor open and CP level 9 (the EV also sleeps at CP level 0), and every way out that leads to LIN starts
-schedule Ver with start values. This is host-tested only: it has not run on a board.
+schedule Ver with start values. It has run on a bench pair, too ([TESTING.md](TESTING.md#runs-on-a-bench)).
 
 ```mermaid
 stateDiagram-v2

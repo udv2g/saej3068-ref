@@ -74,8 +74,8 @@ The TnoLIN figures were measured on 2026-12-16; `test_pair_bench.py` writes them
 ## The interrupt budget
 
 This is the number a port must respect. There is one interrupt level, so while `lincp_tick()` runs, the LIN UART's interrupt waits. At
-19 200 bit/s one byte takes 521 µs. If the tick holds the interrupt off for longer than about one byte beyond the byte it delays, the next byte
-overruns and the frame is lost.
+19 200 bit/s one byte takes 521 µs. The receiver holds one byte while it shifts in the next, so the driver has one byte time to fetch it. A tick that
+keeps the interrupt off for longer can lose a byte, and with it the frame, when it falls into a frame.
 
 The pair bench measures the budget with the real S12 SCI driver on its register models. The scenario `rti_pass_budget US` holds interrupts off for
 `US` microseconds in every tick of both nodes:
@@ -88,12 +88,12 @@ The pair bench measures the budget with the real S12 SCI driver on its register 
 | 600 µs | fails (the test requires it to fail, so the bench keeps showing the edge) |
 
 The measured first failing length is written to `host/build/pair_real/results/rti_pass_threshold.txt`. The models' interrupt latencies are
-included; the real tick's length on a part is not known until it is measured there. **Keep the tick's worst case well under 400 µs.** The
+included; the real tick's length has to be measured on the part. **Keep the tick's worst case well under 400 µs.** The
 driver's counters show whether it is: overruns (`ovr`) and merged ticks (`mg`) that grow during a soak mean it is too long
 ([CONSOLE.md](CONSOLE.md)).
 
-**How long the tick is.** Nobody has measured it on a part yet; `>D:A#` shows its longest run since the start (`tk`) and in Operation (`to`). Counted in the machine code of the S12G96 build of
-2026-12-24 (commit `249caa2`), with a model of the CPU's instructions and bus cycles, without the interrupts that come in between and with the analog conversion taken as done at once:
+**How long the tick is.** `>D:A#` shows its longest run since the start (`tk`) and in Operation (`to`). Counted in the machine code of the S12G96 build of
+2026-12-24 (commit `249caa2`), with a model of the CPU's instructions and bus cycles, with the analog conversion taken as done at once:
 
 | Tick | Bus cycles: SE, EV | at 24 MHz (S12G96) | at 48 MHz (XET256, taken as half) |
 |---|---|---|---|
@@ -103,8 +103,24 @@ driver's counters show whether it is: overruns (`ovr`) and merged ticks (`mg`) t
 | Operation, the longest: the other side's identity is complete and is printed (88 and 69 characters), once in a session | 24 517, 21 398 | **1 022 µs**, **892 µs** | **511 µs**, **446 µs** |
 | a restart of the control sequence; at the EV with the new version choice in the same pass | 33 751, 53 142 | **1 406 µs**, **2 214 µs** | **703 µs**, **1 107 µs** |
 
-The passes in Operation are those of a session of the pair bench, its frames replayed into the machine code at seven positions of the pass; other sessions may hold longer ones. The bold numbers are over the budget. A byte on the LIN
-bus can be lost then, and a tick of more than 1 ms delays the next one. A frame that is lost comes again within a cycle of the schedule, and at a restart the control sequence starts over anyway. The S12G96 has never run on a board.
+The passes in Operation are those of a session of the pair bench, its frames replayed into the machine code at seven positions of the pass; other sessions may hold longer ones. The bold numbers are over the budget. A tick of
+more than 1 ms delays the next one. The S12G96 has never run on a board.
+
+**Measured on the XET256**, on 2026-12-24 and 25, the same commit, with `>D:A#`:
+
+| Longest tick | SE | EV | counted (SE, EV) |
+|---|---|---|---|
+| in Operation, a session of 10 minutes between two version 2 nodes | 511 µs | 545 µs | 511 µs, 446 µs |
+| in Operation, the longest of all sessions, a night included | 589 µs | 570 µs | |
+| since the start | 863 µs, a restart | 1 356 µs, a restart and the version choice in one pass, when the SE was reset during charging; 1 032 µs when it falls asleep | 703 µs, 1 107 µs (a restart) |
+
+The measured ticks are up to 28 % longer than these counts. The counts are of the S12G96's machine code, halved for the XET256, and leave out the wait for the analog conversion. So this does not show how exact they are for the S12G96. Until
+somebody measures there, allow 30 % more.
+
+**What it costs.** In the night's 339 wake-ups the EV's receiver overran 27 times (8 %), each time by one byte; in 4 of these it counted a sync or PID error, too. After a wake-up by the EV charging began within 0.58 to 0.63 s, with and without an overrun:
+a frame that is lost comes again within a cycle of the schedule. In 2 hours of soak, in 300 stops without sleep and in the charging between them there was no overrun, and the SE had none at all. In the nine wake-ups before that night the EV had two, and two more when the SE was reset while the EV started. The cause is most likely the
+choice of the version. The EV makes it three times in a wake-up, and each time the tick takes about 0.6 ms. That length comes from a model fitted to the measured ticks; nobody has measured these ticks one by one. The next version is to
+shorten them.
 
 What takes the time:
 

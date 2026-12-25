@@ -8,7 +8,7 @@ roles: a link on the add-on joins LIN to the +12 V pilot source on the supply eq
 no separate wire, and there is one charging channel.
 
 <!-- BEGIN GENERATED xe-status (tools/gen_docs.py): do not edit by hand -->
-**Status on 2026-12-24.** Ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle) of the firmware sources as they are at commit `3c370c6`. The changes of 2026-12-23 and later have not run on a board. Protocol version 252 was the default then and is a build option now, which `--bench` sets. The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet. Host-tested as well: its HAL on a register file, its LIN glue through the whole pair bench on the part's model, its device data and pins against the manual. Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-12-19, on 2026-12-22 with the fixes the first bench run found, on 2026-12-23, and on 2026-12-24 with the firmware sources of commit `249caa2`, each time with `--bench`: 0 errors, build gate and loader-image check passed. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
+**Status on 2026-12-25.** Ran on a pair of XET256 bench boards on 2026-12-22 (commit `3c370c6`) and on 2026-12-24 and 25 (commit `249caa2`; the firmware sources have changed in one comment since), as **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle; Protocol Version 252 on) and without mains voltage. Version 2 reached the charging state (S2 and the contactor commanded closed) with another implementation in both roles and with itself, ran a 2-hour soak and a night of stops, LIN sleep and wake-ups without a restart of its own, and started again after resets of either board. The EV lost a received byte in 27 of 339 wake-ups, without a delay of the charging. What was done and measured: [TESTING](../../docs/TESTING.md#runs-on-a-bench). Host-tested as well: its HAL on a register file, its LIN glue through the whole pair bench on the part's model, its device data and pins against the manual. Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-12-19, on 2026-12-22 with the fixes the first bench run found, on 2026-12-23, and on 2026-12-24 with the firmware sources of commit `249caa2`, each time with `--bench`: 0 errors, build gate and loader-image check passed. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
 <!-- END GENERATED xe-status -->
 
 - The HAL runs on a register file in both roles and every build option.
@@ -285,14 +285,16 @@ under Status above).
 
 ## What remains on a part
 
-1. Done 2026-12-19, 2026-12-22 and 2026-12-23: the vendor compiler's build of both roles with `--bench`, its gate, and the loader-image check.
+1. Done 2026-12-19, 2026-12-22, 2026-12-23 and 2026-12-24: the vendor compiler's build of both roles with `--bench`, its gate, and the loader-image check.
 2. Not checked: that the part is as the loader's maintainers describe it at entry (DIRECT and MMCCTL1 at their reset values, which the port does not
    write).
 3. Shown on 2026-12-22, indirectly: the LIN driver's tick counter advanced 2000 a second (within 1 %) over 20 s, so the PLL and the timers run at
    their rate, and the console's 10 s window for `>LOADER:YES#` closed on time. Not measured: the watchdog's period.
-4. Not measured: the analog scale (a reading at +12 V, 0 V and −12 V on the pilot, and with the proximity open, to confirm the divider figures).
+4. Not measured: the analog scale (a reading at +12 V, 0 V and −12 V on the pilot, and with the proximity open, to confirm the divider figures). The
+   application told states B and C apart at 9.3 V and 6.3 V on the pilot (2026-12-24).
 5. Shown on 2026-12-22: the edge detector (PP1 on the SE board, PP2 on the EV board), the LIN transceiver, and the console on SCI4 (115 200 bit/s,
    lines ending in CR LF).
 6. Shown on 2026-12-22: the return to the loader from the console, on both boards; the loader's menu came within 10 ms of `>LOADER:GO#`.
 7. Not shown: a trap or watchdog reset through the loader, and the start guard's count of failed starts.
-8. Not measured: the interrupt latency and the stack's depth.
+8. Not measured: the interrupt latency and the stack's depth. The length of the application's tick is measured
+   ([TIMING.md](../../docs/TIMING.md#the-interrupt-budget)).

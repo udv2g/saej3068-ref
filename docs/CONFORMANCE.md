@@ -7,8 +7,8 @@ For test laboratories, reviewers and the standards committee: what is checked ag
 to fall short. It covers SAE J3068 (September 2024), J3068/1 (December 2023), J3068/2 (January 2024) and the LIN specification 2.2A.
 
 **Limits of this evidence.** Everything in the tables below is shown on the host: the application of both roles, against each other, on a modelled
-bus and pilot line. No row rests on a board: the one bench run of the XET256 port so far (2026-12-22, bench builds with proximity checking off) is
-described in the [README's Status](../README.md#status), and nothing here is a claim about a product or about interoperation. Each requirement is
+bus and pilot line. No row rests on a board: the bench runs of the XET256 port so far (bench builds with proximity checking off, no mains voltage) are
+described in [TESTING.md](TESTING.md#runs-on-a-bench), and nothing here is a claim about a product or about interoperation. Each requirement is
 summarised and cited by clause number; some rows follow the standard's wording. The clause itself is what counts, not the row.
 
 ## How the evidence is built

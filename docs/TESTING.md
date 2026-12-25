@@ -10,7 +10,7 @@ Every test runs on the host. Together they check four things.
 3. The **ports** (S12G96, XET256) write the registers the manual says, and their builds meet their rules.
 4. The **tree** keeps its rules: provenance, the seam, the documentation.
 
-What no host test can show is listed at the end.
+What no host test can show, and what a bench has shown so far, is at the end.
 
 ## Running
 
@@ -37,7 +37,7 @@ Some tests compare with documents that cannot be distributed. Without them those
 | the standards' PDFs | `test_oracle_vs_pdf.py` | `J3068_202409.pdf`, `J3068_1_202312.pdf`, `J3068_2_202401.pdf`, `lin_spec_2.2A.pdf` in `std/`, or in the directory `J3068_STANDARDS_DIR` names; needs `pdftotext` |
 
 <!-- BEGIN GENERATED suite (tools/gen_docs.py): do not edit by hand -->
-The suite has 853 tests. A tree with only the open LIN stack runs them all and skips 22: 11 need the S12G manual's text in std/; 4 need the S12XE manual's text in std/; 2 need the standards' PDFs; 1 needs the standards' text in std/ (it checks the requirement counts of docs/status.json against tools/req_gaps.py); 4 repeat this project's record of each change made to the layer, which is kept with the project's working files. Measured on a clean clone on 2026-12-24.
+The suite has 853 tests. A tree with only the open LIN stack runs them all and skips 22: 11 need the S12G manual's text in std/; 4 need the S12XE manual's text in std/; 2 need the standards' PDFs; 1 needs the standards' text in std/ (it checks the requirement counts of docs/status.json against tools/req_gaps.py); 4 repeat this project's record of each change made to the layer, which is kept with the project's working files. Measured on a clean clone on 2026-12-25.
 <!-- END GENERATED suite -->
 
 The last four take each change made to the layer since the first reference implementation out again and require its fault to return; the record
@@ -280,6 +280,30 @@ no lock, no second channel (`test_two_channels.py` covers two handlers on channe
 
 * That any register does on a part what the manual says: PLL lock, flag clearing, ADC timing, the watchdog period.
 * The pin map against the board's netlist.
-* The real length of the application's tick and the real stack depth: the budgets are known, the measurements are bench work.
-* Interoperation with other implementations' firmware on a real LIN bus. (One bench run of the XET256 port against another implementation's SE,
-  on 2026-12-22, with bench builds and proximity checking off, is in the [README's Status](../README.md#status); the suite does not repeat it.)
+* The real length of the application's tick (measured on the XET256, [TIMING.md](TIMING.md#the-interrupt-budget)) and the real stack depth (not measured).
+* Interoperation with other implementations' firmware on a real LIN bus. What a bench has shown of it is below; the suite does not repeat it.
+
+## Runs on a bench
+
+Two XET256 boards, an SE and an EV, joined by the pilot line that carries LIN, with bench builds (`--bench`: proximity checking off, Protocol Version 252 on) and **without mains voltage**: the
+contactor was commanded and its command read on the console, but no current flowed. "Charging" below means this state: S2 and the contactor commanded closed. Not a conformance test, and not evidence for a row of [CONFORMANCE.md](CONFORMANCE.md).
+
+**2026-12-22**, commit `3c370c6`: the version 2 EV against another implementation's SE for 10 minutes; version 2 on both sides with a 2-hour soak: no reset, time-out, restart or LIN error. The console's return
+to the resident loader worked on both boards.
+
+**2026-12-24 and 25**, commit `249caa2`:
+
+| What | Result |
+|---|---|
+| version 2 EV with another implementation's SE; version 2 SE with another implementation's EV; version 2 on both | charging for 10 minutes each, no restart, no LIN error. Between the two version 2 nodes the certification and identification pages complete within 8 s; with the other implementation's SE they did not complete |
+| five stops at the EV | the contactor opens after 0.02 to 0.06 s: at once, not after a ramp of the current, which is the [known deviation](CONFORMANCE.md#known-deviations) |
+| five stops at the SE, and an offer of 0 A | the contactor opens after 7.2 to 7.3 s (6 s for the EV's current to end, then S2) |
+| the EV falls silent while charging | the contactor opens 2.0 s later; the SE starts over until the EV is back, then charging in 0.4 s |
+| either node falls silent in version selection, or as Initialization begins | charging 0.4 to 0.5 s after it is back |
+| each board reset three times while charging, one reset at a time | charging again 0.4 to 0.5 s after the board's start; the other side shows its information code |
+| pilot voltage while charging and with S2 open (oscilloscope) | 6.3 V and 9.3 V |
+| 10 minutes of LIN sleep | no break on the bus, and nobody woke; charging 0.6 s after the wake-up |
+| soak, 2 hours, about 713 000 frames | no error counter changed on either side |
+| a night: 289 wake-ups by the EV, 50 by the SE, 300 stops without sleep, six stretches of charging | charging again every time it was wanted, within 0.63 s; no restart. **The EV lost one received byte in 27 of the 339 wake-ups** ([why](TIMING.md#the-interrupt-budget)); the SE counted no error |
+
+Not shown: anything under load or with mains voltage, the S12G96, a real vehicle or station, proximity, the inlet lock, channel B.

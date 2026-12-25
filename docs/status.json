@@ -1,6 +1,6 @@
 {
   "comment": "The one source of this tree's status. tools/gen_docs.py writes it into README.md (Status, Known limitations), the two port READMEs and docs/CONFORMANCE.md (coverage, known non-conformances); tests/test_docs.py fails when a generated section differs. Counts of tests, scenarios, variants and requirement rows are read from the tree itself, not from here. Edit this file, then run python3 -I tools/gen_docs.py.",
-  "date": "2026-12-24",
+  "date": "2026-12-25",
   "platforms": "Run on macOS only so far (Apple clang, Python 3.14); not yet on Linux or Windows",
   "fresh_clone_skips": [
     [11, "need the S12G manual's text in std/"],
@@ -10,7 +10,7 @@
     [4, "repeat this project's record of each change made to the layer, which is kept with the project's working files"]
   ],
   "hardware": {
-    "xet256": "ran on a pair of XET256 bench boards on 2026-12-22, with **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle) of the firmware sources as they are at commit `3c370c6`. The changes of 2026-12-23 and later have not run on a board. Protocol version 252 was the default then and is a build option now, which `--bench` sets. The version 2 EV against another implementation's SE reached the Op phase at protocol version 252 and ran 10 minutes with no LIN error. A version 2 SE with a version 2 EV completed the identification and certification pages, commanded the contactor closed, and ran a 2-hour soak with no reset, timeout, restart or LIN error. The console's return to the resident loader worked on both boards. No record of the run is published yet",
+    "xet256": "ran on a pair of XET256 bench boards on 2026-12-22 (commit `3c370c6`) and on 2026-12-24 and 25 (commit `249caa2`; the firmware sources have changed in one comment since), as **bench builds** (`prepare se OUTDIR --bench` and `prepare ev OUTDIR --bench --pe3-high`: proximity checking off, so not for a vehicle; Protocol Version 252 on) and without mains voltage. Version 2 reached the charging state (S2 and the contactor commanded closed) with another implementation in both roles and with itself, ran a 2-hour soak and a night of stops, LIN sleep and wake-ups without a restart of its own, and started again after resets of either board. The EV lost a received byte in 27 of 339 wake-ups, without a delay of the charging. What was done and measured: [TESTING](docs/TESTING.md#runs-on-a-bench)",
     "s12g96": "never run on a board",
     "not_measured": "on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs"
   },
@@ -30,13 +30,13 @@
   "limitations": [
     "One channel only (`CH_A_ONLY`): channel B's code compiles, but the generated LIN configuration's second interface is inert, so channel B cannot run LIN-CP ([CONFIGURATION](docs/CONFIGURATION.md)).",
     "J3068/2: no power control, no grid codes, no SunSpec tunnel. The EV offers no power-control mode, and Protocol Version 252 is off by default ([CONFIGURATION](docs/CONFIGURATION.md#protocol-versions)).",
-    "LIN sleep and wake-up are host-tested only ([ARCHITECTURE](docs/ARCHITECTURE.md#lin-sleep-and-wake-up)). The LIN transceiver is not switched to its own sleep mode.",
+    "The LIN transceiver is not switched to its own sleep mode during LIN sleep ([ARCHITECTURE](docs/ARCHITECTURE.md#lin-sleep-and-wake-up)).",
     "No PWM-only charging by default (`PWM_CHARGE_ENABLE` is off; the tests cover the time of the fallback, not a PWM charging session).",
     "An EV controller that has not been configured (it sends 0 for all its limits) is recognised, but not charged: there is no change to PWM for it.",
     "No load-current input: the EV's ramp-down before it interrupts the supply is the known deviation ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)).",
     "No temperature input, no inlet lock in the default EV, no cable assembly as a LIN node.",
     "The S12G96 port has never run on a board; the XET256 port has run on one bench pair, with proximity checking off.",
-    "The 1 ms tick is longer than its budget of 400 µs in some cases, counted in the machine code and not measured: when the other side's identity is printed, once in a session (S12G96 1.0 ms, XET256 0.5 ms), at a restart of the control sequence (S12G96 up to 2.2 ms, XET256 up to 1.1 ms), and on the S12G96 in other passes of Operation, too (up to 0.54 ms) ([TIMING](docs/TIMING.md#the-interrupt-budget)). A byte on the LIN bus can be lost then.",
+    "The 1 ms tick is longer than its budget of 400 µs in some cases: when the EV chooses the version, at every start and wake-up; when the other side's identity is printed, once in a session; and at a restart of the control sequence. Measured on the XET256: up to 0.59 ms in Operation and 1.36 ms at a restart; counted for the S12G96: 1.0 ms and 2.2 ms, and up to 0.54 ms in other passes of Operation. A tick longer than one byte time (0.52 ms) can lose a byte on the LIN bus: on the bench the EV lost one in 27 of 339 wake-ups. The frame comes again, and the charging started as fast as without a loss ([TIMING](docs/TIMING.md#the-interrupt-budget)).",
     "After its third restart the SE keeps SeStatusInit = Error, also when the EV's limits, which did not fit, come to fit later: then only a restart of the EV or a new plug-in helps.",
     "Host tests have run on macOS only.",
     "The product's own application drives the layer through the console's commands or the few calls in `lincp/include/lincp.h`; there is no fuller product interface yet."

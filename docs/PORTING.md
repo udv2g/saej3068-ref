@@ -6,7 +6,7 @@
 This is the walk-through for bringing the J3068 application up on a new part or a new board. The S12G96 port (`ports/s12g96/`,
 [its README](../ports/s12g96/README.md)) is the worked example throughout; it has never run on a board. The XET256 port (`ports/s12xet256/`,
 [its README](../ports/s12xet256/README.md)) is a second, for a board whose resident loader owns the reset vectors and starts the application by a
-jump; it has run on a bench pair (2026-12-22, bench builds with proximity checking off), and on a part with nested interrupt priorities it is the
+jump; it has run on a bench pair ([TESTING.md](TESTING.md#runs-on-a-bench)), and on a part with nested interrupt priorities it is the
 closer model. [HAL.md](HAL.md) is the
 contract of each function.
 
@@ -115,8 +115,8 @@ peer, as the XET256 EV was against another implementation's SE on 2026-12-22.
 ### 6. The tick routine
 
 Call `lincp_tick()` from the 1 ms interrupt, and nothing else heavy. **Its run time is the most important number of a port**: while it runs, the
-LIN UART's interrupt waits. At 19 200 bit/s a byte takes 521 µs; if the tick holds the interrupt off for longer than about one byte, the next byte
-overruns. The pair bench measures the budget with the real driver: a pass of 460 µs still lets the session establish, one of 480 µs does not
+LIN UART's interrupt waits. At 19 200 bit/s a byte takes 521 µs; if the tick holds the interrupt off for longer than that, the next byte can
+overrun. The pair bench measures the budget with the real driver: a pass of 460 µs still lets the session establish, one of 480 µs does not
 ([TIMING.md](TIMING.md#the-interrupt-budget)). Measure yours on the part (toggle a pin, or soak and watch the driver's overrun and merged-tick
 counters with `>D:A#`). If it is too long, move work from the tick to the main loop.
 

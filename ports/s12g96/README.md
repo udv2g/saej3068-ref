@@ -8,7 +8,7 @@ S12G family reference manual and the S12 CPU reference manual; no vendor start-u
 is described in [docs/BUILDING.md](../../docs/BUILDING.md); this page is what the port does and why.
 
 <!-- BEGIN GENERATED g96-status (tools/gen_docs.py): do not edit by hand -->
-**Status on 2026-12-24.** Never run on a board; it is host-tested (its HAL on a register file, its LIN glue through the whole pair bench on the part's model). Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-11-25, on 2026-12-23, and on 2026-12-24 with the firmware sources of commit `249caa2`: 0 errors, no initialised data, build gate passed. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
+**Status on 2026-12-25.** Never run on a board; it is host-tested (its HAL on a register file, its LIN glue through the whole pair bench on the part's model). Vendor builds with CodeWarrior for S12(X) 5.2, the vendor's HC12/HCS12X compiler and linker: both roles on 2026-11-25, on 2026-12-23, and on 2026-12-24 with the firmware sources of commit `249caa2`: 0 errors, no initialised data, build gate passed. Not yet measured on any part: the interrupt latency, the stack depth, the analog scaling of the pilot and proximity inputs.
 <!-- END GENERATED g96-status -->
 
 ## Files
@@ -140,7 +140,7 @@ Sizes of the last vendor-compiler build (2026-12-24, the firmware sources of com
 | banked code | 36 196 B | 34 378 B |
 | unpaged ROM (of 32 KB) | 6 863 B | 6 023 B |
 | RAM used (of 8 KB) | 6 675 B | 6 623 B |
-| RAM free | 1 766 B | 1 821 B |
+| RAM free | 1 517 B | 1 569 B |
 
 Of the RAM, the LIN driver takes 543 B for one SCI. A second LIN interface needs about 400 B more.
 
