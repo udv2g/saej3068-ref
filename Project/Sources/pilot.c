@@ -664,6 +664,10 @@ static bool cp_level_0[2] = {FALSE, FALSE};     //EVSE_LT, EVSE_LN: LIN is stopp
 #define T_LIN_ZERO  (T_RAMPDOWN + RTI_TICKS_PER_SECOND/5)
 static uint32_t lin_zero_since[2] = {0, 0};     //EVSE_LR: when the current setting became 0 A, 0: it is not
 static uint32_t lin_stop_since[2] = {0, 0};     //EVSE_LR: when 0 A became a stop, 0: it has not
+static uint32_t lin_load_since[2] = {0, 0};     //EVSE_LR: since when the EV has reported a load in every frame of the pause, 0: it does not
+static uint32_t lin_load_last[2] = {0, 0};      //EVSE_LR: the last of these reports
+//An EV that went on drawing current gets T_EVOPEN from the frame with Deny_V to open S2 (R#:9.7.5.2)
+#define T_LIN_OVERCURRENT  (T_EVOPEN + RTI_TICKS_PER_SECOND/5)
 static uint32_t pwm_stop_since[2] = {0, 0};     //EVSE_C2: when the station took its offer back, 0: it has not
 static uint32_t pwm_ready_since[2] = {0, 0};    //EVSE_B2: since when CP has been at level 6 with -12 V in the other half, 0: it is not
 
@@ -693,26 +697,46 @@ static bool lin_current_p(uint8_t ch) {
   return evse_state[ch].set_c.C1_L1 || SP(evse_state[ch].set_c.C2_L2 || evse_state[ch].set_c.C3_L3, FALSE);
 }
 
-#ifdef SE_CONFIG
+#if defined(LIN_CHARGE_ENABLE) && !defined(EV_CONFIG)
+//The EV has reported a load for T_LIN_ZERO, in every EvPresentCurrents frame of the pause: longer than the T_EVADAPT it has to follow the
+//offer (R#:9.7.3.6).  One frame without a load, or T_NOLIN without a frame, starts the time again.  This is only the EV's own report.
+static bool lin_overcurrent_p(uint8_t ch, uint32_t now) {
+  if (!EvCurrentsRead[ch]) return FALSE;
+  EvCurrentsRead[ch] = FALSE;
+  if (!EvLoad[ch] || (now - lin_load_last[ch] >= T_NOLIN)) lin_load_since[ch] = 0;
+  if (!EvLoad[ch]) return FALSE;
+  lin_load_last[ch] = now;
+  if (!lin_load_since[ch]) lin_load_since[ch] = now;
+  return (now - lin_load_since[ch] >= T_LIN_ZERO);
+}
+
 //With the contactor closed on LIN, 0 A is first a pause: there is no current for a short time.  The EV is offered 0 A and may keep S2
-//closed.  After SE_ZERO_CURRENT_PAUSE it becomes a stop, at once with an EV that reports a load it cannot reduce.  The stop goes on
-//until there is a new setting: once the EV has had T_RAMPDOWN at 0 A the SE writes Deny_V (R#:9.7.5.1), and it opens the contactor when
-//the EV has opened S2 or has not done so in time (R#:9.7.5.3).  Returns TRUE when the contactor has to open.
+//closed.  After SE_ZERO_CURRENT_PAUSE it becomes a stop, at once with an EV that reports a load it cannot reduce, and after T_LIN_ZERO
+//with an EV that goes on drawing current (lin_overcurrent_p).  The stop goes on until there is a new setting: once the EV has had
+//T_RAMPDOWN at 0 A the SE writes Deny_V (R#:9.7.5.1), and it opens the contactor when the EV has opened S2 or has not done so in time
+//(R#:9.7.5.3).  Returns TRUE when the contactor has to open.
 static bool lin_zero_stop_p(uint8_t ch) {
   uint32_t now = GetCurrentRTITime() | 1;       //never 0
   if (lin_current_p(ch)) {
     lin_zero_since[ch] = 0;
     lin_stop_since[ch] = 0;
     SeDenyV[ch] = FALSE;
+    SeOvercurrent[ch] = FALSE;
     return FALSE;
   }
-  if (!lin_zero_since[ch]) lin_zero_since[ch] = now;
+  if (!lin_zero_since[ch]) {
+    lin_zero_since[ch] = now;
+    lin_load_since[ch] = 0;
+    EvCurrentsRead[ch] = FALSE;
+  }
   if (!lin_stop_since[ch]) {
-    if ((now - lin_zero_since[ch] < SE_ZERO_CURRENT_PAUSE) && !check_remote_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX)) return FALSE;
+    SeOvercurrent[ch] = lin_overcurrent_p(ch, now);
+    if ((now - lin_zero_since[ch] < SE_ZERO_CURRENT_PAUSE) && !SeOvercurrent[ch] &&
+        !check_remote_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX)) return FALSE;
     lin_stop_since[ch] = now;
   }
   SeDenyV[ch] = (now - lin_zero_since[ch] >= T_LIN_ZERO);
-  return pilot_check_state_B(ch, FILTER_HIGH_THRESH) || (now - lin_stop_since[ch] >= T_LIN_ZERO);
+  return pilot_check_state_B(ch, FILTER_HIGH_THRESH) || (now - lin_stop_since[ch] >= (SeOvercurrent[ch] ? T_LIN_OVERCURRENT : T_LIN_ZERO));
 }
 #endif
 
@@ -895,8 +919,9 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
 #endif
       if (LINPermitVoltage[ch] && desire_to_charge_p(ch) && lin_current_p(ch) && pilot_check_state_C(ch, FILTER_VERY_HIGH_THRESH))
         SetEvseState(ch, EVSE_LR);
-#ifdef SE_CONFIG
+#if defined(LIN_CHARGE_ENABLE) && !defined(EV_CONFIG)
       SeDenyV[ch] = !lin_current_p(ch);
+      if (!SeDenyV[ch]) SeOvercurrent[ch] = FALSE;
 #endif
       break;
 
@@ -912,7 +937,7 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
                                                 //are enough: the contactor opens anyway, and LIN restarts at once if CP is not at level 0
         SetEvseState(ch, EVSE_LN);      //which stops LIN and waits for the pilot after T_GLITCH at CP level 0
       } else if (!LINPermitVoltage[ch] || !desire_to_charge_p(ch)
-#ifdef SE_CONFIG
+#if defined(LIN_CHARGE_ENABLE) && !defined(EV_CONFIG)
                  || lin_zero_stop_p(ch)
 #endif
                 ) {
@@ -980,6 +1005,9 @@ void SetEvseState(uint8_t ch, EVSE_STATE newState) {
     case EVSE_A0:
       //$LED3 = OFF;
       SetPilotDutyCycle(ch, 100);
+#if defined(LIN_CHARGE_ENABLE) && !defined(EV_CONFIG)
+      SeOvercurrent[ch] = FALSE;                //the next EV has not drawn any
+#endif
 
 #ifdef LIN_CHARGE_ENABLE
       //LIN_CONTROL_A_DIR = OUTPUT;

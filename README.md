@@ -211,7 +211,9 @@ On LIN, a current setting (`>SI`) of 0 A on every contact while the contactor is
 
 An EV that reports a load it cannot reduce (information code 25h) gets no pause.  The SE offers 0 A, waits up to six seconds for the EV to open S2, opens the contactor and writes `Deny_V`.  If the code arrives later than that during a pause, the pause becomes a stop at once.  With `SE_ZERO_CURRENT_PAUSE` = 0 no EV gets a pause.
 
-The SE does not read the current that the EV reports (`EvPresentCurrentX`).  An EV that ignores the 0 A can go on drawing current until the end of the pause.  If the supply cannot carry that, the product has to measure the current itself and stop the charging.
+An EV that goes on drawing current at 0 A ends its pause too.  When it has reported 3 A or more on a line (`EvPresentCurrentX`) in every frame for six seconds, the SE writes `Deny_V`, sets information code 22h (Overcurrent), waits up to three seconds for the EV to open S2, and opens the contactor.  J3068 recommends to stop only from 1.3 A above an offer below 12 A (9.7.3.5), and a report of 2 A may stand for less than 1.3 A.  A new setting clears the code.
+
+This uses only what the EV itself reports, and only during the pause: it is not an overcurrent protection.  An EV that reports no current keeps the whole pause whatever it draws.  A product has to measure the current with a meter of its own.
 
 A setting of 0 A never closes the contactor.  It is meant for times without available power: while power is available, the SE may not offer less than the EV's minimum current (J3068 9.6.2.5).  J3068 gives no time for how long 0 A may be offered; the 15 minutes are a choice of this project.  With PWM-CP a setting of 0 A is a stop at once (see below).
 

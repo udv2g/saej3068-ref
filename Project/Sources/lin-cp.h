@@ -20,6 +20,9 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 
 #ifdef SE_CONFIG
 extern bool SeDenyV[2];
+extern bool SeOvercurrent[2];
+extern bool EvCurrentsRead[2];
+extern bool EvLoad[2];
 bool pwm_allowed_p(uint8_t ch);
 bool pwm_after_lin_time_p(uint8_t ch);
 #endif

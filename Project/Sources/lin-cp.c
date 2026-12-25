@@ -541,6 +541,10 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 #define T_FAIL_HOLD  (2*RTI_TICKS_PER_SECOND)
 bool SeDenyV[2] = {FALSE, FALSE};                //set in pilot.c: a current setting of 0 A has become a stop, or it is 0 A and the contactor is open
 static bool SeVerLate[2] = {FALSE, FALSE};       //TRUE from Tver on, if the SE has returned the EV's choice by then
+bool SeOvercurrent[2] = {FALSE, FALSE};          //set in pilot.c: the EV went on drawing current at an offer of 0 A
+static bool SeOvercurrentSent[2] = {FALSE, FALSE};   //its information code is in the list
+bool EvCurrentsRead[2] = {FALSE, FALSE};         //an EvPresentCurrents frame has been read, cleared in pilot.c
+bool EvLoad[2] = {FALSE, FALSE};                 //the last one reports a load
 static bool SeVerFailHold[2] = {FALSE, FALSE};   //TRUE from the Ver timeout until version selection is restarted
 static uint8_t SeVerSkip[2] = {0, 0};            //EvVersionList frames still to be passed over after a start of Ver
 
@@ -840,6 +844,14 @@ void ReadEvStatus(uint8_t ch) {
   EvStatusFrame[ch] = Received; // No other frames use "Received" value, they use "Compatible" or "Incompatible" instead
 }
 
+//The EV reports a load on a line at an offer of 0 A.  Overcurrent below an offer of 12 A begins at 1.3 A above the offer (J3068, the
+//recommendation at 9.7.3.5).  EvPresentCurrentX is in whole amperes, and a report of 2 A may stand for less than 1.3 A: so 3 A or more.
+//Error and Not Available are no load.
+static bool ev_reports_load(uint8_t ch) {
+  uint8_t l1 = LR(ch, l_u8, EvPresentCurrentL1), l2 = LR(ch, l_u8, EvPresentCurrentL2), l3 = LR(ch, l_u8, EvPresentCurrentL3);
+  return ((l1 > 2) && (l1 <= MaxValidCurrent)) || ((l2 > 2) && (l2 <= MaxValidCurrent)) || ((l3 > 2) && (l3 <= MaxValidCurrent));
+}
+
 // The current to offer on one contact: the setting, raised to the EV's minimum if it lies between 0 and that (R#:9.6.2.5), and
 // never above the SE's maximum.  An EV minimum that is Not Available or reserved raises nothing (R#:8.3.21.1).
 static uint8_t OfferedAmps(uint8_t set_c, uint8_t ev_min, uint8_t se_max) {
@@ -902,6 +914,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 #endif
       InitializeLINvariables(ch); // reinit if a restart
       clear_all_info_codes(ch); // Clear any info codes from a previous connection
+      SeOvercurrentSent[ch] = FALSE;
       if (lin_Restart[ch])  {
         (void)set_priority_info_code(ch, SEINFOENTRY_NO_LIN);
         lin_Restart[ch] = FALSE;
@@ -1121,6 +1134,11 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       // the README).  At CP level 12 Deny_V is written where the contactor is opened, in DetermineEvseState (R#:10.8.4.1).
       SeStatusOp[ch] = SeDenyV[ch] ? Deny_V : Permit_V;   //Deny_V after a stop for 0 A (R#:9.7.5.1, R#:9.7.5.4)
       LW(ch, l_u8, SeStatusOp, SeStatusOp[ch]); // Need to clear this on timeout?
+      if (SeOvercurrent[ch] != SeOvercurrentSent[ch]) {
+        SeOvercurrentSent[ch] = SeOvercurrent[ch];
+        if (SeOvercurrent[ch]) (void)set_priority_info_code(ch, SEINFOENTRY_OVERCURRENT);
+        else                   (void)clear_info_code(ch, SEINFOENTRY_OVERCURRENT);
+      }
       if (LFT(ch, EvStatus))                    // Check for EV reboot
       {
         schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
@@ -1153,8 +1171,13 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     // R#:10.7.2.1: TnoLIN counts from the last response of the EV, whichever frame it is (it was restarted by EvStatus only,
     // in RunOp above, so the SE could react up to one schedule cycle early).
     bool ev_responded = LFT(ch, EvInfoList) || LFT(ch, EvID) || LFT(ch, EvJ3072);   //these flags are cleared by their handlers below
-    if (LFT(ch, EvPresentCurrents)) { LFC(ch, EvPresentCurrents); ev_responded = TRUE; }   //no handler reads these two frames
-    if (LFT(ch, EvModeCtrl)) { LFC(ch, EvModeCtrl); ev_responded = TRUE; }
+    if (LFT(ch, EvPresentCurrents)) {
+      LFC(ch, EvPresentCurrents);
+      ev_responded = TRUE;
+      EvLoad[ch] = ev_reports_load(ch);         //for the pause at 0 A in pilot.c
+      EvCurrentsRead[ch] = TRUE;
+    }
+    if (LFT(ch, EvModeCtrl)) { LFC(ch, EvModeCtrl); ev_responded = TRUE; }   //no handler reads this frame
     if (ev_responded) schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
   }
 
