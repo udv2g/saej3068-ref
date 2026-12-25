@@ -139,6 +139,7 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
 #define SE_MAX_CURRENT_L 48
 #define SE_MAX_CURRENT_N 48
 #define SE_CONNTP CONNTP_TYPE_1
+#define SE_ZERO_CURRENT_PAUSE (15*60*RTI_TICKS_PER_SECOND)  //LIN: how long 0 A is offered with the contactor closed before it is a stop.  0: a stop at once
 
 //EV settings
 #define EV_FREQUENCIES FiftyOrSixtyHz

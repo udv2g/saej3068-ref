@@ -61,6 +61,7 @@ Options include:
 - Support for J1939 signaling (EV only -- configurable addresses; see SAE J1939 (CAN) Support below)
 - Support for single or three phase supplies and type 1 couplers.
 - Nominal/Supported voltages and currents
+- How long the SE may offer 0 A on LIN with the contactor closed (`SE_ZERO_CURRENT_PAUSE`; see A Current Setting of 0 A below)
 - The pin map: leave `PRE_RELEASE_HARDWARE` and `WHITEBOARD_HARDWARE` undefined for the board in `Hardware/`.  They select the pin maps of earlier boards whose design files are not included.
 - `DISABLE_PROX_CHECKING` makes the software report a connected coupler whatever the proximity pin reads.  It is for bench testing only.  An unplug cannot be seen then, so an Unlock request (console code 85) is cleared at every new start.
 
@@ -70,7 +71,7 @@ Deficiencies WRT SAE J3068
 An incomplete list of ways in which the implementation does not yet conform to the standard:
 - LIN sleep is not implemented
 - Temperature monitoring is not implemented in the software (it is supported by the hardware).
-- The SE writes `Deny_V` only when it reads CP level 12 (10.8.4.1) or 0 (10.8.3.1), and after a current setting of 0 A. At CP levels 12 and 0 the schedule stops at the same time, so no frame carries it. On a stop request it opens the contactor at once: it does not first set the available current to 0, wait for the load to fall and then signal `Deny_V` (9.7.5.1). A current setting of 0 A on every contact does all of this, and waits up to six seconds for the EV to open S2 (9.7.5.3).
+- The SE writes `Deny_V` only when it reads CP level 12 (10.8.4.1) or 0 (10.8.3.1), and when a current setting of 0 A has become a stop (see A Current Setting of 0 A below). At CP levels 12 and 0 the schedule stops at the same time, so no frame carries it. On a stop request it opens the contactor at once: it does not first set the available current to 0, wait for the load to fall and then signal `Deny_V` (9.7.5.1). A current setting of 0 A on every contact, once it has become a stop, does all of this.
 - In schedule `Op` the SE starts its TnoLIN timer when the first EV response arrives.  An EV that stops responding exactly at the change to `Op` is therefore not caught by this timer (10.7.2.1).
 - After one second at CP level 0, with the contactor closed or open, the SE stops LIN and waits until the pilot is back, then starts version selection again. Read literally, 10.8.3.1 and 10.7.2.2 have it restart while the pilot is still at level 0. A shorter time at CP level 0 does not disturb LIN, unless the contactor opens at CP level 0 because other wrong voltages came before it.
 - The SE rides through CP level 0 for one second, like every other wrong voltage except CP level 12. 9.7.2.6 gives this time for CP levels 9 and 3, with the contactor closed; 10.8.3.1 gives none for CP level 0. Using it there too, and with the contactor open, is our reading.
@@ -135,7 +136,7 @@ All numbers in commands are hexadecimal, written as two digits with the letters 
 | >E:&#x2060;\<Error&nbsp;Number\>&#x2060;\(#Comment)                                                                 | All      | All      | >E:01#PEBKAC                                   | Response to a command that cannot be acted upon.  No specific response is expected. |
 | >EU:\<Error Number\>:<set[`S`]/<br/>clear[`C`]&#x2060;\(:&#x2060;\<channel\>)&#x2060;\(#&#x2060;\<comment\>)        | All Ctrl | SE or EV | >EU:81:S<br/>>EU:82:C:B                        | Set or Clear one of the "Upstream Errors" that disallow charging. |
 | >C:\<open[`O`]/<br/>close[`C`]\>\(:\<channel\>)(#comment)                                                           | SE       | SE Ctrl  | >C:O#Open channel A<br/>>C:C:B#Close channel B | Tell the EVSE controller when the LIN-CP interface thinks the contactor should close or open |
-| >SI:\<PWM&nbsp;current/<br/>I L1\>\(:\<I L2\>:\<I L3\>:\<I N\>)<br/>(:\<channel\>)(#Comment)                         | SE Ctrl  | SE       | >SI:1E<br/>>SI:3F:3F:20:05                     | Set the allowable current for a channel (the setting stays until it is changed or the controller restarts, also while the channel is idle).  0 on every contact stops the charging.  Example 1: Set all contacts to 30A.  Example 2: Set Lines 1 and 2 to 63A, Line 3 to 32A, and Neutral to 5A. |
+| >SI:\<PWM&nbsp;current/<br/>I L1\>\(:\<I L2\>:\<I L3\>:\<I N\>)<br/>(:\<channel\>)(#Comment)                         | SE Ctrl  | SE       | >SI:1E<br/>>SI:3F:3F:20:05                     | Set the allowable current for a channel (the setting stays until it is changed or the controller restarts, also while the channel is idle).  0 on every contact is a pause on LIN, which becomes a stop after 15 minutes (see A Current Setting of 0 A), and a stop at once on PWM.  Example 1: Set all contacts to 30A.  Example 2: Set Lines 1 and 2 to 63A, Line 3 to 32A, and Neutral to 5A. |
 | >IC:&#x2060;\<Info&nbsp;Code\>:&#x2060;\<set[`S`]/priority&nbsp;set[`P`]/<br/>clear[`C`]\>\(:\<channel\>)(#Comment) | All Ctrl | SE or EV | >IC:11:P#VerFail<br/>>IC:1D:C:B               | Set an info code at the end of the list, the beginning of the list (priority), or clear a code.  A code will be cleared by this command if it was set by this command, the application code, or both. |
 
 | Error Number | Type     | Description |
@@ -199,6 +200,20 @@ The Identification stage is sent with a limited subset of generic information (e
 Support for /2 is partial but the mechanisms are included.  Support for the SunSpec tunnel is not yet included.
 
 The LDFs still define frames 13 (`StErrorList`) and 14 (`EvErrorList`), which SAE J3068/1 (Table 1) lists as reserved.  They are in no schedule and no code uses them.  They are left in so that the frame set does not change for anyone who already loads these files.
+
+---
+A Current Setting of 0 A
+---
+On LIN, a current setting (`>SI`) of 0 A on every contact while the contactor is closed is first a pause, for a short time without available current.  The SE offers 0 A, keeps `SeStatusOp` = `Permit_V` and leaves the contactor closed.  The pause ends in one of these ways:
+- A setting above 0 A: charging goes on.  The next pause has the full time again.
+- The EV ends it: the SE opens the contactor at once when the EV writes `Deny_V`, and after one second when the EV only opens S2, as at any other time.  It then writes `Deny_V` until there is a new setting.
+- After 15 minutes (`SE_ZERO_CURRENT_PAUSE` in `config.h`) the pause becomes a stop: the SE writes `Deny_V`, waits up to six seconds for the EV to open S2, and opens the contactor.  `Deny_V` stays until there is a new setting (J3068 9.7.5.1, 9.7.5.3, 9.7.5.4).
+
+An EV that reports a load it cannot reduce (information code 25h) gets no pause.  The SE offers 0 A, waits up to six seconds for the EV to open S2, opens the contactor and writes `Deny_V`.  If the code arrives later than that during a pause, the pause becomes a stop at once.  With `SE_ZERO_CURRENT_PAUSE` = 0 no EV gets a pause.
+
+The SE does not read the current that the EV reports (`EvPresentCurrentX`).  An EV that ignores the 0 A can go on drawing current until the end of the pause.  If the supply cannot carry that, the product has to measure the current itself and stop the charging.
+
+A setting of 0 A never closes the contactor.  It is meant for times without available power: while power is available, the SE may not offer less than the EV's minimum current (J3068 9.6.2.5).  J3068 gives no time for how long 0 A may be offered; the 15 minutes are a choice of this project.  With PWM-CP a setting of 0 A is a stop at once (see below).
 
 ---
 PWM-CP

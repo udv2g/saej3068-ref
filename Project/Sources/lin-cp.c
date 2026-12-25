@@ -539,7 +539,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 //again with the next EvVersionList frame when the EV had made no choice (no common version), so the Error did not
 //reach the EV, and an SE that kept Error had no way back to its start values, for which the EV waits (9.5.3.1).
 #define T_FAIL_HOLD  (2*RTI_TICKS_PER_SECOND)
-bool SeDenyV[2] = {FALSE, FALSE};                //set in pilot.c: the current setting is 0 A and the contactor is open
+bool SeDenyV[2] = {FALSE, FALSE};                //set in pilot.c: a current setting of 0 A has become a stop, or it is 0 A and the contactor is open
 static bool SeVerLate[2] = {FALSE, FALSE};       //TRUE from Tver on, if the SE has returned the EV's choice by then
 static bool SeVerFailHold[2] = {FALSE, FALSE};   //TRUE from the Ver timeout until version selection is restarted
 static uint8_t SeVerSkip[2] = {0, 0};            //EvVersionList frames still to be passed over after a start of Ver

@@ -12,6 +12,8 @@
 
 #ifdef LIN_CHARGE_ENABLE
 #include "lin-cp.h"
+#include "info_codes.h"
+#include "info_code_handler.h"
 
 //static st_station_t station_status_struct;
 //static st_vehicle_t vehicle_status_struct;
@@ -661,6 +663,7 @@ static bool cp_level_0[2] = {FALSE, FALSE};     //EVSE_LT, EVSE_LN: LIN is stopp
 //The EV gets T_RAMPDOWN from the SeStatus frame that carries 0 A, which follows the setting by about 0.1 s
 #define T_LIN_ZERO  (T_RAMPDOWN + RTI_TICKS_PER_SECOND/5)
 static uint32_t lin_zero_since[2] = {0, 0};     //EVSE_LR: when the current setting became 0 A, 0: it is not
+static uint32_t lin_stop_since[2] = {0, 0};     //EVSE_LR: when 0 A became a stop, 0: it has not
 static uint32_t pwm_stop_since[2] = {0, 0};     //EVSE_C2: when the station took its offer back, 0: it has not
 static uint32_t pwm_ready_since[2] = {0, 0};    //EVSE_B2: since when CP has been at level 6 with -12 V in the other half, 0: it is not
 
@@ -685,10 +688,33 @@ static bool pwm_pilot_good_p(uint8_t ch, uint8_t threshold) {
   return pilot_check_state_C(ch, threshold) && pilot_check_neg_F(ch, threshold);
 }
 
-//The current setting (>SI) is not 0 A on every contact.  On LIN 0 A is a stop: see EVSE_LR
+//The current setting (>SI) is not 0 A on every contact.  0 A never closes the contactor
 static bool lin_current_p(uint8_t ch) {
   return evse_state[ch].set_c.C1_L1 || SP(evse_state[ch].set_c.C2_L2 || evse_state[ch].set_c.C3_L3, FALSE);
 }
+
+#ifdef SE_CONFIG
+//With the contactor closed on LIN, 0 A is first a pause: there is no current for a short time.  The EV is offered 0 A and may keep S2
+//closed.  After SE_ZERO_CURRENT_PAUSE it becomes a stop, at once with an EV that reports a load it cannot reduce.  The stop goes on
+//until there is a new setting: once the EV has had T_RAMPDOWN at 0 A the SE writes Deny_V (R#:9.7.5.1), and it opens the contactor when
+//the EV has opened S2 or has not done so in time (R#:9.7.5.3).  Returns TRUE when the contactor has to open.
+static bool lin_zero_stop_p(uint8_t ch) {
+  uint32_t now = GetCurrentRTITime() | 1;       //never 0
+  if (lin_current_p(ch)) {
+    lin_zero_since[ch] = 0;
+    lin_stop_since[ch] = 0;
+    SeDenyV[ch] = FALSE;
+    return FALSE;
+  }
+  if (!lin_zero_since[ch]) lin_zero_since[ch] = now;
+  if (!lin_stop_since[ch]) {
+    if ((now - lin_zero_since[ch] < SE_ZERO_CURRENT_PAUSE) && !check_remote_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX)) return FALSE;
+    lin_stop_since[ch] = now;
+  }
+  SeDenyV[ch] = (now - lin_zero_since[ch] >= T_LIN_ZERO);
+  return pilot_check_state_B(ch, FILTER_HIGH_THRESH) || (now - lin_stop_since[ch] >= T_LIN_ZERO);
+}
+#endif
 
 //The pilot's part in keeping the contactor closed.  Every voltage that is not CP level 6, in a band or between two, is ridden
 //through for T_GLITCH and then opens it (R#:9.7.2.6, R#:10.8.3.1); going from one wrong voltage to another does not start the
@@ -875,20 +901,21 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
       break;
 
     case EVSE_LR:              //LIN Ready to charge
-      contactor_state[ch] = 1; //closed
-      if (lin_current_p(ch)) {
-        lin_zero_since[ch] = 0;
-      } else if (!lin_zero_since[ch]) {
-        lin_zero_since[ch] = GetCurrentRTITime() | 1;
+      if (!last_contactor_state[ch] && !lin_current_p(ch)) {   //0 A was set after EVSE_LN had decided to close
+        SetEvseState(ch, EVSE_LN);
+        break;
       }
+      contactor_state[ch] = 1; //closed
       if (!cp_keeps_closed(ch)) {
         contactor_state[ch] = 0;
         stop_LIN = pilot_check_level_0(ch, 3);  //opening at CP level 0 ends the control sequence (R#:10.8.3.1).  Three low readings
                                                 //are enough: the contactor opens anyway, and LIN restarts at once if CP is not at level 0
         SetEvseState(ch, EVSE_LN);      //which stops LIN and waits for the pilot after T_GLITCH at CP level 0
-      } else if (!LINPermitVoltage[ch] || !desire_to_charge_p(ch) ||
-                 (lin_zero_since[ch] && (pilot_check_state_B(ch, FILTER_HIGH_THRESH) ||       //0 A is offered: wait for the EV to open S2 (R#:9.7.5.1, R#:9.7.5.3)
-                                         ((GetCurrentRTITime() | 1) - lin_zero_since[ch] >= T_LIN_ZERO)))) {
+      } else if (!LINPermitVoltage[ch] || !desire_to_charge_p(ch)
+#ifdef SE_CONFIG
+                 || lin_zero_stop_p(ch)
+#endif
+                ) {
         contactor_state[ch] = 0;
         SetEvseState(ch, EVSE_LN);
       }
@@ -946,6 +973,7 @@ void SetEvseState(uint8_t ch, EVSE_STATE newState) {
   cp_level_0[ch] = FALSE;
   cp_away_since[ch] = 0;
   lin_zero_since[ch] = 0;
+  lin_stop_since[ch] = 0;
   pwm_stop_since[ch] = 0;
   pwm_ready_since[ch] = 0;
   switch (Evse_State[ch]) {
