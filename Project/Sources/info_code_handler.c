@@ -72,7 +72,7 @@ bool set_info_code(uint8_t ch, uint8_t code) {
   for (i = 0; i < size; i++) {
     for (j = 0; j < 6; j++) {
       index = i * 6 + j;
-      if (info_codes_xmit_buff_1[ch][index] == code) return FALSE;
+      if ((inserted < 0) && (info_codes_xmit_buff_1[ch][index] == code)) return FALSE;  //what follows the end of the list is old data
       if (inserted >= 0) {
         info_codes_xmit_buff_1[ch][index] = XMIT_INFOENTRY_EMPTY;
       } else {
@@ -105,8 +105,8 @@ bool set_priority_info_code(uint8_t ch, uint8_t code) {
       index = i * 6 + j;
       curr  = prev;
       prev  = info_codes_xmit_buff_1[ch][index];
-      if ((index != 0) && (curr == code)) return FALSE;
       if (curr == XMIT_INFOENTRY_EMPTY) end = TRUE;
+      if (!end && (index != 0) && (curr == code)) return FALSE;   //what follows the end of the list is old data
       info_codes_xmit_buff_1[ch][index] = end ? XMIT_INFOENTRY_EMPTY : curr;
     }
     if (end) {
@@ -126,6 +126,7 @@ bool clear_info_code(uint8_t ch, uint8_t code) {
   for (i = 0; i < size; i++) {
     for (j = 0; j < 6; j++) {
       index = i * 6 + j;
+      if (!removed && (info_codes_xmit_buff_1[ch][index] == XMIT_INFOENTRY_EMPTY)) return FALSE;  //what follows the end of the list is old data
       if (info_codes_xmit_buff_1[ch][index] == code)  {
         print_info_code_change(ch, MY_ID_BOOL, code, FALSE);
         removed = TRUE;
