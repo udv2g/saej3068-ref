@@ -13,6 +13,7 @@
 #pragma CODE_SEG __NEAR_SEG NON_BANKED
 
 static uint8_t timeoutcounterA, timeoutcounterB;
+static bool edgeA, edgeB;      //an edge has come since the measurement began
 
 //On LIN a low sample may be a dominant bit, so CP level 0 only counts if there was no edge for 5 timeouts (J3068 Table 9, note 2).
 //The SE takes any higher level at the first timeout: an unplug has to open the contactor within 100 ms (R#:10.8.4.1).
@@ -62,8 +63,10 @@ interrupt VectorNumber_Vtimer1 void TIM_TIMER1_ISR(void) {
     sample = PilotAReadADC();
     if (timeoutcounterA == 0 || !InLINState(A) || NOT_DOMINANT(sample)) { //make timeout 5 times longer when in LIN to account for larger gaps.
       //DEBUG4 = ! DEBUG4;
-      Pilot_Voltage_Filter_Add(A, sample);        //positive and negative the same as signal not changing
-      Pilot_Voltage_Neg_Filter_Add(A, sample);
+      //Without an edge the signal is not changing, positive and negative are the same.  If there was one and the SE's PWM runs, an interrupt
+      //of 0.1 ms or more may have hidden a whole pulse of a good pilot: the reading then only counts for the half the PWM is in.
+      if (!edgeA || READ_IN_HIGH_HALF(A)) Pilot_Voltage_Filter_Add(A, sample);
+      if (!edgeA || READ_IN_LOW_HALF(A))  Pilot_Voltage_Neg_Filter_Add(A, sample);
 
 #ifdef EV_CONFIG                                  //set period and duty cycle to "invalid"
       Pilot_Period_Filter_Add(A, (Pilot_Voltage[A] == STATE_E)? 0 : 100);
@@ -79,8 +82,8 @@ interrupt VectorNumber_Vtimer1 void TIM_TIMER1_ISR(void) {
     timeoutcounterB %= 5;
     sample = PilotBReadADC();
     if (timeoutcounterB == 0 || !InLINState(B) || NOT_DOMINANT(sample)) { //make timeout 5 times longer when in LIN to account for larger gaps.
-      Pilot_Voltage_Filter_Add(B, sample);          //positive and negative the same as signal not changing
-      Pilot_Voltage_Neg_Filter_Add(B, sample);
+      if (!edgeB || READ_IN_HIGH_HALF(B)) Pilot_Voltage_Filter_Add(B, sample);          //see A
+      if (!edgeB || READ_IN_LOW_HALF(B))  Pilot_Voltage_Neg_Filter_Add(B, sample);
 
 #ifdef EV_CONFIG                                  //set period and duty cycle to "invalid"
       Pilot_Period_Filter_Add(B, (Pilot_Voltage[B] == STATE_E)? 0 : 100);
@@ -90,8 +93,7 @@ interrupt VectorNumber_Vtimer1 void TIM_TIMER1_ISR(void) {
       PILOTB_WAKEUP_INTERRUPT_ENABLE = OFF;
     }
   }
-  TFLG1_C1F = 1;              //clear timer 1 interrupt flag (set bit to clear it because reasons pg. 750)
-  /* Reset timer counter */
+  /* Reset timer counter and clear its flag */
   timer_1_reset();
 }
 
@@ -133,6 +135,8 @@ interrupt VectorNumber_Vrti void RTI_ISR(void){
       PILOTB_WAKEUP_INTERRUPT_FLAG = 1; //clear flag just in case
       //DEBUG1 = 1;
 
+      edgeA = FALSE;
+
       //PrintConsoleString("A",0);
       timer_1_reset();
       break;
@@ -146,6 +150,8 @@ interrupt VectorNumber_Vrti void RTI_ISR(void){
 
       PILOTB_WAKEUP_INTERRUPT_FLAG = 1; //clear flag after enabling it
       PILOTA_WAKEUP_INTERRUPT_FLAG = 1; //clear flag just in case
+
+      edgeB = FALSE;
 
       //PrintConsoleString("B",0);
       timer_1_reset();
@@ -214,6 +220,7 @@ interrupt VectorNumber_Vportp void PORTP_ISR(void){
   static uint16_t cycle_timeB, high_timeB;
 
   if (PILOTA_WAKEUP_INTERRUPT_ENABLE && PILOTA_WAKEUP_INTERRUPT_FLAG) {
+    edgeA = TRUE;
     if(PILOTA_WAKEUP_INTERRUPT_POLARITY){ //rising edge detected
       PILOTA_WAKEUP_INTERRUPT_POLARITY = 0;
       timer_1_reset(); rising_edge_timeA = TCNT;
@@ -253,6 +260,7 @@ interrupt VectorNumber_Vportp void PORTP_ISR(void){
 
 #ifndef CH_A_ONLY
     if (PILOTB_WAKEUP_INTERRUPT_ENABLE && PILOTB_WAKEUP_INTERRUPT_FLAG) {
+    edgeB = TRUE;
     if(PILOTB_WAKEUP_INTERRUPT_POLARITY){ //rising edge detected
       PILOTB_WAKEUP_INTERRUPT_POLARITY = 0;
       timer_1_reset(); rising_edge_timeB = TCNT;

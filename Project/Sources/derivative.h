@@ -109,7 +109,8 @@
 #define TIE_C1I     ECT_TIE_C1I
 #define TC1         ECT_TC1
 #define TCNT        ECT_TCNT
-#define TFLG1_C1F   ECT_TFLG1_C1F
+#define TFLG1       ECT_TFLG1
+#define TFLG1_C1F_MASK  ECT_TFLG1_C1F_MASK
 
 #define VectorNumber_Vtimer1    VectorNumber_Vectch1
 #define VectorNumber_Vtimer6    VectorNumber_Vectch6
