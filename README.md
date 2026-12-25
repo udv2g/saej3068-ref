@@ -8,7 +8,7 @@ Initial support for SAE J3068/1 has been added as of 2/24. Preliminary support f
 
 Corrections to version selection, the timeouts, restarts and the paged exchange were made as of 11/26, and Protocol Version 252 (SAE J3068/2) is no longer enabled by default.  That revision was built with CodeWarrior for both targets and run as an EV and SE pair on MC9S12G96 hardware in the one-channel configurations, at Protocol Versions 3, 2 and 252.  The EV ran on the board in `Hardware/`.  The SE ran on another MC9S12G96 board with a different pin map, so the SE pin assignments of the board in `Hardware/` were not exercised.  The two-channel configurations and the S12X target were built but not run.
 
-The SE's contactor control and current limits were corrected as of 12/26.  Those corrections have been checked on a host computer and built with CodeWarrior for both targets, but not run on a board.
+The SE's contactor control and current limits were corrected as of 12/26.  Those corrections have been checked on a host computer and built with CodeWarrior for both targets.  On boards they have been run with one channel, with PWM-CP and with LIN-CP, on other hardware than the board in `Hardware/`; what was shown is under PWM-CP and A Current Setting of 0 A below.  With LIN-CP, two channels, CP level 0 with the contactor closed, and the pins of the two published targets have not been run on a board.
 
 ---
 Hardware
@@ -85,6 +85,7 @@ An incomplete list of ways in which the implementation does not yet conform to t
 - SAE J3068/2 (protocol version 252) is only partly supported, and `config.h` as committed does not enable it. The frames, the `Op252` schedule and the certification pages are exchanged, but grid codes and the power control modes are not implemented. The EV nevertheless advertises two discharge power control modes as available once the identification and certification stages are complete (J3068/2 9.5.2.1).
 - The change from LIN-CP to PWM-CP is not built by default.  See PWM-CP below.
 - Some of the timing requirements may not be met. Most limits in the timing table are met only by reacting at once; the reference has no timer for them.
+- On LIN-CP the SE's 1 ms interrupt can take longer than 1 ms.  With one channel at a bus clock of 24 MHz it took up to 1.4 ms at the start of a session, where it prints the identification on the console, and at least one tick was lost.  In 15 minutes with the session running it took at most 0.47 ms.  A lost tick makes the next slot of the LIN schedule late; no session was disturbed in that run.
 
 ---
 Limitations
@@ -92,7 +93,7 @@ Limitations
 An incomplete list of features that are not required by the standard, but the developers feel are likely to be important to many users, and are not yet implemented:
 - The hardware is designed to support all common inlet lock types, but the software is only currently able to support simple four-wire locks (reversible coil to lock/unlock and a pair which is connected when locked  e.g. Aptiv Power Signal Evolution).  No lock is also supported but not allowed by the standard.
 - A bootloader is not used.
-- The single (`CH_A_ONLY`) EVSE configuration was reported as broken with PWM-CP in 2022.  The cause was not recorded.  The fault does not show in the host checks made as of 12/26, and has not been looked for on a board.
+- The single (`CH_A_ONLY`) EVSE configuration was reported as broken with PWM-CP in 2022.  The cause was not recorded.  The fault does not show in the host checks made as of 12/26, nor in the run with one channel described under PWM-CP below.
 
 ---
 Known issues in the standards
@@ -217,6 +218,12 @@ This uses only what the EV itself reports, and only during the pause: it is not 
 
 A setting of 0 A never closes the contactor.  It is meant for times without available power: while power is available, the SE may not offer less than the EV's minimum current (J3068 9.6.2.5).  J3068 gives no time for how long 0 A may be offered; the 15 minutes are a choice of this project.  With PWM-CP a setting of 0 A is a stop at once (see below).
 
+This has been run with LIN-CP on the two MC9S12XET256 boards described under PWM-CP below, at Protocol Version 3, with one channel, no mains voltage and no contactor.  The SE had LIN-CP and PWM-CP built in.
+- With 0 A the contactor stayed commanded closed for the 15 minutes; then the EV opened S2, and the contactor was commanded open.  A new setting closed it again.  A new setting during a pause of 20 seconds took effect without an opening.
+- With 30 A reported at 0 A the SE set code 22h after 6.4 s and commanded the contactor open when the EV had opened S2; with 2 A reported the pause went on.  The EV board only reported these currents.
+- With code 25h the contactor was commanded open 6.3 s after the setting.
+- In five unplugs under charge, made by switching the EV board's pilot loads off, it was commanded open within 47 ms.
+
 ---
 PWM-CP
 ---
@@ -235,9 +242,19 @@ Limits and times are those of SAE J1772 (JAN2024).  IEC 61851-1 has not been com
 - When the vehicle opens S2 during charging, the SE opens the contactor after one second.  J1772 allows 3 s, but IEC 61851-1 allows 100 ms (Table A.6, sequence 8.1).
 - State F (-12 V) is not used to show a fault.
 - The SE does not read the current coding of a detachable cable, neither with PWM-CP nor with LIN-CP (J3068 B.1.4.1.1).  It is meant for a fixed cable.
-- The EV side of PWM-CP has not been changed.  Edges that are missing on the pilot can bring its current limit to 0 A for some tens of milliseconds.
+- The EV side of PWM-CP has been changed in one point only: a late timeout no longer spoils its readings.  Edges that are missing on the pilot can still bring its current limit to 0 A for some tens of milliseconds.
+- The EV takes the time of a pilot edge when its interrupt starts, so an edge that has to wait for another interrupt makes the duty cycle look larger.  Its filter removes this for the 1 ms interrupt.  The LIN driver's interrupt, twice in every PWM period, is not removed: in host checks the EV took up to 1 A more than offered, for less than a second at a time, if that interrupt lasted 20 us or longer.  In the run described below it lasted 12 to 14 us, and the EV never took more than offered.
 
-PWM-CP was corrected as of 12/26.  It has been checked on a host computer, with simulated noise on the pilot, and built with CodeWarrior.  It has not been run on a board, with a vehicle or under real electrical noise.
+PWM-CP was corrected as of 12/26.  It has been checked on a host computer, with simulated noise on the pilot, and built with CodeWarrior.
+
+It has also been run on two MC9S12XET256 boards, one as the SE with `PWM_CHARGE_ENABLE` alone and one as the EV, each with one channel (`CH_A_ONLY`).  They are not the board in `Hardware/`: the pins, the PWM channel and the scale of the pilot voltage were adapted to them.  There was no mains voltage and no contactor; the SE only commanded it.
+- In 48 starts of PWM, at 6 to 48 A, the contactor was commanded closed every time.
+- At 6, 10, 16, 32 and 48 A the duty cycle on the pilot was within 0.1 percentage points of the intended one, and the period was 1.0000 ms.
+- Stops by the SE and by the EV, settings of 0 and 5 A, and an error acted as described above.
+- In 20 unplugs under charge the contactor was commanded open within 43 ms.  The EV board switched its pilot loads off for this; no connector was pulled.
+- In 40 minutes of charging at 6, 32 and 48 A the contactor stayed closed.
+
+The SE board gave -11.3 V in the negative half, less than the -11.4 V that J1772 asks for at least, and the SE accepted it with its scale adjusted to the measured voltages.  Not shown on a board: the pins of the two published targets, two channels, the change from LIN-CP to PWM-CP, a pilot that is stuck at one voltage, a vehicle, and real electrical noise.
 
 In the host checks a share of the pilot signal, in pieces of 50 us picked at random, was replaced by random voltages from -12 to 12 V.  The figures are for 6 A, where the pulses are shortest and an unplug is seen latest:
 - With up to 60 % disturbed, the contactor did not open needlessly in twelve minutes of charging.
@@ -251,7 +268,7 @@ An EV controller that has not been configured may still answer on LIN.  It compl
 - Without `PWM_CHARGE_ENABLE`, as committed, it stays on LIN-CP with `SeStatusInit` = Error and the contactor stays open.  The vehicle cannot charge until its controller is configured.
 - With `PWM_CHARGE_ENABLE`, it stops LIN and offers PWM-CP until the vehicle is unplugged.  If the EV lists Protocol Version 3 but not 0, PWM-CP is not allowed (J3068/1 4.2.2.1), and the SE does as above.
 
-Both have been checked on a host computer and built with CodeWarrior.  Neither has been run with such a controller, and PWM-CP has not been run on a board with this revision.
+Both have been checked on a host computer and built with CodeWarrior.  Neither has been run with such a controller.
 
 ---
 SAE J1939 (CAN) Support
