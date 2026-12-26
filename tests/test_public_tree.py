@@ -26,7 +26,7 @@ TREE_SET = set(TREE)
 TREE_DIRS = {"/".join(p.split("/")[:i]) for p in TREE for i in range(1, p.count("/") + 1)}
 MARKDOWN = [p for p in TREE if p.endswith(".md")]
 LINK = re.compile(r"\]\(([^)\s]+)\)")
-CODE_PATH = re.compile(r"`((?:lincp|ports|tools|tests|oracle|lin|docs)/[A-Za-z0-9_./-]+)`")
+CODE_PATH = re.compile(r"`((?:lincp|j1939|ports|tools|tests|oracle|lin|docs)/[A-Za-z0-9_./-]+)`")
 STACK = os.path.join(ROOT, "open-lincp-stack")
 
 
@@ -82,7 +82,7 @@ class Ignore(unittest.TestCase):
             self.assertTrue(tree_files.excluded(rel, True, pats), rel)
         for rel in ("tools/__pycache__", "tests/__pycache__"):
             self.assertTrue(tree_files.excluded(rel, True, pats), rel)
-        for rel in ("lincp", "ports", "tools", "tests", "oracle", "lin", "lin/ldf", "docs"):
+        for rel in ("lincp", "j1939", "ports", "tools", "tests", "oracle", "lin", "lin/ldf", "docs"):
             self.assertFalse(tree_files.excluded(rel, True, pats), rel)
 
     def test_the_pattern_forms_this_tree_uses(self):
