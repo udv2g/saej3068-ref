@@ -7,6 +7,10 @@
 //#define CH_A_ONLY
 //Behavior is undefined if neither LIN nor PWM are enabled
 //#define PWM_CHARGE_ENABLE
+//#define PWM_FOR_BENCH_TESTS_ONLY   /* PWM charging is not ready for use (docs/CONFIGURATION.md): it does not build without this second switch, which says that the firmware is for a test bench */
+#if defined(PWM_CHARGE_ENABLE) && !defined(PWM_FOR_BENCH_TESTS_ONLY)
+  #error "PWM charging is not ready for use: for a test bench only, define PWM_FOR_BENCH_TESTS_ONLY as well (docs/CONFIGURATION.md)"
+#endif
 #define LIN_CHARGE_ENABLE
 
 //#define J1939_REQD_FOR_CHARGE

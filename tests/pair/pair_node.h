@@ -17,7 +17,7 @@ typedef struct {
     void (*init)(void);               /* lincp_init() */
     void (*tick)(void);               /* lincp_tick(): the RTI */
     void (*main_step)(void);          /* lincp_main_step() */
-    void (*pilot_edge)(uint8_t ch, bool rising, uint16_t counter);
+    void (*pilot_edge)(uint8_t ch, bool rising, uint16_t counter, uint16_t late);
     void (*window_expired)(void);
     void (*console_rx)(uint8_t c);
     void (*timeout_service)(unsigned ifc);   /* the core's 500 us timeout tick for the node's interface */

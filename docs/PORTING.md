@@ -80,7 +80,9 @@ board, so a second board with the same part reuses it.
 Fourteen functions, the board's J3068 hardware. The parts that need care:
 
 * **Pilot edges.** Arm the edge interrupt for the polarity asked, read the counter **first** in the routine, clear only that edge's flag, call
-  `lincp_pilot_edge(ch, rising, counter)`. The application samples the pilot itself, 6 µs after an edge, through `hal_delay_us` and
+  `lincp_pilot_edge(ch, rising, counter, late)`. With one interrupt level an edge waits while the tick or another routine runs: remember when each of them
+  began and ended, and give `late`, the time since the beginning, for an edge that is served right after one (`edge_late()` in both ports). A part with an
+  input capture on the pilot's pin gives the captured time and 0. The application samples the pilot itself, 6 µs after an edge, through `hal_delay_us` and
   `hal_pilot_sample`.
 * **The window.** `hal_pilot_window_restart` restarts a one-shot of about 1.3 ms; when it fires, call `lincp_pilot_window_expired()`.
 * **Samples.** Return 8 bits on the reference board's scale ([HAL.md](HAL.md#hal_pilot_sample): pilot 128 + V × 95/12, proximity V × 255/5):

@@ -435,8 +435,35 @@ static bool console_queue(char c) {
     return ok;
 }
 
+/* An edge of the pilot that comes while another interrupt routine runs waits for its end, and is seen late: by how much at most, lincp_pilot_edge() is told. The tick is the longest of these routines. The
+   others here are counted in the same way, one after the other without a gap as one. The LIN driver's own tick is not ours: it runs every 500 us, for up to 32 us on the S12G96 (counted), right after our
+   tick if both are due, so an edge up to LATE_COUNTS after either may have waited, too */
+#define LATE_COUNTS  ((uint16_t)(BOARD_COUNTER_HZ / 1000000UL * 40UL))
+#define ENTRY_COUNTS ((uint16_t)(BOARD_COUNTER_HZ / 1000000UL * 3UL))   /* from the request of an interrupt to the first line of its service */
+static uint16_t busy_from, busy_to;
+static uint16_t since_lin_tick(uint16_t now) {
+    (void)now;
+    return (uint16_t)((uint16_t)((uint16_t)(BOARD_BUS_HZ / 2000UL) - 1U - S12XE_PITCNT0) >> 1);   /* PIT channel 0 counts the bus clock down to the LIN tick (s12xet256_lin_config.h) */
+}
+static void busy_begin(void) {
+    uint16_t now = S12XE_TCNT, since = since_lin_tick(now);
+    if ((uint16_t)(now - busy_to) >= LATE_COUNTS) {
+        busy_from = (since < LATE_COUNTS) ? (uint16_t)(now - since) : now;      /* right after the LIN tick, too, without a gap */
+    }
+}
+static void busy_end(void) { busy_to = S12XE_TCNT; }
+
+static uint16_t edge_late(uint16_t now) {
+    uint16_t since = since_lin_tick(now);
+    if ((uint16_t)(now - busy_to) < LATE_COUNTS) {
+        return (uint16_t)(now - busy_from + ENTRY_COUNTS);
+    }
+    return (since < LATE_COUNTS) ? (uint16_t)(since + ENTRY_COUNTS) : 0U;
+}
+
 void s12xet256_sci4_service(void) {
     uint8_t sr1 = S12XE_SCI4SR1;
+    busy_begin();
     if ((sr1 & S12XE_SCI_SR1_RDRF) != 0) {
         console_byte(S12XE_SCI4DRL);           /* reading the status and then the data register clears the flag */
     } else if ((sr1 & S12XE_SCI_SR1_OR) != 0) {
@@ -450,11 +477,13 @@ void s12xet256_sci4_service(void) {
             S12XE_SCI4CR2 = (uint8_t)(S12XE_SCI4CR2 & (~S12XE_SCI_CR2_TIE & 0xFFU));
         }
     }
+    busy_end();
 }
 
 /* ---- interrupt services ---------------------------------------------------------------------------------------------------------------- */
 
 void s12xet256_rti_service(void) {
+    busy_begin();
     S12XE_CRGFLG = S12XE_CRGFLG_RTIF;       /* write 1 to clear; only this flag */
     if (loader_armed_ms != 0U) {
         loader_armed_ms--;
@@ -479,20 +508,24 @@ void s12xet256_rti_service(void) {
             port_tick_run_max_op = run;
         }
     }
+    busy_end();
 }
 
 void s12xet256_window_service(void) {
+    busy_begin();
     S12XE_TFLG1 = WINDOW_BIT;
     lincp_pilot_window_expired();            /* restarts the window itself */
+    busy_end();
 }
 
 void s12xet256_portp_service(void) {
     uint16_t now = S12XE_TCNT;               /* first: the timestamp is the edge's */
+    uint16_t late = edge_late(now);
     uint8_t flags = (uint8_t)(S12XE_PIFP & S12XE_PIEP & DETECT_PIN);
     uint8_t polarity = S12XE_PPSP;           /* the polarity armed is the edge that came: read it before lincp re-arms */
     S12XE_PIFP = flags;                      /* clear exactly what is handled (write 1) */
     if (flags != 0) {
-        lincp_pilot_edge(CH_A, (polarity & DETECT_PIN) != 0, now);
+        lincp_pilot_edge(CH_A, (polarity & DETECT_PIN) != 0, now, late);
     }
 }
 

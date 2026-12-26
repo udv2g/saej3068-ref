@@ -258,19 +258,19 @@ INLET_BY_PORT = ("include/config.h", "#define INLET_LOCK_TYPE NONE", "#define IN
 INLET_LOCK = ("include/config.h", "#define INLET_LOCK_TYPE NONE", "#define INLET_LOCK_TYPE FOUR_WIRE")
 SE_BLIND_TO_CP_0 = ("src/lin_sleep.c", "(p->cp0 && Pilot_Voltage[ch] == STATE_B)", "(FALSE)")
 EV_IGNORES_CP_0 = ("src/pilot.c", "  if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1) ||\n", "  if (TRUE ||\n")   # our EV starts over at CP level 0 and so makes the SE start over too
-PWM = [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#define PWM_CHARGE_ENABLE")]
-PWM_SE_ONLY = [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#ifndef EV_CONFIG\n#define PWM_CHARGE_ENABLE\n#endif")]
+PWM = [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#define PWM_CHARGE_ENABLE\n#define PWM_FOR_BENCH_TESTS_ONLY")]
+PWM_SE_ONLY = [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#ifndef EV_CONFIG\n#define PWM_CHARGE_ENABLE\n#define PWM_FOR_BENCH_TESTS_ONLY\n#endif")]
 EV_NEVER_CHOOSES = ("src/protocol_version_handler.c", "    chosen_pver = parse_protocol_versions(ch);", "    chosen_pver = 0xFF;")
 EV_CHOOSES_0 = ("src/protocol_version_handler.c", "    chosen_pver = parse_protocol_versions(ch);", "    chosen_pver = PVER_PWM;")
 EV_LISTS_2_ONLY = ("src/protocol_version_handler.c", "const uint8_t pversions_list[] = {", "#ifdef EV_CONFIG\n#undef PWM_SUPPORT\n#define PWM_SUPPORT\n#undef SUPPORTED_PVERSIONS\n#define SUPPORTED_PVERSIONS\n#endif\nconst uint8_t pversions_list[] = {")
 EV_READS_ONE_ENTRY = ("src/protocol_version_handler.c", "    chosen_pver = parse_protocol_versions(ch);", "    chosen_pver = (LR(ch, l_u8, SeSupportedVersion1) == PVER_BASE) ? PVER_BASE : 0xFF;")
-EV_80_A = [("include/config.h", "#define EV_MAX_CURRENT_L 48", "#define EV_MAX_CURRENT_L 80"), ("include/config.h", "#define EV_MAX_CURRENT_N 48", "#define EV_MAX_CURRENT_N 80")]
 EV_CHOOSES_ANYWAY = ("src/lin-cp.c", "    if ((SeStatusVer[ch] == Incomplete || EvCommVer[ch] != NotAvail_8bit) && SeStatusInit", "    if ((TRUE) && SeStatusInit")
 VERSION_0_FIRST = ("src/protocol_version_handler.c", "{ PVER_BASE, SUPPORTED_PVERSIONS PWM_SUPPORT 0xFF,", "{ PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF,")
 NOT_CONFIGURED = [("include/config.h", "#define EV_FREQUENCIES FiftyOrSixtyHz", "#define EV_FREQUENCIES 0"), ("include/config.h", "#define EV_MAX_VOLTAGE_LL 4800", "#define EV_MAX_VOLTAGE_LL 0"), ("include/config.h", "#define EV_MAX_VOLTAGE_LN 2770", "#define EV_MAX_VOLTAGE_LN 0"), ("include/config.h", "#define EV_MIN_VOLTAGE_LL 2080", "#define EV_MIN_VOLTAGE_LL 0"), ("include/config.h", "#define EV_MIN_VOLTAGE_LN 1200", "#define EV_MIN_VOLTAGE_LN 0")]
 EV_GIVES_UP = ("src/lin-cp.c", "  fail_holding[ch] = TRUE;\n  schedule_and_reset(EV_FAIL_HOLD, fail_hold_end(ch), NULL);\n}\n",
                "  EvStatusVer[ch] = Error2bit;\n  LW(ch, l_u8, EvStatusVer, Error2bit);\n  fail_stopped[ch] = TRUE;\n  ev_sleep_ask_after_failure(ch);\n}\n")   # EvAwake = 0, no hold and no restart
 ANOTHER_EV = [EV_LISTS_2_ONLY, EV_READS_ONE_ENTRY, EV_CHOOSES_ANYWAY, EV_GIVES_UP]
+EV_80_A = [("include/config.h", "#define EV_MAX_CURRENT_L 48", "#define EV_MAX_CURRENT_L 80"), ("include/config.h", "#define EV_MAX_CURRENT_N 48", "#define EV_MAX_CURRENT_N 80")]
 SUPPLY_600_V = ("include/config.h", "#define SE_NOMINAL_VOLTAGE_LL 2080", "#define SE_NOMINAL_VOLTAGE_LL 6000")
 NO_PROX = ("include/config.h", "//#define DISABLE_PROX_CHECKING", "#define DISABLE_PROX_CHECKING")
 NO_SE_SLEEP = ("src/lin_sleep.c", "return (bool)(!se_contactor_closed_p(ch) && Pilot_Voltage[ch] == STATE_B);", "(void)ch; return FALSE;")
@@ -567,6 +567,72 @@ VARIANTS = [
     ("pwm_duty_10_per_cent", PWM + EV_80_A, "pwm_duty_edges", (10,), ("pass", None)),
     ("pwm_duty_85_per_cent", PWM + EV_80_A, "pwm_duty_edges", (85,), ("pass", None)),
     ("pwm_duty_96_per_cent", PWM + EV_80_A, "pwm_duty_edges", (96,), ("pass", None)),
+    ("pwm_edges_wait_6050", PWM, "pwm_edges_wait", (6050,), ("pass", None)),
+    ("pwm_edges_wait_16050", PWM, "pwm_edges_wait", (16050,), ("pass", None)),
+    ("pwm_edges_wait_32050", PWM, "pwm_edges_wait", (32050,), ("pass", None)),
+    ("pwm_edges_wait_6100", PWM, "pwm_edges_wait", (6100,), ("pass", None)),
+    ("pwm_edges_wait_16100", PWM, "pwm_edges_wait", (16100,), ("pass", None)),
+    ("pwm_edges_wait_32100", PWM, "pwm_edges_wait", (32100,), ("pass", None)),
+    ("pwm_edges_wait_1006050", PWM, "pwm_edges_wait", (1006050,), ("pass", None)),
+    ("pwm_edges_wait_1032100", PWM, "pwm_edges_wait", (1032100,), ("pass", None)),
+    ("pwm_edges_wait_6130", PWM, "pwm_edges_wait", (6130,), ("pass", None)),
+    ("pwm_edges_wait_1006130", PWM, "pwm_edges_wait", (1006130,), ("pass", None)),
+    ("pwm_edges_wait_3006130", PWM, "pwm_edges_wait", (3006130,), ("pass", None)),
+    ("ev_loses_a_pulse_shorter_than_the_wait", PWM + [("src/lincp.c", "    hal_pilot_window_restart();   /* this may be the edge of the next pulse", "    /* this may be the edge of the next pulse")], "pwm_edges_wait", (6130,), ("fail", "the supply was interrupted")),
+    ("pwm_edges_wait_57130", PWM, "pwm_edges_wait", (57130,), ("pass", None)),
+    ("pwm_edges_wait_1016130", PWM, "pwm_edges_wait", (1016130,), ("pass", None)),
+    ("pwm_edges_wait_1016160", PWM, "pwm_edges_wait", (1016160,), ("pass", None)),
+    ("pwm_edges_wait_1057130", PWM, "pwm_edges_wait", (1057130,), ("pass", None)),
+    ("pwm_plug_in_phases_6130", PWM, "pwm_plug_in_phases", (6130,), ("pass", None)),
+    ("pwm_plug_in_phases_16130", PWM, "pwm_plug_in_phases", (16130,), ("pass", None)),
+    ("pwm_plug_in_phases_57130", PWM, "pwm_plug_in_phases", (57130,), ("pass", None)),
+    ("pwm_plug_in_phases_80130", PWM, "pwm_plug_in_phases", (80130,), ("pass", None)),
+    ("pwm_missed_and_late_2016", PWM, "pwm_missed_and_late", (2016,), ("pass", None)),
+    ("pwm_missed_and_late_5016", PWM, "pwm_missed_and_late", (5016,), ("pass", None)),
+    ("pwm_missed_and_late_20016", PWM, "pwm_missed_and_late", (20016,), ("pass", None)),
+    ("pwm_missed_and_late_20032", PWM, "pwm_missed_and_late", (20032,), ("pass", None)),
+    ("pwm_missed_and_late_1020016", PWM, "pwm_missed_and_late", (1020016,), ("pass", None)),
+    ("pwm_missed_and_late_2020016", PWM, "pwm_missed_and_late", (2020016,), ("pass", None)),
+    ("pwm_missed_and_late_10003016", PWM, "pwm_missed_and_late", (10003016,), ("pass", None)),
+    ("pwm_missed_and_late_10003032", PWM, "pwm_missed_and_late", (10003032,), ("pass", None)),
+    ("pwm_missed_and_late_20003032", PWM, "pwm_missed_and_late", (20003032,), ("pass", None)),
+    ("pwm_missed_and_late_21003032", PWM, "pwm_missed_and_late", (21003032,), ("pass", None)),
+    ("pwm_missed_and_late_22003016", PWM, "pwm_missed_and_late", (22003016,), ("pass", None)),
+    ("pwm_edges_wait_4016130", PWM, "pwm_edges_wait", (4016130,), ("pass", None)),
+    ("pwm_edges_wait_4032130", PWM, "pwm_edges_wait", (4032130,), ("pass", None)),
+    ("pwm_plug_in_phases_1016130", PWM, "pwm_plug_in_phases", (1016130,), ("pass", None)),
+    ("pwm_plug_in_phases_1057130", PWM, "pwm_plug_in_phases", (1057130,), ("pass", None)),
+    ("pwm_plug_in_phases_1006130", PWM, "pwm_plug_in_phases", (1006130,), ("pass", None)),
+    ("pwm_all_phases_1130", PWM, "pwm_all_phases", (1130,), ("pass", None)),
+    ("pwm_lower_offer_100", PWM, "pwm_lower_offer", (100,), ("pass", None)),
+    ("pwm_lower_offer_1130", PWM, "pwm_lower_offer", (1130,), ("pass", None)),
+    ("pwm_lower_offer_160", PWM, "pwm_lower_offer", (160,), ("pass", None)),
+    ("late_edges_outvote_a_lower_offer", PWM + [("src/pilot.c", "    if (pwm_duty_count[ch] && most + PWM_BAND < 10U * (uint16_t)Majority_Duty_Cycle[ch]) duty_ring_add(ch, most);\n", "    if (pwm_duty_count[ch] && Majority_Duty_Cycle[ch]) duty_ring_add(ch, (most + PWM_BAND < 10U * (uint16_t)Majority_Duty_Cycle[ch]) ? most : (uint16_t)(10U * Majority_Duty_Cycle[ch]));\n"), ("src/pilot.c", "  if (Majority_Duty_Cycle[ch] == 0U || tenths + PWM_BAND >= 10U * (uint16_t)Majority_Duty_Cycle[ch]) pwm_sure_at", "  pwm_sure_at")], "pwm_lower_offer", (1130,), ("fail", "was not followed within 5 s")),
+    ("any_good_measurement_starts_the_3_s_again", PWM + [("src/pilot.c", "  if (Majority_Duty_Cycle[ch] == 0U || tenths + PWM_BAND >= 10U * (uint16_t)Majority_Duty_Cycle[ch]) pwm_sure_at", "  pwm_sure_at")], "pwm_lower_offer", (200000000,), ("fail", "was not followed within 5 s")),
+    ("pwm_lower_offer_one_short_tick_in_5", PWM, "pwm_lower_offer", (5000000,), ("pass", None)),
+    ("pwm_lower_offer_one_short_tick_in_20", PWM, "pwm_lower_offer", (20000000,), ("pass", None)),
+    ("pwm_lower_offer_one_short_tick_in_100", PWM, "pwm_lower_offer", (100000000,), ("pass", None)),
+    ("pwm_lower_offer_one_short_tick_in_200", PWM, "pwm_lower_offer", (200000000,), ("pass", None)),
+    ("pwm_lower_offer_one_short_tick_in_400", PWM, "pwm_lower_offer", (400000000,), ("pass", None)),
+    ("pwm_digital_at_the_plug_in", PWM, "pwm_digital", (0,), ("pass", None)),
+    ("pwm_digital_after_an_offer", PWM, "pwm_digital", (1,), ("pass", None)),
+    ("ev_closes_s2_at_5_per_cent", PWM + [("src/pilot.c", "    if (PWM_OFFER_P(ch)) {  ", "    if (PILOT_PRESENT(ch)) {  ")], "pwm_digital", (0,), ("fail", "S2 closed")),
+    ("ev_keeps_s2_closed_at_5_per_cent", PWM + [("src/pilot.c", "    if (PWM_OFFER_P(ch)) {  ", "    if (PILOT_PRESENT(ch)) {  ")], "pwm_digital", (1,), ("fail", "S2 is still closed")),
+    ("lock_at_a_pwm_station_without_pwm", [INLET_LOCK], "lock_at_a_pwm_station", (0,), ("pass", None)),
+    ("lock_at_a_pwm_offer", PWM + [INLET_LOCK], "lock_at_a_pwm_station", (1,), ("pass", None)),
+    ("lock_at_5_per_cent", PWM + [INLET_LOCK], "lock_at_a_pwm_station", (2,), ("pass", None)),
+    ("ev_holds_the_connector_for_nothing", [INLET_LOCK, ("src/pilot.c", "#define CAN_CHARGE_ON_PWM_P(ch) FALSE ", "#define CAN_CHARGE_ON_PWM_P(ch) PILOT_PRESENT(ch) ")], "lock_at_a_pwm_station", (0,), ("fail", "holds the connector")),
+    ("lock_over_a_restart_by_the_se", [INLET_LOCK], "lock_over_a_restart", (0,), ("pass", None)),
+    ("lock_over_4_s_without_headers", [INLET_LOCK], "lock_over_a_restart", (1,), ("pass", None)),
+    ("ev_takes_a_doubt_for_no_offer", PWM + [("src/pilot.c", "    if (PWM_present[ch] && most >= PWM_NO_OFFER) least", "    if (FALSE) least")], "pwm_edges_wait", (1006130,), ("fail", "the supply was interrupted")),
+    ("ev_takes_a_short_gap_for_a_short_pulse", PWM + [("src/lincp.c", "gap_over[ch] = (bool)(late != 0U && level > PILOT_ABOVE_0_V);", "gap_over[ch] = FALSE;")], "pwm_edges_wait", (1057130,), ("fail", "the limit fell to")),
+    ("ev_keeps_an_old_duty_for_ever", PWM + [("src/pilot.c", "  if ((uint32_t)((GetCurrentRTITime() | 1U) - pwm_sure_at[ch]) < PWM_UNSURE) {", "  if (TRUE) {")], "pwm_edges_wait", (2016100,), ("fail", "a lower offer was followed only after")),
+    ("ev_takes_a_late_edge_for_the_pulse", PWM + [("src/lincp.c", "if (late == 0U && rise_late[ch] == 0U && fall_late[ch] == 0U) {", "if (TRUE) {")], "pwm_edges_wait", (16100,), ("fail", "more than the station offered")),
+    ("pwm_edges_wait_and_a_lower_offer", PWM, "pwm_edges_wait", (2016100,), ("pass", None)),
+    ("pwm_all_phases_50", PWM, "pwm_all_phases", (50,), ("pass", None)),
+    ("pwm_all_phases_130", PWM, "pwm_all_phases", (130,), ("pass", None)),
+    ("pwm_all_phases_200", PWM, "pwm_all_phases", (200,), ("pass", None)),
+    ("pwm_all_phases_without_the_bounds", PWM + [("src/lincp.c", "if (late == 0U && rise_late[ch] == 0U && fall_late[ch] == 0U) {", "if (TRUE) {")], "pwm_all_phases", (130,), ("fail", "above the offer")),
     ("pwm_offer_drifts", PWM, "pwm_drift", (), ("pass", None)),
     ("pwm_pilot_gone_for_150_ms", PWM, "pwm_pilot_lost", (150,), ("pass", None)),
     ("pwm_pilot_gone_for_1500_ms", PWM, "pwm_pilot_lost", (1500,), ("pass", None)),
@@ -585,7 +651,7 @@ VARIANTS = [
     ("pwm_for_an_unconfigured_ev_that_rules_it_out", PWM_SE_ONLY + [("src/lin-cp.c", "return (bool)(check_rcvd_pvers(ch, PVER_PWM) || !check_rcvd_pvers(ch, PVER_SLASH_1));", "(void)ch; return TRUE;")], "unconfigured_ev_pwm", (1,), ("fail", "J3068/1 4.2.2.1")),
     ("pwm_for_an_ev_with_late_values", PWM + [("include/config.h", "#define SE_UNCONFIGURED_TIME 1000U ", "#define SE_UNCONFIGURED_TIME 100U ")], "unconfigured_ev", (20,), ("fail", "0 expected")),
     ("ev_drops_its_limit_at_the_first_gap", PWM + [("src/pilot.c", "#define PWM_LOST   200UL", "#define PWM_LOST   0UL")], "pwm_pilot_lost", (150,), ("fail", "a gap of 150 ms")),
-    ("ev_believes_every_period", PWM + [("src/lincp.c", "      if ((cycle_time > period_min_ticks) && (cycle_time < period_max_ticks) && (high_time[ch] < cycle_time)) {", "      if (cycle_time != 0) {")], "pwm_noise", (2200,), ("fail", "the EV's limit went")),
+    ("ev_believes_every_period", PWM + [("src/lincp.c", "      if (((uint32_t)cycle_time + rise_late[ch] > period_min_ticks) && (cycle_time < (uint32_t)period_max_ticks + late) && (high_time[ch] < cycle_time)) {", "      if (cycle_time != 0) {")], "pwm_noise", (2200,), ("fail", "the EV's limit went")),
     ("ev_takes_the_last_period_for_the_duty", PWM + [("src/pilot.c", "  return (n & 1U) ? v[n >> 1] : (uint16_t)((v[(n >> 1) - 1U] + v[n >> 1]) >> 1);", "  return pwm_duty_ring[ch][(uint8_t)((pwm_duty_index[ch] + PWM_MEDIAN - 1U) % PWM_MEDIAN)];")], "pwm_noise", (1040,), ("fail", "the EV's limit went")),
     ("pwm_above_480_v", PWM + [SUPPLY_600_V, ("include/config.h", "(SE_NOMINAL_VOLTAGE_LL > 4800)", "(SE_NOMINAL_VOLTAGE_LL > 48000)")], "pwm_fallback", (1,), ("fail", "5.3.2.2")),
     ("pwm_at_any_ev_on_lin", PWM_SE_ONLY + [EV_NEVER_CHOOSES, ("src/lin-cp.c", "pvers_rcvd[ch] && check_rcvd_pvers(ch, PVER_PWM)); }", "TRUE); }")], "pwm_and_an_ev_on_lin", (0,), ("fail", "J3068/1 4.2.2.1")),
@@ -870,8 +936,8 @@ VARIANTS = [
     ("info_code_empty_list_not_compared", [("src/info_code_handler.c", "  mem_copy(new_rcvd_codes, current_rcvd_codes[ch], 32);   /* an empty", "  if (info_codes_rcv_buff[ch][0] == RCV_INFOENTRY_EMPTY) return;\n  mem_copy(new_rcvd_codes, current_rcvd_codes[ch], 32);   /* an empty")],
      "info_code_pages", (), ("fail", "cleared its last code")),
     # J3068 9.5.2.2: PWM after Tpwm_min to Tpwm_max (1.3 s to 1.5 s) without a LIN response; and with the 2 s of before 2026-12-23
-    ("pwm_fallback_time", [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#define PWM_CHARGE_ENABLE")], "pwm_fallback", (), ("pass", None)),
-    ("pwm_fallback_after_2_s", [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#define PWM_CHARGE_ENABLE"), ("src/pilot.c", "schedule_and_reset(T_PWM, ", "schedule_and_reset(2*RTI_TICKS_PER_SECOND, ")],
+    ("pwm_fallback_time", [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#define PWM_CHARGE_ENABLE\n#define PWM_FOR_BENCH_TESTS_ONLY")], "pwm_fallback", (), ("pass", None)),
+    ("pwm_fallback_after_2_s", [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#define PWM_CHARGE_ENABLE\n#define PWM_FOR_BENCH_TESTS_ONLY"), ("src/pilot.c", "schedule_and_reset(T_PWM, ", "schedule_and_reset(2*RTI_TICKS_PER_SECOND, ")],
      "pwm_fallback", (), ("fail", "not 1.3 to 1.5 s")),
 ]
 

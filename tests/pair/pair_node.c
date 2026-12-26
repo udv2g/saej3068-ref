@@ -26,7 +26,7 @@ static void n_reset(void) { hal_host_reset(); }
 static void n_init(void) { lincp_init(); }
 static void n_tick(void) { lincp_tick(); }
 static void n_main_step(void) { lincp_main_step(); }
-static void n_edge(uint8_t ch, bool rising, uint16_t counter) { lincp_pilot_edge(ch, rising, counter); }
+static void n_edge(uint8_t ch, bool rising, uint16_t counter, uint16_t late) { lincp_pilot_edge(ch, rising, counter, late); }
 static void n_window(void) { lincp_pilot_window_expired(); }
 static void n_console_rx(uint8_t c) { lincp_console_rx(c); }
 static void n_timeout(unsigned ifc) { lin_lld_timeout_service((l_ifc_handle)ifc); }

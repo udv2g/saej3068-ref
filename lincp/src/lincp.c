@@ -322,10 +322,20 @@ void lincp_tick(void) {
 
 /* ---- pilot edge measurement (the reference's port-P interrupt routine) ------------------------------------------------- */
 
-void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter) {
+/* An edge that comes while another interrupt routine runs waits for its end, so `counter` is up to `late` counts after it. The tick and the pilot both take 1 ms: such an error stays for as long as the
+   crystals of the two sides need to move the edge out of the tick, seconds at least, and no median helps. A measurement with a late edge still shows that the pilot is there, but of the duty it knows
+   only between which bounds it lies (Pilot_Duty_Bounds()) */
+#define PILOT_ABOVE_0_V 140U   /* hal_pilot_sample(): 128 is 0 V, and this 1.5 V */
+void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter, uint16_t late) {
   static uint8_t  second[2];
   static uint16_t last_rising[2];
   static uint16_t high_time[2];
+#ifdef EV_CONFIG
+  static uint16_t rise_late[2], fall_late[2], sure_cycle[2];
+  static bool gap_over[2];   /* the low half was over before its falling edge was served */
+#else
+  (void)late;                /* the SE takes no time from its own pilot */
+#endif
 
   if (ch > B || !edge_armed[ch]) return;
 
@@ -340,9 +350,24 @@ void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter) {
       Pilot_Voltage_Filter_Add(ch, hal_pilot_sample(ch));
 #ifdef EV_CONFIG
       /* a period that cannot be a pilot (a missed or an extra edge) counts as no pilot, and its duty as nothing */
-      if ((cycle_time > period_min_ticks) && (cycle_time < period_max_ticks) && (high_time[ch] < cycle_time)) {
+      if (((uint32_t)cycle_time + rise_late[ch] > period_min_ticks) && (cycle_time < (uint32_t)period_max_ticks + late) && (high_time[ch] < cycle_time)) {
         Pilot_Period_Filter_Add(ch, 1);
-        Pilot_Duty_Add(ch, (uint16_t)((1000UL * high_time[ch] + (cycle_time >> 1)) / cycle_time));
+        if (late == 0U && rise_late[ch] == 0U && fall_late[ch] == 0U) {
+          sure_cycle[ch] = sure_cycle[ch] ? (uint16_t)((7UL * sure_cycle[ch] + cycle_time + 4U) >> 3) : cycle_time;      /* a mean: what a late edge leaves is measured against it, and one period may be 60 us off */
+          Pilot_Duty_Add(ch, (uint16_t)((1000UL * high_time[ch] + (cycle_time >> 1)) / cycle_time));
+        } else {
+          uint16_t period = sure_cycle[ch] ? sure_cycle[ch] : (uint16_t)((period_min_ticks >> 1) + (period_max_ticks >> 1));
+          uint16_t least = (high_time[ch] > fall_late[ch]) ? (uint16_t)(high_time[ch] - fall_late[ch]) : 0U;
+          Pilot_Duty_Bounds(ch, (uint16_t)((1000UL * least) / period), (uint16_t)((1000UL * ((uint32_t)high_time[ch] + rise_late[ch])) / period));
+        }
+      } else if ((rise_late[ch] != 0U || gap_over[ch]) && (uint32_t)cycle_time + rise_late[ch] > 2UL * period_min_ticks && cycle_time < 2UL * period_max_ticks + late &&
+                 (uint32_t)high_time[ch] + rise_late[ch] > period_min_ticks && high_time[ch] < (uint32_t)period_max_ticks + fall_late[ch]) {
+        /* half of the period was shorter than the wait of its first edge, and what followed are edges of the next period: the pilot is there. If the line was high again after the late falling edge, it was
+           the low half that is so short, otherwise the pulse. The falling edge comes one period after the rising one then; one that was only missed comes a pulse later, and the period is no good */
+        uint16_t period = (uint16_t)(cycle_time >> 1);
+        Pilot_Period_Filter_Add(ch, 1);
+        if (gap_over[ch]) Pilot_Duty_Bounds(ch, (uint16_t)((1000UL * (uint16_t)((period > fall_late[ch]) ? period - fall_late[ch] : 0U)) / period), 1000U);
+        else Pilot_Duty_Bounds(ch, 0U, (uint16_t)((1000UL * rise_late[ch]) / period));
       } else {
         Pilot_Period_Filter_Add(ch, 0);
       }
@@ -352,11 +377,25 @@ void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter) {
       hal_pilot_edge_disarm(ch);
     }
     last_rising[ch] = counter;
+#ifdef EV_CONFIG
+    rise_late[ch] = late;
+#endif
   } else {
     hal_pilot_edge_arm(ch, TRUE); /* next: the rising edge */
     high_time[ch] = (uint16_t)(counter - last_rising[ch]); /* before the backoff delay */
+#ifdef EV_CONFIG
+    fall_late[ch] = late;
+    hal_pilot_window_restart();   /* this may be the edge of the next pulse, when the wait was longer than the first: the rising edge is up to a period away */
+#endif
     hal_delay_us(EDGE_BACKOFF_TIME_US);
-    Pilot_Voltage_Neg_Filter_Add(ch, hal_pilot_sample(ch));
+    {
+      uint8_t level = hal_pilot_sample(ch);
+#ifdef EV_CONFIG
+      gap_over[ch] = (bool)(late != 0U && level > PILOT_ABOVE_0_V);
+      if (!gap_over[ch])
+#endif
+      Pilot_Voltage_Neg_Filter_Add(ch, level);
+    }
     second[ch] = 1;
   }
 }

@@ -291,8 +291,34 @@ bool hal_console_putc(char c) {
     return ok;
 }
 
+/* An edge of the pilot that comes while another interrupt routine runs waits for its end, and is seen late: by how much at most, lincp_pilot_edge() is told. The tick is the longest of these routines. The
+   others here are counted in the same way, one after the other without a gap as one. The LIN driver's own tick is not ours: it runs every 500 us, for up to 32 us on the S12G96 (counted), right after our
+   tick if both are due, so an edge up to LATE_COUNTS after either may have waited, too */
+#define LATE_COUNTS  ((uint16_t)(BOARD_COUNTER_HZ / 1000000UL * 40UL))
+#define ENTRY_COUNTS ((uint16_t)(BOARD_COUNTER_HZ / 1000000UL * 3UL))   /* from the request of an interrupt to the first line of its service */
+static uint16_t busy_from, busy_to;
+static uint16_t since_lin_tick(uint16_t now) {
+    return (uint16_t)(now - (uint16_t)(S12G_TC0 - (uint16_t)(BOARD_COUNTER_HZ / 2000UL)));   /* TC0: when the LIN tick is due next (s12g96_lin_config.h) */
+}
+static void busy_begin(void) {
+    uint16_t now = S12G_TCNT, since = since_lin_tick(now);
+    if ((uint16_t)(now - busy_to) >= LATE_COUNTS) {
+        busy_from = (since < LATE_COUNTS) ? (uint16_t)(now - since) : now;      /* right after the LIN tick, too, without a gap */
+    }
+}
+static void busy_end(void) { busy_to = S12G_TCNT; }
+
+static uint16_t edge_late(uint16_t now) {
+    uint16_t since = since_lin_tick(now);
+    if ((uint16_t)(now - busy_to) < LATE_COUNTS) {
+        return (uint16_t)(now - busy_from + ENTRY_COUNTS);
+    }
+    return (since < LATE_COUNTS) ? (uint16_t)(since + ENTRY_COUNTS) : 0U;
+}
+
 void s12g96_sci2_service(void) {
     uint8_t sr1 = S12G_SCI2SR1;
+    busy_begin();
     if ((sr1 & S12G_SCI_SR1_RDRF) != 0) {
         lincp_console_rx(S12G_SCI2DRL);       /* reading the status and then the data register clears the flag */
     } else if ((sr1 & S12G_SCI_SR1_OR) != 0) {
@@ -306,11 +332,13 @@ void s12g96_sci2_service(void) {
             S12G_SCI2CR2 = (uint8_t)(S12G_SCI2CR2 & (~S12G_SCI_CR2_TIE & 0xFFU));   /* the mask kept within 8 bits: a cast of ~0x80U would lose data */
         }
     }
+    busy_end();
 }
 
 /* ---- interrupt services ---------------------------------------------------------------------------------------------------------------- */
 
 void s12g96_rti_service(void) {
+    busy_begin();
     S12G_CPMUFLG = S12G_CPMUFLG_RTIF;      /* write 1 to clear; only this flag */
     {
         bool op = lincp_in_operation();
@@ -324,24 +352,28 @@ void s12g96_rti_service(void) {
             port_tick_run_max_op = run;
         }
     }
+    busy_end();
 }
 
 void s12g96_tim1_service(void) {
+    busy_begin();
     S12G_TFLG1 = WINDOW_BIT;
     lincp_pilot_window_expired();           /* restarts the window itself */
+    busy_end();
 }
 
 void s12g96_portp_service(void) {
     uint16_t now = S12G_TCNT;               /* first: the timestamp is the edge's */
+    uint16_t late = edge_late(now);
     uint8_t mine = (uint8_t)(BIT8(BOARD_PTP_PILOT_DET_A) | BIT8(BOARD_PTP_PILOT_DET_B));
     uint8_t flags = (uint8_t)(S12G_PIFP & S12G_PIEP & mine);
     uint8_t polarity = S12G_PPSP;           /* the polarity armed is the edge that came: read it before lincp re-arms */
     S12G_PIFP = flags;                      /* clear exactly what is handled (write 1) */
     if ((flags & BIT8(BOARD_PTP_PILOT_DET_A)) != 0) {
-        lincp_pilot_edge(CH_A, (polarity & BIT8(BOARD_PTP_PILOT_DET_A)) != 0, now);
+        lincp_pilot_edge(CH_A, (polarity & BIT8(BOARD_PTP_PILOT_DET_A)) != 0, now, late);
     }
     if ((flags & BIT8(BOARD_PTP_PILOT_DET_B)) != 0) {
-        lincp_pilot_edge(CH_B, (polarity & BIT8(BOARD_PTP_PILOT_DET_B)) != 0, now);
+        lincp_pilot_edge(CH_B, (polarity & BIT8(BOARD_PTP_PILOT_DET_B)) != 0, now, late);
     }
 }
 

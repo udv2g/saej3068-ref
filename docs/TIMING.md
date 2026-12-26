@@ -138,6 +138,63 @@ What takes the time:
   a change of more than 3 % counts as soon as the median shows it, a smaller one when it has lasted 0.2 s. The pilot counts as gone when at most 2 of 12
   periods have been good for 0.2 s; until then the last duty stands.
 
+### Edges that wait
+
+The time of an edge is read when its interrupt begins. An edge that comes while the tick or another interrupt routine runs waits for its end, and the pulse seems
+longer or shorter by up to the length of that routine. The tick and the pilot both take 1 ms, so the edge moves through the tick only as fast as the crystals of the
+two sides differ: with 50 ppm it stays in a tick of 50 µs for a second, every 20 s, and no filter helps. So the port says how late an edge may be, and an EV built
+with `PWM_CHARGE_ENABLE` uses such a measurement only as two bounds of the duty:
+
+* The duty that it has measured last stands, but not above the upper bound.
+* After 3 s without a good measurement that shows the duty in use or more, the lower bound counts. So a lower offer is followed within 3.5 s, whether no measurement shows it, or some do and others are late.
+* A lower bound that is no offer (under 8 %) counts as 6 A, the least that a pilot can offer, as long as the pilot has been an offer and the upper bound still is one. A station that stops ends its PWM,
+  and the EV sees that after 0.2 s. A station that goes from an offer to 5 % (digital communication) without a pause is taken for one that offers 6 A, until the edge has left the tick
+  (`pwm_edges_wait` 4016130 to 4057160: up to 8 to 10 A in the first 3 s, then 6 A, and 0 A when the edge has moved on).
+* If half of the period is shorter than the wait, as the pulse at 6 A or the gap at 80 A can be, the level of the line after the late falling edge says which half it was.
+
+The LIN driver's tick, up to 32 µs every 500 µs on the S12G96 (counted), counts as such a routine, too, and so does everything within 40 µs after one, because the LIN tick can run in between. The pins
+of the pilot's edge detection are on port P of both parts, where no timer channel can capture the time of an edge.
+
+What the pair bench shows (`pwm_all_phases`): 100 phases, 10 µs apart, between the EV's tick and the pilot, offers of 6, 16, 32, 57 and 80 A, a cord for 63 A and an EV rated 48 A, every 21st tick
+twice as long, the LIN driver's tick of 30 µs, and lateness reported as both ports do it:
+
+| The tick holds the interrupts off for | the EV's limit above the offer, at most: without the bounds | now | below the offer now, at most |
+|---|---|---|---|
+| 50 µs | 3 A | 0 A | 6 A |
+| 90 µs | 5 A | 0 A | 8 A |
+| 130 µs | 8 A | 0 A | 10 A |
+| 160 µs | 10 A | 0 A | 11 A |
+| 200 µs | 12 A | 0 A | 14 A |
+
+The limit is below the offer only while an edge lies in a routine for more than 3 s, so with crystals some 50 ppm apart for a second or less at a time, and with 5 ppm for about a minute in 200 s
+(`pwm_edges_wait`, 130 and 160 µs, 16 A). It never goes below 6 A, and S2 stays closed.
+
+A lower offer is followed after 3.1 s at the latest, also when the ticks vary in length and an edge waits in some measurements only (`pwm_lower_offer`: 50 phases, five changes each, and phases in which one tick in 5 to 400 is short).
+
+**Noise and late edges together** (`pwm_missed_and_late`, a tick of 130 µs) are not handled well yet:
+
+| Disturbance | Offer | What happens |
+|---|---|---|
+| ±30 µs of jitter, crystals 5 ppm apart | 16 and 32 A | the limit is up to 1 A (16 A) and 2 A (32 A) above the offer, for up to 9 s in all in 210 s, less than a second at a time |
+| the same | 6 A | up to 1 A above it for a second, and 0 A for up to 50 s in 210 s |
+| 5 to 20 % of the edges missed, 50 ppm | 80 A | never above the offer; 0 A for 0.9 to 5 s in 42 s |
+| 20 % missed, 50 ppm | 57 A | never above the offer; down to 8 A |
+| 2 to 20 % missed, 50 ppm | 16 and 32 A | never above the offer, not under 6 A |
+
+At a plug-in the EV has no duty yet that could stand. If the crystals are exactly the same it starts within 3 s in every phase at 16 A and more, but at 6 A not in 11 of 50 phases (`pwm_plug_in_phases`, a
+tick of 130 µs), because it cannot tell 6 A from 5 % then. With any difference between the crystals the edge moves on, and it starts.
+
+The EV's ticks while it charges on PWM are 48 to 126 µs long on the S12G96 (counted, without the analog conversions).
+
+The SE takes no time from its own pilot, but it samples the high half after the rising edge has been served, 100 µs long at 6 A. Its ticks while it charges on PWM are 40 to 86 µs long on the S12G96 (counted, without the analog
+conversions), those in which channel A is measured at most 50 µs. This has not been measured on a board.
+
+To be measured on a board before PWM charging is used (found by reading and with a model, not with the pair bench):
+
+* The LIN driver's tick on the S12G96. If it takes 40 µs or more, not 32, edges in its last part count as on time, and the EV can take 1 to 2 A more than the offer for some seconds.
+* The LIN receiver sees the PWM pilot, too. A low half of 10 bit times or more is a break for it, and its interrupt can delay the rising edge at offers of about 28 to 30 A: 1 to 2 A less than the offer.
+* An SE with two channels that measure at the same time can lose every second sample of the pilot. Then the contactor opens 53 to 60 ms after an unplug, not 32 to 37 ms (still within TSE_12). The table below holds for one channel.
+
 ### Noise on the pilot of a PWM session
 
 What the pair bench rides through (`pwm_noise`, both sides disturbed at once, a build with `PWM_CHARGE_ENABLE`), with 30 random patterns for each entry: no

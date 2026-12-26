@@ -35,6 +35,7 @@ enum INHIBIT_STATEB2 {
 #define PROCESS_FILTERS_DELAY 10
 
 #define PILOT_PRESENT(ch) ((PWM_present[ch] || PWM_5duty[ch]) && pilot_in_range[ch])
+#define PWM_OFFER_P(ch) (PWM_present[ch] && pilot_in_range[ch])   /* 8 to 97 %: an offer of current. At 5 % the station asks for digital communication first (J1772 4.3, 4.2.1.4.1) */
 
 #define EVSE_LEARN_PROX 0
 #define EVSE_LOCK_PROX 1
@@ -247,6 +248,7 @@ void Pilot_Voltage_Filter_Add(uint8_t ch, uint8_t value);
 void Pilot_Voltage_Neg_Filter_Add(uint8_t ch, uint8_t value);
 void Pilot_Period_Filter_Add(uint8_t ch, uint8_t value);
 void Pilot_Duty_Add(uint8_t ch, uint16_t tenths);   /* EV: the duty of one good period, in tenths of a per cent */
+void Pilot_Duty_Bounds(uint8_t ch, uint16_t least, uint16_t most);   /* the same when an edge was late: the duty lies between these two */
 void Prox_Voltage_Filter_Add(uint8_t ch, uint8_t value); 
 
 

@@ -163,8 +163,9 @@ S12G96 and XET256: the timer at 24 MHz.
 ### hal_pilot_edge_arm
 
 `void hal_pilot_edge_arm(uint8_t ch, bool rising)`: report the next rising (true) or falling (false) edge of the channel's pilot detect input,
-by calling `lincp_pilot_edge(ch, rising, counter)` with the counter value read **first** in the interrupt routine. Also clears stale edge flags of
-both channels. Called from the tick (to start a measurement) and from the edge routine (to wait for the opposite edge).
+by calling `lincp_pilot_edge(ch, rising, counter, late)` with the counter value read **first** in the interrupt routine. `late` is how many counts earlier
+the edge may have come, because another interrupt routine ran when it did; 0 when the interrupt came at once. An EV that is not told takes a pulse for
+longer than it is, and draws more than the station offers ([TIMING.md](TIMING.md#pilot-measurement)). Also clears stale edge flags of both channels. Called from the tick (to start a measurement) and from the edge routine (to wait for the opposite edge).
 
 ### hal_pilot_edge_disarm
 
@@ -233,7 +234,7 @@ Available (`identity_ref.c`); a product writes its own.
 * `void lincp_tick(void)`
 * `bool lincp_in_operation(void)`
 * `void lincp_main_step(void)`
-* `void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter)`
+* `void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter, uint16_t late)`
 * `void lincp_pilot_window_expired(void)`
 * `void lincp_console_rx(uint8_t rcv)`
 * `void lincp_reset_cause(uint8_t cause)`
@@ -252,7 +253,7 @@ Available (`identity_ref.c`); a product writes its own.
 | `lincp_data_init` | called by `lincp_init`; public for the host tests | sets each object to the value the reference initialised it with |
 | `lincp_tick` | the periodic interrupt, every `LINCP_TICK_US` (1000 µs) | the state machines, sampling, the SE's LIN schedule, the scheduler's clock ([ARCHITECTURE.md](ARCHITECTURE.md#execution-contexts)) |
 | `lincp_main_step` | the main loop, as often as it comes round | console commands, the scheduler's due callbacks, the EV's wake line |
-| `lincp_pilot_edge(ch, rising, counter)` | the edge interrupt, after `hal_pilot_edge_arm` | `counter` is the free-running counter read first in the routine |
+| `lincp_pilot_edge(ch, rising, counter, late)` | the edge interrupt, after `hal_pilot_edge_arm` | `counter` is the free-running counter read first in the routine; the edge came up to `late` counts before it |
 | `lincp_pilot_window_expired` | the window timer's interrupt | restarts the window itself |
 | `lincp_console_rx(c)` | the console's receive interrupt | one character; a line ends with CR LF, and nothing else ends it (a `#` alone does not). After a reset, send a bare CR LF before the first command ([CONSOLE.md](CONSOLE.md#command-format)) |
 | `lincp_reset_cause(cause)` | start-up, after `lincp_init`, before interrupts are unmasked | `LINCP_RESET_POWER_ON` (power-on or low voltage) or `LINCP_RESET_SYSTEM` (watchdog, clock monitor, illegal address, reset pin). An SE that restarts after a system reset reports it in schedule Ver of the session that spanned the reset (J3068 10.6.1, Table 16 value 0x15) |

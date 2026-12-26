@@ -93,6 +93,12 @@ typedef struct {
         double hum; unsigned hum_hz; /* a sine on the line: its amplitude (V) and frequency */
         int node;                    /* 0: both nodes, 1: the SE only, 2: the EV only */
     } noise;
+    unsigned hold_us;                /* the EV's tick holds its interrupts off for so long, and every 21st for twice that (multiples of 10), and the LIN driver's own tick for 30 us, 270 and 770 us after it:
+                                        an edge of the pilot that comes meanwhile waits for the end (ev_serves_at()). 0: every edge is served at once */
+    int hold_varies;                 /* each tick at random between 50 us and hold_us */
+    unsigned hold_rarely_short;      /* each tick hold_us long but one in so many, at random, which is 50 us */
+    unsigned drift;                  /* the station's crystal is slower than the EV's: its pilot falls back by 10 us once in so many periods (200: 50 ppm); 0: they are the same */
+    unsigned long hold_from_us, hold_to_us; unsigned hold_n; int held, held_rising; unsigned long held_until_us, served_us, edge_at_us; int edge_was_rising; struct { unsigned long at_us; int rising; } moved[4]; unsigned moved_n;
     unsigned station_pwm;            /* a PWM station: its pilot oscillates, whatever the SE under test does, high for this many us of each ms (a multiple of the 10 us step); 0: none */
     struct {                         /* the inlet's lock: it goes to where it is driven after `needs_ms` without a break; its switch says nothing while it is driven if `silent` */
         int fitted, locked, jammed, silent;
@@ -156,11 +162,34 @@ static uint8_t pilot_code(unsigned n, double v) {
     }
     return adc_code(v > 13.0 ? 13.0 : (v < -13.0 ? -13.0 : v));
 }
+/* the routines that hold off the EV's interrupts: when the interrupt of an edge at `t` begins, and what a port says about how late it may be (edge_late() in both ports) */
+static unsigned long ev_lin_tick_before(unsigned long t) { unsigned long o = (t + 1000UL - pl.hold_from_us % 1000UL + 1000UL - 270UL) % 500UL; return t - o; }
+static unsigned long ev_serves_at(unsigned long t) {
+    unsigned long due = ev_lin_tick_before(t), own = pl.hold_to_us, end = t;
+    if (t < own) { end = own; if (ev_lin_tick_before(own - 1UL) >= pl.hold_from_us) end += 30UL; }      /* a LIN tick that was due meanwhile runs first */
+    else if (due >= pl.hold_from_us && due < own) { if (t < own + 30UL) end = own + 30UL; }
+    else if (t < due + 30UL) end = due + 30UL;
+    return end + 3UL;                          /* 3 us from the request to the routine */
+}
+static unsigned long ev_late(unsigned long now) {
+    unsigned long since = now - ev_lin_tick_before(now);
+    if (now >= pl.hold_to_us && now - pl.hold_to_us < 40UL) return now - pl.hold_from_us + 3UL;
+    return since < 40UL ? since + 3UL : 0UL;
+}
+static double line_at(unsigned long t) {       /* the line a few us ahead of the edges that the bench has worked off; with jitter as the EV's last edge has left it, so that edge and level agree */
+    if (pl.noise.jitter_us && pl.pwm_on && !pl.cp_short && !pl.cp_open && t >= pl.edge_at_us) return pl.edge_was_rising ? high_level() : low_level();
+    if (pl.pwm_on && !pl.cp_short && !pl.cp_open && t >= pl.next_rise_us) return high_level();
+    return pilot_volts(t);
+}
 static void edge_to(unsigned n, int rising, unsigned long t, double v) {
     hal_host_t *h = nodes[n]->hal;
     if (h->edge_armed[0] && h->edge_rising[0] == (bool)rising) {
         h->pilot_sample[0] = pilot_code(n, v);   /* sampled after the settling delay: the level the edge led to */
-        nodes[n]->pilot_edge(0, rising ? true : false, (uint16_t)(t * 24UL));
+        if (n == EV_N && pl.hold_us) {
+            if (t >= pl.served_us && !pl.held) { pl.held = 1; pl.held_rising = rising; pl.held_until_us = ev_serves_at(t); }   /* served in plant_step(); an edge before the routine of the last one has armed it is not seen */
+            return;
+        }
+        nodes[n]->pilot_edge(0, rising ? true : false, (uint16_t)(t * 24UL), 0);
     }
 }
 static void deliver_edge(int rising, unsigned long t) {
@@ -171,6 +200,10 @@ static void deliver_edge(int rising, unsigned long t) {
         if (n == EV_N && (!pl.ev_present || pl.unplugged)) continue;
         if (noisy(n)) {
             if (pl.noise.miss && noise_rnd(1000) < pl.noise.miss) continue;
+            if (pl.noise.jitter_us && n == EV_N && pl.hold_us) {      /* in the order of time: ev_work_off(); all edges later by the jitter, so that none lies in the past */
+                if (pl.moved_n < 4U) { pl.moved[pl.moved_n].at_us = t + noise_rnd(2U * pl.noise.jitter_us + 1U); pl.moved[pl.moved_n++].rising = rising; }
+                continue;
+            }
             if (pl.noise.jitter_us) at = t + noise_rnd(2U * pl.noise.jitter_us + 1U) - pl.noise.jitter_us;
         }
         edge_to(n, rising, at, rising ? high : low_level());
@@ -229,6 +262,28 @@ static void lock_step(void) {
     h->lock_state[0] = pl.lock.stuck ? (hal_lock_state_t)(pl.lock.stuck - 1) : ((d != HAL_LOCK_COAST && pl.lock.silent) ? HAL_LOCK_NOT_KNOWN : (pl.lock.locked ? HAL_LOCK_LOCKED : HAL_LOCK_UNLOCKED));
 }
 
+/* the interrupt of the edge that waits begins; it samples the line 6 us later */
+static void ev_serve(void) {
+    pl.held = 0; pl.served_us = pl.held_until_us;
+    nodes[EV_N]->hal->pilot_sample[0] = pilot_code(EV_N, line_at(pl.held_until_us + 6UL));
+    nodes[EV_N]->pilot_edge(0, pl.held_rising ? true : false, (uint16_t)(pl.held_until_us * 24UL), (uint16_t)(ev_late(pl.held_until_us) * 24UL));
+}
+/* what happens at the EV before `until`, in the order of time: edges that jitter has moved, and the interrupt that waits */
+static void ev_work_off(unsigned long until) {
+    for (;;) {
+        unsigned k, next = 0; int found = 0;
+        for (k = 0; k < pl.moved_n; k++) if (pl.moved[k].at_us < until && (!found || pl.moved[k].at_us < pl.moved[next].at_us)) { next = k; found = 1; }
+        if (pl.held && pl.held_until_us < until && (!found || pl.held_until_us + 6UL <= pl.moved[next].at_us)) { ev_serve(); continue; }
+        if (!found) return;
+        { unsigned long at = pl.moved[next].at_us; int rising = pl.moved[next].rising;
+          pl.moved[next] = pl.moved[--pl.moved_n];
+          pl.edge_at_us = at; pl.edge_was_rising = rising;
+          if (pl.held && pl.held_until_us < at) ev_serve();
+          edge_to(EV_N, rising, at, rising ? high_level() : low_level()); }
+    }
+}
+
+static unsigned long drifted;
 static void plant_step(void) {
     lock_step();
     const hal_host_t *se = nodes[SE_N]->hal;
@@ -240,13 +295,14 @@ static void plant_step(void) {
             pl.pwm_epoch_us = t_us;
             pl.high_us = pl.station_pwm ? pl.station_pwm : (unsigned)se->pilot_duty[0] * 10U;
             pl.next_fall_us = t_us + pl.high_us;
-            pl.next_rise_us = t_us + 1000UL;
+            pl.next_rise_us = t_us + 1000UL + (pl.drift && ++drifted % pl.drift == 0U ? 10UL : 0UL);
             deliver_edge(1, t_us);
         }
         if (pl.next_fall_us && t_us == pl.next_fall_us) { pl.next_fall_us = 0; deliver_edge(0, t_us); }
     } else {
         pl.pwm_on = 0;
     }
+    ev_work_off(t_us + 10UL);
     for (n = 0; n < 2; n++) {
         hal_host_t *h = nodes[n]->hal;
         if (n == EV_N && !pl.ev_present) continue;
@@ -308,6 +364,8 @@ static unsigned long max_tick_print_ev;   /* the same for the EV */
 static void node_tick(unsigned n) {
     unsigned long before = (unsigned long)nodes[n]->hal->console_len;
     nodes[n]->tick();
+    if (n == EV_N && pl.hold_us) { pl.hold_from_us = t_us; if (pl.hold_rarely_short) pl.hold_to_us = t_us + (noise_rnd(pl.hold_rarely_short) == 0U ? 50UL : pl.hold_us);
+        else pl.hold_to_us = t_us + (pl.hold_varies ? 50UL + 10UL * noise_rnd((pl.hold_us - 50U) / 10U + 1U) : pl.hold_us) * (++pl.hold_n % 21U == 0U ? 2UL : 1UL); }
     if (n == SE_N && (unsigned long)nodes[n]->hal->console_len > before + max_tick_print) max_tick_print = (unsigned long)nodes[n]->hal->console_len - before;
     if (n == EV_N && (unsigned long)nodes[n]->hal->console_len > before + max_tick_print_ev) max_tick_print_ev = (unsigned long)nodes[n]->hal->console_len - before;
 }
@@ -4841,6 +4899,240 @@ static void sc_pwm_drift(void) {
     CHECK(both_charge(), "the supply was interrupted");
 }
 
+/* The EV's tick holds its interrupts off, and an edge that comes meanwhile is seen late; the two crystals differ by 50 ppm, so the edges move through the tick in about a second, every 20 s. The argument:
+   offer in A * 1000 + how long the tick is in us; 1000000 more: a difference of 5 ppm only. 2000000 more: the same, and
+   the falling edge begins in the middle of the tick; an offer that is lower by less than the tick's length comes 1 s later, and no measurement shows it. 3000000 more: no difference, and the falling edge stays in
+   the tick for 120 s: the limit is at least 6 A, and S2 opens when the station ends its PWM. 4000000 more:
+   no difference, and the station goes from its offer straight to 5 %, whose falling edge lies in the tick: a known limitation, 6 A after 3 s at the latest, and 0 A when the edge has moved on. The EV never takes more than 1 A above the offer, and the supply goes on. A lower offer in between is followed */
+static unsigned offer_duty(unsigned amps) { return amps > 51U ? (amps * 4U + 640U + 9U) / 10U * 10U : ((amps * 100U + 5U) / 6U + 9U) / 10U * 10U; }      /* tenths of a per cent; the bench's step is 10 us */
+static int offer_of(unsigned duty) { int a = duty > 850U ? (int)((duty / 10U - 64U) * 5U / 2U) : (int)(duty / 10U * 3U / 5U); return a > 48 ? 48 : a; }   /* J1772 Table 6; the EV is rated 48 A */
+static void sc_pwm_edges_wait(void) {
+    unsigned long ms, over_ms = 0, low_ms = 0, off_ms = 0, late_ms = 0, zero_ms = 0, zeros = 0, zero_now = 0, longest = 0, opened; int worst = -99, low = 99, slow = g_param >= 1000000UL;
+    unsigned offer = (unsigned)(g_param % 1000000UL / 1000UL), duty = offer_duty(offer); unsigned long t_change = 0;
+    bench_start(200); nodes[EV_N]->hal->prox_sample[0] = 0x38;      /* a cord for 63 A */
+    CHECK(run_to_pwm_charging(10000), "no PWM charging within 10 s");
+    pl.station_pwm = duty; run_ms(1000);
+    pl.hold_us = (unsigned)(g_param % 1000UL); pl.drift = slow ? 2000U : 200U;
+    if (g_param >= 4000000UL) {
+        int first = 0, then = 0, a;
+        pl.drift = 0; run_ms(1); pl.next_rise_us += (1000UL + pl.hold_us / 2UL / 10UL * 10UL - (pl.next_rise_us + 50UL - pl.hold_from_us) % 1000UL) % 1000UL;
+        run_ms(500); pl.station_pwm = 50U;
+        for (ms = 0; ms < 10000UL; ms++) { run_ms(1); a = nodes[EV_N]->avail_amps(0); if (ms >= 200UL && ms < 3500UL && a > first) first = a; if (ms >= 3500UL && a > then) then = a; }
+        pl.next_rise_us += 400UL; run_ms(1000);
+        INFO("from %u A straight to 5 %%: up to %d A in the first 3.5 s, then %d A; %d A a second after the edge has moved on", offer, first, then, nodes[EV_N]->avail_amps(0));
+        CHECK(then <= 6, "the limit was still %d A 3.5 s after the station had gone to 5 %%", then);
+        CHECK(nodes[EV_N]->avail_amps(0) == 0, "the limit is %d A at 5 %% although no edge waits", nodes[EV_N]->avail_amps(0));
+        return;
+    }
+    if (g_param >= 3000000UL) {
+        unsigned long t0 = t_us; unsigned c, n = 0; int least = 99, most = 0;
+        pl.drift = 0; run_ms(1); pl.next_rise_us += (1000UL + pl.hold_us / 2UL / 10UL * 10UL - (pl.next_rise_us + duty - pl.hold_from_us) % 1000UL) % 1000UL;
+        opened = nchg;
+        for (ms = 0; ms < 120000UL; ms++) { int a; run_ms(1); a = nodes[EV_N]->avail_amps(0); if (a < least) least = a; if (a > most) most = a; }
+        for (c = opened; c < nchg; c++) if (chg[c].what == 'S') n++;
+        INFO("an edge that stays in the tick for 120 s: the limit %d to %d A at an offer of %u A; S2 moved %u times", least, most, offer, n);
+        CHECK(least >= 6 && most <= (int)offer && n == 0U, "the limit went from %d to %d A, and S2 moved %u times", least, most, n);
+        t0 = t_us; pl.station_pwm = 0; pl.force_on = 0; CHECK(nodes[SE_N]->set_safety_limit(0) == 1, "the limit was refused"); run_ms(5000);
+        CHECK(when('S', 'B', t0) && when('S', 'B', t0) <= t0 + MS(3000), "J1772: the station has ended its PWM, and S2 is not open 3 s later");
+        return;
+    }
+    if (g_param >= 2000000UL) {
+        run_ms(1); pl.next_rise_us += (1000UL + pl.hold_us / 2UL / 10UL * 10UL - (pl.next_rise_us + duty - pl.hold_from_us) % 1000UL) % 1000UL;
+        run_ms(1000); pl.station_pwm = duty - 40U; t_change = 0;
+        for (ms = 0; ms < 8000UL; ms++) { run_ms(1); if (nodes[EV_N]->avail_amps(0) > offer_of(pl.station_pwm) + 1) late_ms++; }
+        INFO("a lower offer that no measurement shows is followed after %lu ms", late_ms);
+        CHECK(late_ms <= 3500UL, "9.7.3.6: a lower offer was followed only after %lu ms", late_ms);
+        CHECK(both_charge(), "the supply was interrupted");
+        return;
+    }
+    opened = nchg;
+    for (ms = 0; ms < (slow ? 210000UL : 42000UL); ms++) {
+        int a, now = offer_of(pl.station_pwm);
+        if (!slow && ms == 30000UL && offer > 6U) { pl.station_pwm = duty - 40U; t_change = ms; }          /* about 2.4 A less */
+        run_ms(1); a = nodes[EV_N]->avail_amps(0);
+        if (t_change && ms - t_change < 5000UL) { if (a > now + 1) late_ms++; continue; }
+        if (a - now > worst) worst = a - now;
+        if (a - now > 1) over_ms++;
+        if (a < low) low = a;
+        if (a < now - 1) low_ms++;
+        if (!both_charge()) off_ms++;
+        if (a == 0) { zero_ms++; if (!zero_now++) zeros++; if (zero_now > longest) longest = zero_now; } else zero_now = 0;
+    }
+    { unsigned long c, n = 0; for (c = opened; c < nchg; c++) if (chg[c].what == 'S' && chg[c].value == 'B') n++; INFO("0 A in %lu times, %lu ms in all, %lu ms at the longest, in %lu s; S2 opened %lu times", zeros, zero_ms, longest, ms / 1000UL, n); }
+    INFO("offer %u A, tick %u us: at most %d A above the offer (more than 1 A for %lu ms), at least %d A (more than 1 A below it for %lu ms), no supply for %lu ms; a lower offer followed after %lu ms", offer, pl.hold_us, worst, over_ms, low, low_ms, off_ms, late_ms);
+    CHECK(worst <= 1, "J1772 Table 6: the EV took up to %d A more than the station offered, for %lu ms", worst, over_ms);
+    {   /* the longest wait is twice the tick, a LIN tick and what the port adds, and the limit may be lower by no more than that */
+        int bound = duty > 2U * pl.hold_us + 86U + 40U ? offer_of(duty - 40U - 2U * pl.hold_us - 46U) - 1 : 6;
+        CHECK(low >= (bound > 6 ? bound : 6), "the limit fell to %d A at an offer of %u A, not to %d A at the least", low, offer, bound > 6 ? bound : 6);
+    }
+    CHECK(off_ms == 0, "the supply was interrupted for %lu ms", off_ms);
+    CHECK(late_ms <= 3500UL, "9.7.3.6: a lower offer was followed only after %lu ms", late_ms);
+}
+
+/* Every phase between the EV's tick and the station's pilot, 100 of them, 10 us apart, 0.35 s each, at offers of 6, 16, 32, 57 and 80 A. The argument: how long the tick holds the interrupts off, in us (every 21st
+   tick twice as long); 1000 more: at random between 50 us and that. The EV's limit is never above the offer, whatever edge waits */
+static void sc_pwm_all_phases(void) {
+    static const unsigned OFFER[] = { 6, 16, 32, 57, 80 };
+    unsigned o, phase, ms; int over_all = -99, least_all = 99;
+    bench_start(200);
+    nodes[EV_N]->hal->prox_sample[0] = 0x38;                 /* a cord for 63 A, so that it is not the cord that limits */
+    CHECK(run_to_pwm_charging(10000), "no PWM charging within 10 s");
+    pl.hold_us = (unsigned)(g_param % 1000UL); pl.hold_varies = g_param >= 1000UL; noise_state = 4711UL;
+    for (o = 0; o < 5U; o++) {
+        int worst = -99, low = 99; unsigned at = 0, over = 0, below = 0;
+        pl.station_pwm = offer_duty(OFFER[o]); run_ms(5000);
+        for (phase = 0; phase < 100U; phase++) {
+            int now = offer_of(pl.station_pwm), is_over = 0, is_low = 0;
+            pl.next_rise_us += 10UL;
+            for (ms = 0; ms < 350U; ms++) {
+                int a;
+                run_ms(1); a = nodes[EV_N]->avail_amps(0);
+                if (a - now > worst) { worst = a - now; at = phase; }
+                if (a > now) is_over = 1;
+                if (a < now - 1) is_low = 1;
+                if (a < low) low = a;
+            }
+            over += (unsigned)is_over; below += (unsigned)is_low;
+        }
+        INFO("tick %u us, offer %u A: at most %d A above it (step %u), above it in %u of 100 phases; at least %d A, more than 1 A below it in %u phases", pl.hold_us, OFFER[o], worst, at, over, low, below);
+        if (worst > over_all) over_all = worst;
+        if (low < least_all) least_all = low;
+    }
+    CHECK(over_all <= 0, "J1772 Table 6: the EV's limit was %d A above the offer", over_all);
+    CHECK(least_all >= 6, "the limit fell to %d A at an offer of 6 A or more", least_all);
+    CHECK(both_charge(), "the supply was interrupted");
+}
+
+/* Edges that are not seen, together with edges that wait: a tick of 130 us, crystals 50 ppm apart, 42 s. The argument: of 1000 edges so many are missed * 100 + the offer in A, 1000000 more for each
+   other pattern; 10000000 more: jitter of so many us instead; 20000000 more: jitter, and crystals 5 ppm apart, 210 s; 30000000 more: the
+   same jitter without a tick that holds anything off, to compare: that much jitter alone can give 1 A too much for a moment. With missed edges the limit is never above the offer. Known
+   limitations (docs/TIMING.md): with 30 us of jitter it can be up to 2 A above it, and at 75 A and more missed edges can take it down for a moment */
+static void sc_pwm_missed_and_late(void) {
+    unsigned long ms, zero_ms = 0, over_ms = 0; int worst = -99, low = 99, offer = (int)(g_param % 100UL);
+    bench_start(200); nodes[EV_N]->hal->prox_sample[0] = 0x38;
+    CHECK(run_to_pwm_charging(10000), "no PWM charging within 10 s");
+    pl.station_pwm = offer_duty((unsigned)offer); run_ms(1000);
+    pl.hold_us = 130U; pl.drift = 200U; noise_state = 4711UL + g_param / 1000000UL % 10UL;
+    if (g_param >= 10000000UL) pl.noise.jitter_us = (unsigned)(g_param % 1000000UL / 100UL); else pl.noise.miss = (unsigned)(g_param % 1000000UL / 100UL);
+    if (g_param >= 20000000UL) pl.drift = 2000U;
+    if (g_param >= 30000000UL) pl.hold_us = 0;
+    for (ms = 0; ms < (g_param >= 20000000UL ? 210000UL : 42000UL); ms++) {
+        int a; run_ms(1); a = nodes[EV_N]->avail_amps(0);
+        if (a - offer_of(pl.station_pwm) > worst) worst = a - offer_of(pl.station_pwm);
+        if (a < low) low = a;
+        if (a == 0) zero_ms++;
+        if (a > offer_of(pl.station_pwm)) over_ms++;
+    }
+    INFO("%u of 1000 edges missed, jitter %u us, offer %d A: at most %d A above it, for %lu ms, at least %d A, 0 A for %lu ms", pl.noise.miss, pl.noise.jitter_us, offer, worst, over_ms, low, zero_ms);
+    if (pl.noise.jitter_us) CHECK(worst <= 2 && over_ms <= ms / 20UL, "J1772 Table 6: the EV's limit was up to %d A above the offer, for %lu ms: more than the known limitation", worst, over_ms);
+    else CHECK(worst <= 0, "J1772 Table 6: the EV's limit was %d A above the offer", worst);
+    CHECK(low >= 6, "a missed edge was taken for a pulse that is no offer: the limit fell to %d A, 0 A for %lu ms", low, zero_ms);
+    CHECK(both_charge(), "the supply was interrupted");
+}
+
+/* A plug-in at every phase between the EV's tick and the pilot, 50 of them, with no difference between the crystals. The argument: the offer in A * 1000 + how long the tick is in us;
+   1000000 more: at random between 50 us and that, so that an edge waits in some measurements only. At 16 A and more the EV
+   starts within 5 s after the PWM has begun, whatever the phase. At 6 A it cannot tell the pilot from the 5 % of a station that asks for digital communication while an edge lies in the tick */
+static void sc_pwm_plug_in_phases(void) {
+    unsigned k, no = 0; unsigned long worst = 0; unsigned offer = (unsigned)(g_param % 1000000UL / 1000UL);
+    noise_state = 4711UL;
+    for (k = 0; k < 50U; k++) {
+        unsigned long t0 = 0, t_s2 = 0, ms;
+        bench_start(200); vb_set_mute(EV_N, 1); nodes[EV_N]->hal->prox_sample[0] = 0x38; pl.hold_us = (unsigned)(g_param % 1000UL); pl.hold_varies = g_param >= 1000000UL;
+        for (ms = 0; ms < 5000UL && !pl.pwm_on; ms++) run_ms(1);
+        t0 = t_us; pl.station_pwm = offer_duty(offer); pl.next_rise_us += 20UL * k;
+        for (ms = 0; ms < 8000UL && !t_s2; ms++) { run_ms(1); t_s2 = when('S', 'C', t0); }
+        if (!t_s2) no++; else if (t_s2 - t0 > worst) worst = t_s2 - t0;
+    }
+    INFO("offer %u A, tick %lu us: no start within 8 s in %u of 50 phases; otherwise after %.1f s at the latest", offer, g_param % 1000UL, no, worst / 1e6);
+    if (offer >= 16U) CHECK(no == 0U && worst <= MS(5000), "the EV did not start in %u of 50 phases, or only after %.1f s", no, worst / 1e6);
+    else CHECK(no <= 15U, "the EV did not start in %u of 50 phases", no);
+}
+
+/* A pilot of 5 %: the station asks for digital communication, and offers no current. The argument: 0 at the plug-in: S2 stays open; 1 after an offer: S2 opens, and closes when there is an offer again */
+static void sc_pwm_digital(void) {
+    unsigned long t0;
+    bench_start(200); nodes[EV_N]->hal->prox_sample[0] = 0x38;
+    if (g_param == 0UL) {
+        vb_attach(1, 1); while (t_us < MS(5000) && !pl.pwm_on) run_ms(1);
+        t0 = t_us; pl.station_pwm = 50U; run_ms(8000);
+        CHECK(!when('S', 'C', 0) && !when('K', 1, 0), "J1772 4.3: S2 closed %.1f s after the plug-in at a pilot of 5 %%", DT_MS(when('S', 'C', 0), t0) / 1000.0);
+    } else {
+        CHECK(run_to_pwm_charging(10000), "no PWM charging within 10 s"); pl.station_pwm = 270U; run_ms(2000);
+        t0 = t_us; pl.station_pwm = 50U; run_ms(5000);
+        CHECK(when('S', 'B', t0) && when('S', 'B', t0) <= t0 + MS(3000), "J1772 4.3: S2 is still closed 3 s after the offer has changed to 5 %%");
+    }
+    t0 = t_us; pl.station_pwm = 270U; run_ms(6000);
+    CHECK(nodes[EV_N]->hal->ev_state[0] == 'C' && nodes[EV_N]->avail_amps(0) == 16, "no S2 with an offer of 16 A after the 5 %%: %d A", nodes[EV_N]->avail_amps(0));
+}
+
+/* The inlet's lock at a station that offers only PWM. Built without PWM charging the EV cannot charge there, and does not hold the connector; built with it, it locks at an offer, before S2 closes, and not
+   at 5 % (the argument: 0 no PWM charging, 1 with it, at an offer, 2 with it, at 5 %) */
+static void sc_lock_at_a_pwm_station(void) {
+    unsigned long t_l;
+    bench_start(200); fit_the_lock(200); vb_attach(1, 1); run_ms(1500);
+    pl.station_pwm = g_param == 2UL ? 50U : 530U; run_ms(20000);
+    t_l = when('L', 1, 0);
+    if (g_param == 1UL) CHECK(t_l && when('S', 'C', 0) > t_l, "9.7.2.1: at a PWM offer the inlet was not locked before S2 closed");
+    else CHECK(!t_l && !pl.lock.locked && !when('S', 'C', 0), "the EV holds the connector at a station at which it cannot charge: locked %.2f s after the plug-in", DT_MS(t_l, MS(200)) / 1000.0);
+}
+
+/* LIN starts over while the pair charges: the inlet stays locked all the time, and is locked before the next EvStatusOp = Permit_V. The argument: 0 the SE starts over, 1 no headers for 4 s */
+/* REQ: J3068 9.7.2.1 */
+static void sc_lock_over_a_restart(void) {
+    unsigned long t0; unsigned c, opened_n = 0;
+    bench_start(200); fit_the_lock(200);
+    CHECK(run_to_charging(9000), "no charging within 9 s"); CHECK(pl.lock.locked, "the pair charges, and the inlet is not locked");
+    run_ms(1000); t0 = t_us;
+    if (g_param == 0UL) nodes[SE_N]->poke_selected_version(0xFF); else { vb_set_mute(SE_N, 1); run_ms(4000); vb_set_mute(SE_N, 0); }
+    run_ms(10000);
+    for (c = 0; c < nchg; c++) if (chg[c].what == 'L' && chg[c].value == 0 && chg[c].t_us >= t0) opened_n++;
+    CHECK(opened_n == 0 && pl.lock.locked, "the inlet opened %u times over a new start of LIN", opened_n);
+    CHECK(charging(), "no charging after the new start");
+}
+
+/* A lower offer at every phase between the EV's tick and the pilot, 50 of them, with ticks that vary and crystals that are the same: an edge waits in some measurements and not in others, for as long as the
+   phase stays. The argument: the longest tick in us; 1000 more for each other pattern.
+   1000000 * N more: one phase only, the falling edge 100 us after a tick of 130 us began, one tick in N is 50 us long, so that few measurements are good; from 16 to 14 A, ten patterns. The EV follows within TEVadapt (5 s, J3068 9.7.3.6) */
+/* REQ: J3068 9.7.3.6 */
+static void sc_pwm_lower_offer(void) {
+    static const unsigned STEPS[][2] = { { 57, 20 }, { 20, 6 }, { 18, 16 }, { 32, 13 }, { 48, 40 } };
+    unsigned k, s, bad = 0, worst_step = 0, worst_phase = 0; unsigned long worst = 0;
+    if (g_param >= 1000000UL) {
+        for (k = 0; k < 10U; k++) {
+            unsigned long ms, last = 0; unsigned duty = offer_duty(16);
+            bench_start(200); nodes[EV_N]->hal->prox_sample[0] = 0x38;
+            if (!run_to_pwm_charging(10000)) { bad++; continue; }
+            noise_state = 4711UL + k; pl.station_pwm = duty; run_ms(1000);
+            pl.hold_us = 130U; run_ms(1); pl.next_rise_us += (1000UL + 100UL - (pl.next_rise_us + duty - 40U - pl.hold_from_us) % 1000UL) % 1000UL; pl.hold_us = 0; run_ms(1000);
+            pl.hold_us = 130U; pl.hold_rarely_short = (unsigned)(g_param / 1000000UL); pl.station_pwm = duty - 40U;
+            for (ms = 0; ms < 12000UL; ms++) { run_ms(1); if (nodes[EV_N]->avail_amps(0) > offer_of(pl.station_pwm)) last = ms + 1UL; }
+            if (last > worst) worst = last;
+            if (last > 5000UL) bad++;
+        }
+        INFO("one tick in %lu is short: followed after %lu ms at the latest, later than 5 s in %u of 10 patterns", g_param / 1000000UL, worst, bad);
+        CHECK(bad == 0, "9.7.3.6: a lower offer was not followed within 5 s in %u of 10 patterns", bad);
+        return;
+    }
+    for (k = 0; k < 50U; k++) {
+        bench_start(200); nodes[EV_N]->hal->prox_sample[0] = 0x38;
+        if (!run_to_pwm_charging(10000)) { bad++; continue; }
+        noise_state = 4711UL + g_param / 1000UL * 100UL + k;
+        pl.next_rise_us += 20UL * k;
+        for (s = 0; s < 5U; s++) {
+            unsigned long ms, last = 0; int offer;
+            pl.hold_us = 0; pl.station_pwm = offer_duty(STEPS[s][0]); run_ms(1000);        /* the higher offer is measured well ... */
+            pl.hold_us = (unsigned)(g_param % 1000UL); pl.hold_varies = 1; run_ms(500);
+            pl.station_pwm = offer_duty(STEPS[s][1]); offer = offer_of(pl.station_pwm);       /* ... and the lower one is not */
+            for (ms = 0; ms < 9000UL; ms++) { run_ms(1); if (nodes[EV_N]->avail_amps(0) > offer + 1) last = ms + 1UL; }
+            if (last > worst) { worst = last; worst_step = s; worst_phase = k; }
+            if (last > 5000UL) bad++;
+        }
+    }
+    INFO("ticks of 50 to %lu us, 50 phases, 5 changes each: followed after %lu ms at the latest (from %u to %u A, phase %u), later than 5 s in %u of 250", g_param % 1000UL, worst, STEPS[worst_step][0], STEPS[worst_step][1], worst_phase, bad);
+    CHECK(bad == 0, "9.7.3.6: a lower offer was not followed within 5 s in %u of 250 cases", bad);
+}
+
 /* The EV sees no pilot edges for so many ms (the argument) while the pair charges. 150 ms change nothing. 1500 ms: its limit is 0 within 0.35 s, S2 opens within 3 s, and the pair charges again afterwards */
 static void sc_pwm_pilot_lost(void) {
     unsigned long ms, t0, t_zero = 0;
@@ -6070,8 +6362,8 @@ static const scenario_t SCENARIOS[] = {
     { "ev_tells_its_current", sc_ev_tells_its_current }, { "ev_stop_taken_back", sc_ev_stop_taken_back }, { "ev_stops_after_the_se", sc_ev_stops_after_the_se }, { "ev_stops_by_itself", sc_ev_stops_by_itself }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random },
     { "v1_se_session", sc_v1_se_session },
     { "unconfigured_ev_pwm", sc_unconfigured_ev_pwm },
-    { "pwm_noise", sc_pwm_noise }, { "pwm_duty_edges", sc_pwm_duty_edges }, { "pwm_drift", sc_pwm_drift }, { "pwm_pilot_lost", sc_pwm_pilot_lost },
-    { "another_makers_ev", sc_another_makers_ev }, { "long_fault", sc_long_fault },
+    { "another_makers_ev", sc_another_makers_ev },
+    { "pwm_noise", sc_pwm_noise }, { "pwm_duty_edges", sc_pwm_duty_edges }, { "pwm_drift", sc_pwm_drift }, { "pwm_edges_wait", sc_pwm_edges_wait }, { "pwm_all_phases", sc_pwm_all_phases }, { "pwm_plug_in_phases", sc_pwm_plug_in_phases }, { "pwm_missed_and_late", sc_pwm_missed_and_late }, { "pwm_lower_offer", sc_pwm_lower_offer }, { "pwm_digital", sc_pwm_digital }, { "lock_at_a_pwm_station", sc_lock_at_a_pwm_station }, { "lock_over_a_restart", sc_lock_over_a_restart }, { "pwm_pilot_lost", sc_pwm_pilot_lost }, { "long_fault", sc_long_fault },
     { "bringup", sc_bringup },
 };
 

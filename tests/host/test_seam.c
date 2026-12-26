@@ -274,15 +274,44 @@ static void test_edge_measurement(void) {
         for (k = 0; k < 4 && !hal_host.edge_armed[0]; k++) lincp_tick();
     }
     CHECK(hal_host.edge_armed[0] && hal_host.edge_rising[0], "a tick must arm channel A for a rising edge");
-    lincp_pilot_edge(0, true, 1000);                 /* first rising edge: nothing to measure yet */
+    lincp_pilot_edge(0, true, 1000, 0);                 /* first rising edge: nothing to measure yet */
     CHECK(hal_host.edge_armed[0] && !hal_host.edge_rising[0], "after a rising edge the falling edge is awaited");
-    lincp_pilot_edge(0, false, 13000);               /* falling edge: negative level sampled */
+    lincp_pilot_edge(0, false, 13000, 0);               /* falling edge: negative level sampled */
     CHECK(hal_host.edge_armed[0] && hal_host.edge_rising[0], "after the falling edge the next rising edge is awaited");
     CHECK(hal_host.delay_us_total >= 6, "a settling delay must precede each sample (got %u us)", hal_host.delay_us_total);
-    lincp_pilot_edge(0, true, 25000);                /* second rising edge: a full period measured, then disarmed */
+    lincp_pilot_edge(0, true, 25000, 0);                /* second rising edge: a full period measured, then disarmed */
     CHECK(!hal_host.edge_armed[0], "after a full period the capture is disarmed");
     CHECK(hal_host.irq_depth == 0, "interrupt mask balanced");
 }
+
+#ifdef ROLE_EV
+/* 120 measurements of a pilot, half a second (24 counts a us), each a rising edge that was served `rise_late` us after it came, then a falling and a rising edge so many us after it; `level` is the line 6 us after the
+   falling edge. Returns whether the pilot counts as there */
+static bool pilot_seen(unsigned rise_late, unsigned fall, unsigned fall_late, unsigned next, uint8_t level) {
+    unsigned k, n; uint16_t t = 5000;
+    hal_host_reset(); lincp_init();
+    for (n = 0; n < 120U; n++) {
+        for (k = 0; k < 8U && !hal_host.edge_armed[0]; k++) lincp_tick();
+        lincp_main_step();
+        hal_host.pilot_sample[0] = SAMPLE_STATE_B;
+        lincp_pilot_edge(0, true, t, (uint16_t)(rise_late * 24U));
+        hal_host.pilot_sample[0] = level;
+        lincp_pilot_edge(0, false, (uint16_t)(t + fall * 24U), (uint16_t)(fall_late * 24U));
+        hal_host.pilot_sample[0] = SAMPLE_STATE_B;
+        lincp_pilot_edge(0, true, (uint16_t)(t + next * 24U), 0);
+        t = (uint16_t)(t + 4000U);
+    }
+    lincp_main_step();
+    return pilot_in_range[0];
+}
+static void test_edges_that_wait(void) {
+    CHECK(pilot_seen(0, 530, 0, 1000, 33), "an ordinary pilot is not seen");
+    CHECK(pilot_seen(120, 990, 0, 1980, 33), "a pulse that was over before its rising edge was served is no pilot");
+    CHECK(pilot_seen(0, 1010, 60, 2010, SAMPLE_STATE_B), "a gap that was over before its falling edge was served is no pilot");
+    CHECK(!pilot_seen(33, 1260, 0, 1990, 33), "a pulse whose falling edge was missed counts as one that is shorter than the wait");
+    CHECK(!pilot_seen(0, 990, 0, 1980, 33), "two periods count as one although no edge was late");
+}
+#endif
 
 /* ---- the LIN names the handlers use, per role ----------------------------------------------------------------------------- */
 
@@ -348,6 +377,9 @@ int main(void) {
     test_se_pilot();
 #endif
     test_edge_measurement();
+#ifdef ROLE_EV
+    test_edges_that_wait();
+#endif
     test_protocol_version_page();
     printf("%s: %d checks, %d failures\n",
 #ifdef ROLE_EV

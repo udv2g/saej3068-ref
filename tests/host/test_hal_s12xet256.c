@@ -40,15 +40,15 @@ static int checks, failures;
 
 /* ---- what the HAL calls back --------------------------------------------------------------------------------------------------------- */
 static unsigned tick_calls, window_calls, edge_calls, rx_calls;
-static struct { uint8_t ch; bool rising; uint16_t counter; } edges[8];
+static struct { uint8_t ch; bool rising; uint16_t counter, late; } edges[8];
 static char rx_chars[128];
 static bool in_op;
 bool lincp_in_operation(void) { return in_op; }
 static uint16_t tick_takes;   /* counts of the timer that the stand-in for the tick takes */
 void lincp_tick(void) { tick_calls++; S12XE_TCNT = (uint16_t)(S12XE_TCNT + tick_takes); }
 void lincp_pilot_window_expired(void) { window_calls++; }
-void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter) {
-    if (edge_calls < 8) { edges[edge_calls].ch = ch; edges[edge_calls].rising = rising; edges[edge_calls].counter = counter; }
+void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter, uint16_t late) {
+    if (edge_calls < 8) { edges[edge_calls].ch = ch; edges[edge_calls].rising = rising; edges[edge_calls].counter = counter; edges[edge_calls].late = late; }
     edge_calls++;
 }
 void lincp_console_rx(uint8_t c) { if (rx_calls < sizeof rx_chars) rx_chars[rx_calls] = (char)c; rx_calls++; }
@@ -399,6 +399,33 @@ static void test_services(void) {
     CHECK(edge_calls == 0, "an edge reported while disarmed");
 }
 
+/* What the edge's service says about how long the edge may have waited. All times in us; the LIN driver's tick is due every 500 us from `lin_us` on */
+static void now_is(unsigned long us, unsigned long lin_us) {
+    R(PITCNT0) = (uint16_t)(23999UL - (us - lin_us) % 500UL * 48UL);
+    R(TCNT) = (uint16_t)(us * 24UL);
+}
+static uint16_t late_at(unsigned long us, unsigned long lin_us) {
+    now_is(us, lin_us); R(PIEP) = R(PIFP) = R(PPSP) = BIT(DET);
+    edge_calls = 0; s12xet256_portp_service();
+    CHECK(edge_calls == 1 && edges[0].counter == (uint16_t)(us * 24UL), "the edge's time is not the counter's");
+    return edges[0].late;
+}
+static void test_late_edges(void) {
+    uint16_t late;
+    after_init();
+    tick_takes = 60U * 24U;
+    now_is(1000, 700); s12xet256_rti_service();                 /* our tick from 1000 to 1060 */
+    late = late_at(1063, 700);  CHECK(late == 66U * 24U, "right after the tick: %u counts, not from its start on", late);
+    late = late_at(1099, 700);  CHECK(late == 102U * 24U, "the LIN tick may have run between the tick and the edge: %u counts", late);
+    late = late_at(1101, 700);  CHECK(late == 0U, "long after the tick, no LIN tick near: %u counts", late);
+    late = late_at(1220, 700);  CHECK(late == 23U * 24U, "20 us after a LIN tick was due: %u counts", late);
+    late = late_at(1241, 700);  CHECK(late == 0U, "41 us after a LIN tick was due: %u counts", late);
+    now_is(2000, 1470); s12xet256_rti_service();                /* a LIN tick at 1970, ours right after it */
+    late = late_at(2063, 1470); CHECK(late == 96U * 24U, "a LIN tick and then ours, without a gap: %u counts, not from the LIN tick on", late);
+    now_is(2700, 1300); s12xet256_window_service(); CHECK(late_at(2712, 1300) != 0U, "after the window's service");
+    tick_takes = 0;
+}
+
 extern void (*s12xet256_host_before_mask)(void);
 static void tick_prints(void) { s12xet256_host_before_mask = NULL; (void)hal_console_putc('T'); }
 /* the tick prints just before the main loop queues a character: both go out, in that order */
@@ -688,6 +715,7 @@ int main(void) {
     test_io_safe_state();
     test_adc_pwm_console_configuration();
     test_pilot_drive();
+    test_late_edges();
     test_ev_state_contactor_led_lock();
     test_adc_sample();
     test_edge_and_window();

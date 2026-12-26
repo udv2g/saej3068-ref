@@ -267,5 +267,7 @@ extern volatile uint8_t s12xet256_regfile[0x400];
 #define S12XE_PITINTE_ADDR 0x0344U
 #define S12XE_PITTF        S12XET256_REG8(0x0345U)
 #define S12XE_PITTF_ADDR 0x0345U
+#define S12XE_PITCNT0      S12XET256_REG16(0x034AU)
+#define S12XE_PITCNT0_ADDR 0x034AU
 
 #endif /* S12XET256_REGS_H */

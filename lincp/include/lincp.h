@@ -6,7 +6,7 @@
  *   port start-up:   (hardware init) -> lincp_init() -> enable interrupts -> loop calling lincp_main_step()
  *                    (no layer object is initialised by the compiler: RAM is cleared and lincp_init() sets the rest)
  *   periodic ISR:    every LINCP_TICK_US microseconds -> lincp_tick()
- *   pilot edge ISR:  lincp_pilot_edge(ch, rising, counter)         (after hal_pilot_edge_arm())
+ *   pilot edge ISR:  lincp_pilot_edge(ch, rising, counter, late)   (after hal_pilot_edge_arm())
  *   window timer:    lincp_pilot_window_expired()                  (after hal_pilot_window_restart())
  *   console receive: lincp_console_rx(c)
  *
@@ -25,7 +25,7 @@ void lincp_data_init(void);  /* sets every object the reference port initialised
 void lincp_tick(void);
 bool lincp_in_operation(void);   /* channel A is in Operation: both sides have completed Initialization. For a port that measures the tick (hal_lin_diag_t) */
 void lincp_main_step(void);
-void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter);
+void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter, uint16_t late);   /* late: the edge came up to so many counts before `counter`, because another routine held the interrupts off; 0: at once */
 void lincp_pilot_window_expired(void);
 void lincp_console_rx(uint8_t rcv);
 

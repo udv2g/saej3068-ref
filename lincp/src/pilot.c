@@ -383,7 +383,7 @@ static uint8_t _get_ev_ready_flags(uint8_t ch, uint8_t check_flags,
   }
 
   if ((Ev_State[ch] == EV_B2) || (Ev_State[ch] == EV_C2)) {
-    if (PILOT_PRESENT(ch)) {
+    if (PWM_OFFER_P(ch)) {              /* J1772 4.2.1.3.4: S2 closes when the pilot shows a current */
       if (check_flags & EV_READY_FLAG_SE_READY) {
         ready_flags |= EV_READY_FLAG_SE_READY;
       }
@@ -451,11 +451,16 @@ static bool ev_ordinary_stop_p(uint8_t ch, uint8_t ready) {
 }
 bool ev_only_the_button_p(uint8_t ch) { return (bool)(charge_control[ch] == CHARGING_DISABLED_BUTTON); }
 uint8_t ev_present_current(uint8_t ch, uint8_t contact) { return ev_present_a[ch][contact]; }
+#ifdef PWM_CHARGE_ENABLE
+#define CAN_CHARGE_ON_PWM_P(ch) PWM_OFFER_P(ch)
+#else
+#define CAN_CHARGE_ON_PWM_P(ch) FALSE   /* nobody's connector is held at a station at which the EV cannot charge */
+#endif
 bool ev_lock_wanted_p(uint8_t ch) {
   bool in_op;
   if (ev_s2_closed_p(ch) || inlet_relocks_p(ch)) return TRUE;
   in_op = (bool)((Ev_State[ch] == EV_LN && lin_cp_in_operation(ch)) ||          /* 5.4.3: once Initialization has succeeded, while somebody still holds the connector */
-                 (Ev_State[ch] == EV_B2 && PILOT_PRESENT(ch)));
+                 (Ev_State[ch] == EV_B2 && CAN_CHARGE_ON_PWM_P(ch)));
   return (bool)(in_op && desire_to_charge_p(ch) && prox_safe_to_energize[ch]);
 }
 #else
@@ -1654,14 +1659,41 @@ bool pilot_check_below_level_6(uint8_t ch, uint8_t threshold) { return pilot_che
 #define PWM_BAND   7        /* a deviation from the duty in use that is no more than rounding and jitter */
 #define PWM_SETTLE 200UL    /* ms */
 #define PWM_LOST   200UL
+#define PWM_UNSURE 3000UL   /* with the median still within TEVadapt */
+#define PWM_NO_OFFER 80U    /* below 8 % the pilot offers no current ... */
+#define PWM_LEAST_OFFER 100U /* ... and 8 to 10 % are 6 A (J1772 Table 6) */
 static volatile uint16_t pwm_duty_ring[2][PWM_MEDIAN];   /* tenths of a per cent, written by the edge interrupt */
 static volatile uint8_t pwm_duty_index[2], pwm_duty_count[2];
 static uint32_t pwm_lost_since[2], pwm_drift_since[2];
+static volatile uint32_t pwm_sure_at[2];                 /* the last measurement without a late edge; 0: none of this pilot */
 
-void Pilot_Duty_Add(uint8_t ch, uint16_t tenths) {
+static void duty_ring_add(uint8_t ch, uint16_t tenths) {
   pwm_duty_ring[ch][pwm_duty_index[ch]] = tenths;
   pwm_duty_index[ch] = (uint8_t)((pwm_duty_index[ch] + 1U) % PWM_MEDIAN);
   if (pwm_duty_count[ch] < PWM_MEDIAN) pwm_duty_count[ch]++;
+}
+
+/* a good measurement. One that shows less than the duty in use does not start the 3 s of Pilot_Duty_Bounds() again: then a lower offer is followed in any mixture of good measurements and late edges, by the median
+   or by the lower bound */
+void Pilot_Duty_Add(uint8_t ch, uint16_t tenths) {
+  if (Majority_Duty_Cycle[ch] == 0U || tenths + PWM_BAND >= 10U * (uint16_t)Majority_Duty_Cycle[ch]) pwm_sure_at[ch] = GetCurrentRTITime() | 1U;
+  duty_ring_add(ch, tenths);
+}
+
+/* An edge came while the interrupts were held off, so the duty is only known to lie between two bounds. The last good duty stands, but not above the upper bound; and when no measurement has been good
+   for PWM_UNSURE the lower one counts, so that the EV never takes more than the SE offers for longer than it may take to follow a lower offer. While the pilot has been an offer and the upper bound still
+   is one, a lower bound below 8 % counts as 6 A, the least that a pilot can offer: an SE that stops ends the PWM, and that is seen at once */
+void Pilot_Duty_Bounds(uint8_t ch, uint16_t least, uint16_t most) {
+  if (!pwm_sure_at[ch]) pwm_sure_at[ch] = GetCurrentRTITime() | 1U;      /* the time counts from the first measurement of this pilot */
+  if ((uint32_t)((GetCurrentRTITime() | 1U) - pwm_sure_at[ch]) < PWM_UNSURE) {
+    if (pwm_duty_count[ch] && most + PWM_BAND < 10U * (uint16_t)Majority_Duty_Cycle[ch]) duty_ring_add(ch, most);
+    return;
+  }
+  if (least < PWM_NO_OFFER) {
+    if (PWM_present[ch] && most >= PWM_NO_OFFER) least = (most < PWM_LEAST_OFFER) ? most : PWM_LEAST_OFFER;
+    else least = 0U;                           /* not the 5 % of a station that asks for digital communication, either */
+  }
+  duty_ring_add(ch, least);
 }
 
 static uint16_t pwm_duty_median(uint8_t ch, uint8_t n) {
@@ -1693,6 +1725,7 @@ static void process_pwm_pilot(uint8_t ch) {
     pwm_lost_since[ch] = 0;
     pwm_duty_count[ch] = 0;                    /* what comes back is measured afresh */
     pwm_duty_index[ch] = 0;
+    pwm_sure_at[ch] = 0;
     Majority_Duty_Cycle[ch] = 0;
   }
 

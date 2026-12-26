@@ -58,8 +58,9 @@ for sci in (0, 1, 2, 4):
                         ("SCI%dSR1" % sci, 4, "SCISR1"), ("SCI%dSR2" % sci, 5, "SCISR2"), ("SCI%dDRH" % sci, 6, "SCIDRH"), ("SCI%dDRL" % sci, 7, "SCIDRL")])
 # interrupt module (6.3.1): absolute in its summary
 add("INT", [("IVBR", 0x01), ("INT_CFADDR", 0x07)] + [("INT_CFDATA%d" % n, 0x08 + n) for n in range(8)])
-# periodic interrupt timer (18.3.1): only to switch off what an earlier program left enabled
+# periodic interrupt timer (18.3.1): to switch off what an earlier program left enabled, and to see how long ago the LIN driver's tick was due
 add("PIT", [("PITCFLMT", 0x00), ("PITCE", 0x02), ("PITINTE", 0x04), ("PITTF", 0x05)])
+add("PIT", [("PITCNT0", 0x0A)], 2)
 
 ADDR = re.compile(r"^\s*0x([0-9A-Fa-f]{4})\b")
 
