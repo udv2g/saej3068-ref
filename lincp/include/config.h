@@ -14,7 +14,7 @@
 #define LIN_CHARGE_ENABLE
 
 //#define J1939_REQD_FOR_CHARGE
-//#define J1939_XMIT
+//#define J1939_ENABLE                  //the vehicle's CAN bus, EV only: see the J1939 section below
 //#define J1939_SEND_SEINFO
 
 #define INLET_LOCK_TYPE NONE
@@ -253,13 +253,49 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
 
 //J1939 CAN IDs
 //NOTE: These MUST be declared unsigned or the bitshift operations can fail 
-#define J1939_CHANNEL_A_INLET_ID 0x82u
-#define J1939_CHANNEL_B_INLET_ID 0x83u
-
 #define J1939_CHANNEL_A_INVERTER_ID 0x49u
 #define J1939_CHANNEL_B_INVERTER_ID 0x50u
 
 #define J1939_ECU_ID 0x49u
+
+#ifdef J1939_ENABLE
+  #ifndef EV_CONFIG
+    #error "J1939_ENABLE is for the EV role only: the SE has no CAN interface"
+  #endif
+  #ifndef J1939_MANUFACTURER_CODE
+    #error "J1939_ENABLE needs J1939_MANUFACTURER_CODE, the product maker's own number from SAE (J1939-81); there is no default"
+  #endif
+  #if (J1939_MANUFACTURER_CODE < 0) || (J1939_MANUFACTURER_CODE > 2047)
+    #error "J1939_MANUFACTURER_CODE has 11 bits: 0 to 2047"
+  #endif
+  #ifndef J1939_CAN
+  #define J1939_CAN 0                                   /* the number of the CAN controller; the board file says which one of the part it is */
+  #endif
+  #if (J1939_CAN < 0) || (J1939_CAN > 255)
+    #error "J1939_CAN is the number of a CAN controller, 0 or more"
+  #endif
+  #ifndef J1939_BIT_RATE
+  #define J1939_BIT_RATE 250000ul                       /* bit/s: 250000 or 500000 */
+  #endif
+  #if (J1939_BIT_RATE != 250000) && (J1939_BIT_RATE != 500000)
+    #error "J1939_BIT_RATE is 250000 or 500000"
+  #endif
+  #ifndef J1939_WAKE_TIME
+  #define J1939_WAKE_TIME (60*RTI_TICKS_PER_SECOND)     /* nobody on the bus answers: the address claim is offered this long (ms) */
+  #endif
+  #ifndef J1939_QUIET_TIME
+  #define J1939_QUIET_TIME (60*RTI_TICKS_PER_SECOND)    /* no frame from another unit for this long (ms): nothing more is sent, so that the vehicle can sleep */
+  #endif
+  #ifndef J1939_PREFERRED_SA_A
+  #define J1939_PREFERRED_SA_A 130                      /* the address inlet A claims first */
+  #endif
+  #ifndef J1939_PREFERRED_SA_B
+  #define J1939_PREFERRED_SA_B 131                      /* the same for inlet B */
+  #endif
+  #if (J1939_PREFERRED_SA_A < 128) || (J1939_PREFERRED_SA_A > 247) || (J1939_PREFERRED_SA_B < 128) || (J1939_PREFERRED_SA_B > 247) || (J1939_PREFERRED_SA_A == J1939_PREFERRED_SA_B)
+    #error "J1939_PREFERRED_SA_A and _B are two different addresses from 128 to 247 (J1939-81: the range a unit may choose from)"
+  #endif
+#endif
 /*J1939>*/
 
 /*<Filters*/

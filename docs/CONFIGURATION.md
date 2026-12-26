@@ -120,7 +120,23 @@ Each is given on the command line (`tools/s12xet256_build.py prepare --pilot-det
 The standard's own timers (Tver, TnoLIN, Trampdown and the others) are not options: they are fixed in `lincp/include/lin-cp.h` as the standard
 gives them ([TIMING.md](TIMING.md)).
 
-## Not carried over
+## The vehicle's CAN bus (J1939)
 
-The J1939 (CAN) options (`J1939_REQD_FOR_CHARGE`, `J1939_XMIT`, `J1939_SEND_SEINFO` and the identifiers after them) remain in `config.h` from
-the reference. This version has no CAN interface, so they must stay off.
+EV only, and unfinished ([ARCHITECTURE.md](ARCHITECTURE.md#the-vehicles-can-bus-j1939)): no port has a CAN driver yet, so no firmware can be built with
+it. The options are in the J1939 section of `config.h`; each can be given on the command line.
+
+| Symbol | Default | Meaning |
+|---|---|---|
+| `J1939_ENABLE` | off | the interface as a whole. Not accepted in an SE build. Without it nothing changes in any object |
+| `J1939_MANUFACTURER_CODE` | **none** | the product maker's own number (0 to 2047), which SAE assigns; it is part of the NAME that decides who keeps an address. A build without it stops with an error |
+| `J1939_CAN` | 0 | the CAN controller, by its number in `hal_can.h`; the port's board file says which one of the part that is |
+| `J1939_BIT_RATE` | 250000 | bit/s: 250000 or 500000 |
+| `J1939_PREFERRED_SA_A`, `J1939_PREFERRED_SA_B` | 130, 131 | the address each inlet claims first, from 128 to 247 |
+| `J1939_WAKE_TIME` | 60 s | how long the address claim is offered while nobody on the bus answers |
+| `J1939_QUIET_TIME` | 60 s | how long no frame of another unit may have come before the inlet stops sending. Whether it suits a vehicle depends on how the vehicle goes to sleep |
+
+The identity number in the NAME is the product's serial number (21 bits). It is not an option: the product gives it to `j1939_net_init()`, and it must
+differ in every unit made.
+
+`J1939_REQD_FOR_CHARGE`, `J1939_SEND_SEINFO`, the two message time-outs and the inverter and ECU addresses are still the reference's. Nothing here
+serves them yet, so the first two must stay off: with `J1939_REQD_FOR_CHARGE` the EV would never charge.

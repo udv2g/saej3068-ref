@@ -37,7 +37,7 @@ Some tests compare with documents that cannot be distributed. Without them those
 | the standards' PDFs | `test_oracle_vs_pdf.py` | `J3068_202409.pdf`, `J3068_1_202312.pdf`, `J3068_2_202401.pdf`, `lin_spec_2.2A.pdf` in `std/`, or in the directory `J3068_STANDARDS_DIR` names; needs `pdftotext` |
 
 <!-- BEGIN GENERATED suite (tools/gen_docs.py): do not edit by hand -->
-The suite has 1327 tests. A tree with only the open LIN stack runs them all and skips 22: 11 need the S12G manual's text in std/; 4 need the S12XE manual's text in std/; 2 need the standards' PDFs; 1 needs the standards' text in std/ (it checks the requirement counts of docs/status.json against tools/req_gaps.py); 4 repeat this project's record of each change made to the layer, which is kept with the project's working files. Measured on a clean clone on 2026-12-25.
+The suite has 1381 tests. A tree with only the open LIN stack runs them all and skips 22: 11 need the S12G manual's text in std/; 4 need the S12XE manual's text in std/; 2 need the standards' PDFs; 1 needs the standards' text in std/ (it checks the requirement counts of docs/status.json against tools/req_gaps.py); 4 repeat this project's record of each change made to the layer, which is kept with the project's working files. Measured on a clean clone on 2026-12-25.
 <!-- END GENERATED suite -->
 
 The last four take each change made to the layer since the first reference implementation out again and require its fault to return; the record
@@ -52,10 +52,12 @@ taken out again by public variants instead (`VARIANTS` in `tests/test_pair_bench
 | `test_frame_layouts.py` | every signal of `oracle/j3068_layouts.py` at the same byte, bit and width in each role's generated configuration; that a moved signal is caught | the stack | never (it fails if the generator cannot run) |
 | `test_init_compat_oracle.py` | the Initialization compatibility oracle (`oracle/init_compat.py`) on the corners of J3068 9.6.2.3 and 9.6.3.1 | Python | never |
 | `test_seam_c.py` | the C-level checks of `tests/host/test_seam.c`, both roles: `lincp/` on the host port, called directly | the stack, a C compiler | no stack |
-| `test_seam_structure.py` | that `lincp/` reaches the machine only through `hal.h`: its includes, no register names in its code, every undefined symbol of its objects a seam, stack or C library symbol, no unused seam function, `hal.h` exactly the two halves | the stack, a C compiler, `nm` | never |
+| `test_seam_structure.py` | that `lincp/` reaches the machine only through `hal.h`: its includes, no register names in its code, every undefined symbol of its objects a seam, stack or C library symbol, no unused seam function, `hal.h` exactly the two halves; that `lincp/` uses nothing of `hal_can.h`, and `j1939/` nothing else of the machine and no function of `lincp/` | the stack, a C compiler, `nm` | never |
 | `test_init_values.py` | that `lincp_data_init()` gives every object the bytes in `tests/data/initial_values_*.json` (the reference's initialisers, but for the version list and the certification buffers, which changed on 2026-12-23); the identity strings' layout, padding and cutting; the certification times' bytes; `tools/lin_cfg_split_init.py` | a C compiler, the patched core | no C compiler |
 | `test_paged_crc.py` | the CRC routine of the paged exchanges (`lincp/src/paged_crc.c`), compiled alone: the worked example of J3068/1 7.3.1.2, and cycles of 1 to 250 random pages against Python's `zlib.crc32` | a C compiler | no C compiler |
 | `test_j1939_codec.py` | the conversions of `j1939/j1939_codec.c` against typed values and against the rules written again in Python, over every 8-bit and 16-bit input; the same source evaluated by the compiler for a target with a 16-bit int | a C compiler | no C compiler; the 16-bit check: no clang with such a target |
+| `test_j1939_net.py` | `j1939/j1939_net.c` on CAN buses in software (below): address claim, requests, when sending starts and stops, bus faults, the filters, 11-bit frames, a second controller beside it; each scenario also with the millisecond counter wrapping at seven moments | a C compiler | no C compiler |
+| `test_j1939_build.py` | the J1939 options: no warning, and an error for an SE build, a missing manufacturer code or a wrong value; that without `J1939_ENABLE` every `lincp/` object is the same byte for byte as without the option's code | a C compiler; the stack for the last | no C compiler, no stack |
 | `test_two_channels.py` | the information-code and version-list handlers on channel B as well as A (`tests/host/test_two_channels.c`): each channel keeps its own received lists, a page past the buffer is not stored, the node's own list goes out as it was set and cleared (random calls); and that the defects found on 2026-12-23 and 25, put back, are seen | the stack, a C compiler, `patch` | any of those missing |
 | `test_init_data_audit.py` | that no writable object of either role, the core included, has a non-zero initialiser (the S12G96 start-up has no copy-down) | the stack, a C compiler, `nm`, `patch` | any of those missing |
 | `test_lin_driver_glue.py` | the board's glue to the open S12 SCI port, both roles, one and two channels: it compiles with warnings as errors, provides every driver function the core calls, its vector list, the timer-channel guard, the counter mapping; that no file of the port is edited | the stack, a C compiler, `patch` | any of those missing |
@@ -80,6 +82,19 @@ the console's formats and overlong lines, the pilot and its edge measurement, th
 by hand: `sh tools/build_host.sh se && host/build/se/test_seam`, and the same with `ev`. Each ends with `SE: N checks, 0 failures` (or `EV:`).
 `tests/host/test_hal_s12g96.c` and `tests/host/test_hal_s12xet256.c` are the two HALs' host tests, run by `test_hal_s12g96.py` and
 `test_hal_s12xet256.py`.
+
+## The CAN buses in software
+
+`tests/j1939/can_bus.c` is two separate CAN buses, each for up to eight controllers, in one process with one clock of its own. A unit has a controller on
+each. The model's unit is the frame: arbitration by identifier, filters that compare as few bits as the hardware does,
+acknowledgment by any other controller that is awake, back-to-back repetition of an unacknowledged frame, the collision of two frames with one identifier,
+the transmit error counter with bus-off and recovery, three transmit buffers and a receive ring of eight. A test can lose, repeat, delay or destroy
+frames, fill the transmit buffers, force bus-off, or let everybody sleep so that nobody acknowledges. Bit timing, stuff bits and the receive error counters are
+not in it.
+
+`tests/test_j1939_net.py` compiles `j1939/` several times, each copy with its functions renamed, so that several units share the bus. The scenarios are in
+`tests/j1939/test_j1939_net.c`. To run one by hand, build with `build()` of the test file, then `test_net NAME [CLOCK]`, where `CLOCK` is the units'
+millisecond counter at the start.
 
 ## The pair bench
 
@@ -350,6 +365,8 @@ no lock, no second channel (`test_two_channels.py` covers two handlers on channe
 
 * That any register does on a part what the manual says: PLL lock, flag clearing, ADC timing, the watchdog period.
 * The pin map against the board's netlist.
+* Anything of a real CAN bus: the bit timing, the transceiver, a CAN controller's own behaviour, a vehicle's traffic and how it sleeps and wakes. No port
+  has a CAN driver yet.
 * The real length of the application's tick (measured on the XET256, [TIMING.md](TIMING.md#the-interrupt-budget)) and the real stack depth (not measured).
 * Interoperation with other implementations' firmware on a real LIN bus. What a bench has shown of it is below; the suite does not repeat it.
 

@@ -364,9 +364,55 @@ and compile, but the generated LIN configuration's second interface is inert (`i
 `lin/ref-ev.toml`), so channel B cannot run LIN-CP. A host test runs the information-code and version-list handlers on channel B
 (`tests/test_two_channels.py`); nothing else of channel B is run.
 
+## The vehicle's CAN bus (J1939)
+
+An optional interface between the EV and the vehicle's controllers, off by default (`J1939_ENABLE`,
+[CONFIGURATION.md](CONFIGURATION.md#the-vehicles-can-bus-j1939)). **It is unfinished**: there is no CAN driver in either port, no firmware build
+compiles it, and it has run on a CAN bus in software only. `lincp/` does not know it: `tests/test_seam_structure.py` checks that no file of `lincp/`
+names a CAN function, and `tests/test_j1939_build.py` that without the option every object is the same byte for byte.
+
+| File | What it does |
+|---|---|
+| `lincp/include/hal_can.h` | the optional third part of the seam: the CAN controllers and their transceivers, for any use of CAN ([HAL.md](HAL.md#the-can-controllers-hal_canh)) |
+| `j1939/j1939_codec.c` | conversions without state: identifiers, the NAME, received numbers with their error and reserved ranges, currents, voltage, frequency |
+| `j1939/j1939_net.c` | each inlet as a unit on the bus: address claim (J1939-81), requests and refusals (J1939-21), and when to send at all |
+| `j1939/j1939_rx.h`, `j1939/j1939_tx.h` | the two sides that are not written yet: using the vehicle's messages, and sending the inlet's. `j1939_rx_stub.c` and `j1939_tx_stub.c` stand in for them |
+
+`j1939_net_step()` runs in the main loop, never in an interrupt routine. Every inlet has a NAME and an address of its own, and all share one
+controller, `J1939_CAN`. Frames with 11-bit identifiers are ignored; a product that wants them from the same bus reads the controller itself and passes the
+others on with `j1939_net_frame()`.
+
+**When it sends.** The inlet's controller may stay powered while the vehicle sleeps, so its frames have to wake the vehicle at a plug-in, and must not
+keep it awake afterwards:
+
+```mermaid
+stateDiagram-v2
+    state "quiet: nothing is sent" as Quiet
+    state "alone: only the address claim is on the bus" as Alone
+    state "claimed for 250 ms, no message yet" as Hold
+    state "messages may be sent" as Up
+    [*] --> Alone: power-up
+    Quiet --> Alone: plug-in, or the user or the station asks
+    Quiet --> Hold: a frame from another unit, answered with the claim
+    Alone --> Hold: another unit acknowledges the claim
+    Alone --> Quiet: J1939_WAKE_TIME (60 s) without an answer
+    Hold --> Up: nobody with a lower NAME has objected
+    Hold --> Hold: the address is lost, the next free one is claimed
+    Up --> Hold: the address is lost, or the controller was bus-off
+    Up --> Quiet: J1939_QUIET_TIME (60 s) without a frame from another unit
+```
+
+* A claim that nobody acknowledges is repeated by the controller itself. After 1 s it is taken back and offered again after a random 0 to 153 ms, because
+  two units that claim one address at the same instant destroy each other's frame.
+* The first frame of another unit brings one more claim: that unit's software may not have run yet when its controller acknowledged the first one.
+* Nothing that waited is sent late: whatever is still in the controller is taken back when the address changes, after bus-off and at the end of sending.
+* With all 120 addresses taken, the inlet says so (from address 254) and from then on only receives and answers requests for its claim. A later plug-in
+  or request to start, after a quiet time, tries again.
+
 ## What is not here
 
-* The vehicle-side J1939 (CAN) interface of the reference is not carried over: its options remain in `config.h`, switched off.
+* The vehicle-side J1939 (CAN) interface of the reference is not carried over. A new one is being written ([above](#the-vehicles-can-bus-j1939)); so
+  far it exchanges no data with the vehicle, and nothing in `lincp/` uses it.
 * PWM charging (`PWM_CHARGE_ENABLE`) is a build option and off by default ([below](#pwm-charging) is what it does when it is on).
 * The EV measures no load current. The product can tell it (`lincp_ev_present_current_set()`); without that an ordinary stop waits 5 s before S2 opens.
 * J3068/2 power control and grid codes, and the SunSpec tunnel are not implemented

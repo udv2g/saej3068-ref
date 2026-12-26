@@ -15,6 +15,8 @@ same microcontroller keeps its `hal_core.h` half and writes the other again.
 * **`hal_j3068.h`, the board and the product:** the control pilot (drive, the EV's state pins, samples, edge capture), proximity, the contactor,
   the charge LED, the vehicle wake line, the inlet lock, the identity texts and the certification times.
 
+A third part, `hal_can.h`, is optional and stands beside `hal.h`: [the CAN controllers](#the-can-controllers-hal_canh). `lincp/` never uses it.
+
 `lincp/` includes `hal.h` and never a half; `tests/test_seam_structure.py` checks that, that each function is in exactly one half, that the core
 half needs nothing of the other, and that no file of `lincp/` touches a register or includes a device header.
 
@@ -223,6 +225,32 @@ pages (J3068/2 7.3.2, 7.3.16, 7.3.49): the EV's certification time, the EV's upd
 since midnight, 1 January 1970, **least significant byte first**, into the seven bytes. All FF means Not Available; FE in the last byte means Error.
 Called from `lincp_init()`, once per time of the node's own role; the layer sends the seven bytes as they are. Both reference ports return Not
 Available (`identity_ref.c`); a product writes its own.
+
+## The CAN controllers (`hal_can.h`)
+
+For any use of CAN, not only J1939: two controllers at once, 11-bit and 29-bit identifiers, filters from the caller. `j1939/` uses one controller
+([ARCHITECTURE.md](ARCHITECTURE.md#the-vehicles-can-bus-j1939)); a product may use another for a bus of its own. A port without CAN leaves the file out.
+**No port implements it yet**; on the host `ports/host/hal_can_host.c` connects it to the software buses of the tests. Every function is called from the main
+loop, and its first argument `can` is the controller, 0 to `HAL_CAN_COUNT` - 1. The port defines that number; its board file says which controller of the
+part, which pins and which standby line each one is. With a number that does not exist a function does nothing, and returns false if it returns a `bool`.
+
+| Function | Contract |
+|---|---|
+| `hal_can_open(can, bit_rate, filters, count)` | start the controller, the transceiver in its normal mode on return. False: no such controller, a bit rate the board does not have, or more than `HAL_CAN_FILTERS` (4) filters |
+| `hal_can_send(can, f)` | hand over a frame; false when no transmit buffer is free. Never waits. The controller repeats a frame that nobody acknowledges until it is taken back. Frames with the same identifier leave in the order given |
+| `hal_can_receive(can, f)` | the oldest received frame; false when there is none. The controller's own frames are not among them, and remote frames are dropped by the port |
+| `hal_can_abort(can)` | take back every frame that waits, by abort request, without leaving normal operation: a controller that is put into its initialisation mode while a frame is on the wire cuts it off. A frame on the wire at that moment still ends, and counts if it is acknowledged |
+| `hal_can_status_get(can, out)` | the counters, which wrap at 65536, and the state. **`tx` counts frames that another unit has acknowledged**, not frames handed over: it is how `j1939_net.c` learns that somebody is there |
+| `hal_can_transceiver_set(can, on)` | the transceiver's standby line, true for normal mode, whatever its polarity. Not called yet |
+
+* **Filters are a promise in one direction.** Every frame that matches one of them arrives. Others may arrive too, because the hardware compares fewer
+  bits: with four filters of 16 bits all 11 bits of a short identifier, but only bits 28 to 15 of a long one. The caller checks the whole identifier.
+* **One reader per controller.** A frame is received once, by whoever asks first. A product that wants other frames from the bus J1939 is on reads the
+  controller itself and hands the frames to `j1939_net_frame()` (`j1939/j1939_net.h`).
+* **The controllers share nothing.** A bus-off, a full buffer or an abort on one leaves the other alone.
+* **The receive interrupt takes one frame per entry** into the controller's own ring of 8 and does nothing else, so that a waiting LIN interrupt gets in
+  between two frames. The interrupts of all controllers in use count in [the interrupt budget](TIMING.md#the-interrupt-budget).
+* **Bus-off:** the controller recovers by itself. The port counts it in `bus_off`; `j1939_net.c` then claims the address again.
 
 ## What the port calls (`lincp.h`)
 

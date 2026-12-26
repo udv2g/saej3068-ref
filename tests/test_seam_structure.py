@@ -10,12 +10,14 @@
   4. no dead seam      every function hal.h declares is called by lincp in at least one role
   5. the split         hal.h is hal_core.h + hal_j3068.h, each function in its half (since 2026-12-06)
   6. the role          every source gives the same code whether the role is on the command line or in config.h
+  7. the third part    hal_can.h, optional: lincp/ uses none of it, and j1939/ reaches the machine only through it and calls nothing of lincp/
 Needs the host objects: tools/build_host.sh se && tools/build_host.sh ev (the test builds them when they are missing).
 """
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 
 
@@ -217,6 +219,69 @@ class TestRoleInConfigH(unittest.TestCase):
                             by_flag = self.preprocessed(os.path.join(SRC, f), INC, ["-D" + n for n in names], gen)
                             by_config = self.preprocessed(os.path.join(lincp, "src", f), os.path.join(lincp, "include"), [], gen)
                             self.assertTrue(by_flag == by_config, "%s (%s) compiles to other code when config.h defines the role" % (f, role))
+
+
+J1939 = os.path.join(ROOT, "j1939")
+HAL_CAN = {"hal_can_open", "hal_can_send", "hal_can_receive", "hal_can_abort", "hal_can_status_get", "hal_can_transceiver_set"}
+CAN_UNUSED = {"hal_can_transceiver_set"}      # hal_can_open() leaves the transceiver in its normal mode; nothing puts it into standby yet
+J1939_FROM_LINCP = {"hal_can.h", "config.h"}  # what j1939/ may include of lincp/
+
+
+def j1939_files():
+    return [os.path.join(J1939, f) for f in sorted(os.listdir(J1939)) if f.endswith((".c", ".h"))]
+
+
+class CanPart(unittest.TestCase):
+    """hal_can.h is the optional third part of the seam: for j1939/ and for products, never for lincp/."""
+
+    def test_its_functions(self):
+        text = strip_comments(_read(os.path.join(INC, "hal_can.h")))
+        self.assertEqual(hal_declarations("hal_can.h"), HAL_CAN)
+        self.assertEqual(sorted(re.findall(r'#include\s+["<]([^">]+)[">]', text)), ["stdbool.h", "stdint.h"])
+        self.assertFalse(HAL_CAN & (HAL_CORE | HAL_J3068))
+
+    def test_lincp_does_not_know_it(self):
+        bad = [os.path.relpath(p, ROOT) for p in lincp_files() if os.path.basename(p) != "hal_can.h" and re.search(r"\bhal_can\w*", strip_comments(_read(p)))]
+        self.assertEqual(bad, [], "lincp/ never depends on CAN")
+        for role in ("se", "ev"):
+            objs = ensure_built(role)
+            found = [f for f in os.listdir(objs) if f.startswith("lincp_") and any(x.startswith(("hal_can", "j1939_net", "j1939_rx", "j1939_tx"))
+                                                                                  for x in symbols(os.path.join(objs, f), "-u"))]
+            self.assertEqual(found, [], role)
+
+    def test_j1939_includes_and_registers(self):
+        own = {os.path.basename(p) for p in j1939_files()}
+        bad = []
+        for path in j1939_files():
+            text = strip_comments(_read(path))
+            bad += [(os.path.basename(path), n) for n in re.findall(r'#\s*include\s*[<"]([^>"]+)[>"]', text) if n not in own | J1939_FROM_LINCP | STD_HEADERS]
+            bad += [(os.path.basename(path), m.group(0)) for m in REGISTER_TOKENS.finditer(text)]
+        self.assertEqual(bad, [])
+
+    def test_j1939_symbols(self):
+        """Everything the objects of j1939/ need is another of them or a function of hal_can.h; the same with one inlet and with two."""
+        for channels in ([], ["-DCH_A_ONLY"]):
+            defined, undefined = set(), set()
+            with tempfile.TemporaryDirectory() as tmp:
+                for path in j1939_files():
+                    if path.endswith(".c"):
+                        o = os.path.join(tmp, os.path.basename(path) + ".o")
+                        r = run(["cc", "-std=c99", "-DEV_CONFIG", "-DJ1939_ENABLE", "-DJ1939_MANUFACTURER_CODE=0x555"] + channels + ["-I" + INC, "-I" + J1939, "-c", path, "-o", o])
+                        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+                        defined |= symbols(o, "-g") - symbols(o, "-u")
+                        undefined |= symbols(o, "-u")
+            needed = undefined - defined
+            self.assertEqual(sorted(x for x in needed - HAL_CAN if not re.match(r"^(mem(cpy|set)|__stack_chk\w*)$", x)), [])
+            self.assertEqual(HAL_CAN - needed, CAN_UNUSED, "functions of hal_can.h that nothing calls")
+
+    def test_only_j1939_and_the_ports_include_it(self):
+        bad = []
+        for top in ("lincp", "j1939", "ports"):
+            for d, _s, files in os.walk(os.path.join(ROOT, top)):
+                for f in files:
+                    if f.endswith((".c", ".h")) and re.search(r'#\s*include\s+"hal_can\.h"', _read(os.path.join(d, f), errors="replace")):
+                        bad.append(top)
+        self.assertEqual(sorted(set(bad)), ["j1939", "ports"])
 
 
 if __name__ == "__main__":
