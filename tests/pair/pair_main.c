@@ -353,6 +353,7 @@ static void bench_start_with(unsigned long plug_ms, void (*setup)(void)) {
     unsafe_unlock_ms = 0;
     exposed_since_us = max_exposed_us = 0;
     t_us = 0;
+    if (getenv("PAIR_EV_LATER")) plug_ms += strtoul(getenv("PAIR_EV_LATER"), NULL, 10) % 20UL;   /* the two sides' 20 ms passes shifted against each other: in the scenarios as written they fall together */
     pl.plug_us = MS(plug_ms);
     vb_reset();
     vb_attach(0, 0);
@@ -449,6 +450,7 @@ static unsigned audit_wire(unsigned long first, const char *label) {
     for (i = first; i < n; i++) {
         const vb_frame_t *f = vb_frame(0, i);
         int ok = 1;
+        if (i + 1UL == n && frame_end_us(f) > t_us) break;       /* still being sent */
         if (f->id == 0xFFU) ok = 0;
         else if (f->pid != lin_pid(f->id)) ok = 0;
         else if (publisher_of(f->id) == 0) ok = 0;
@@ -857,7 +859,7 @@ static void sc_se_no_responses_contactor_open(void) {
     CHECK(t_r != 0, "10.7.2.2: the SE did not restart with no response for more than TnoLIN (2 s) and the contactor open");
     if (t_r && t_last) {
         INFO("restart %.1f ms after the EV's last response (in Initialization)", (t_r - t_last) / 1e3);
-        CHECK(t_r - t_last >= 2000000UL && t_r - t_last <= 2500000UL, "10.7.2.2: the SE restarted %.1f ms after the EV's last response: TnoLIN is 2 s, then Ver within TSEstart (0.5 s)", (t_r - t_last) / 1e3);
+        CHECK(t_r - t_last >= 1990000UL && t_r - t_last <= 2500000UL, "10.7.2.2: the SE restarted %.1f ms after the EV's last response (a last EvVersionList that ends in Initialization does not count: up to a frame less): TnoLIN is 2 s, then Ver within TSEstart (0.5 s)", (t_r - t_last) / 1e3);
     }
     vb_set_mute(1, 0);        /* the EV answers again: the SE is ready to continue with the new control sequence */
     CHECK(run_to_charging(8000), "after the EV resumed, the SE did not get to charging within 8 s");
@@ -1032,7 +1034,7 @@ static unsigned last_wire_value(const char *signal) {
     for (i = n; i-- > 0;) {
         const vb_frame_t *f = vb_frame(0, i);
         unsigned v;
-        if (f->nbytes && sig_get(f, signal, &v)) return v;
+        if (f->nbytes == 9U && sig_get(f, signal, &v)) return v;
     }
     return 0xFFFFU;
 }
@@ -1041,7 +1043,7 @@ static unsigned long wire_signal_time(const char *signal, unsigned value, unsign
     for (i = 0; i < n; i++) {
         const vb_frame_t *f = vb_frame(0, i);
         unsigned v;
-        if (f->nbytes && frame_start_us(f) >= after_us && sig_get(f, signal, &v) && v == value) return frame_start_us(f);
+        if (f->nbytes == 9U && frame_start_us(f) >= after_us && sig_get(f, signal, &v) && v == value) return frame_start_us(f);
     }
     return 0;
 }
@@ -1239,7 +1241,7 @@ static unsigned long last_wire_signal_time(const char *signal, unsigned value, u
     for (i = 0; i < n; i++) {
         const vb_frame_t *f = vb_frame(0, i);
         unsigned v;
-        if (f->nbytes && frame_start_us(f) <= before_us && sig_get(f, signal, &v) && v == value) best = frame_start_us(f);
+        if (f->nbytes == 9U && frame_start_us(f) <= before_us && sig_get(f, signal, &v) && v == value) best = frame_start_us(f);
     }
     return best;
 }
@@ -1441,7 +1443,7 @@ static unsigned wire_range(const char *signal, unsigned long from_us, unsigned l
     for (i = 0; i < n; i++) {
         const vb_frame_t *f = vb_frame(0, i);
         unsigned v;
-        if (!f || !f->nbytes || frame_start_us(f) < from_us || frame_start_us(f) >= to_us || !sig_get(f, signal, &v) || v == 0xFFU) continue;
+        if (!f || f->nbytes != 9U || frame_start_us(f) < from_us || frame_start_us(f) >= to_us || !sig_get(f, signal, &v) || v == 0xFFU) continue;
         seen++;
         if (v < *lo) *lo = v;
         if (v > *hi) *hi = v;
@@ -5300,7 +5302,7 @@ static void sc_headers_stop_s2_open(void) {
             step();
             nodes[EV_N]->own_status(e);
             if (g_param == 0UL && nodes[SE_N]->schedule_picker(0) == 5 && e[0] == 1 && first_frame(2, 0, 1)) break;
-            if (g_param == 1UL && nodes[SE_N]->schedule_picker(0) == 3 && first_frame(1, 0, 1)) break;
+            if (g_param == 1UL && nodes[SE_N]->schedule_picker(0) == 3 && e[3] != 0xFF) break;   /* the EV has chosen: from its start values it could not be seen to restart */
         }
         CHECK(t_us < MS(3000), "the moment never came");
         vb_set_mute(SE_N, 1);
@@ -5623,7 +5625,7 @@ static void sc_internal_fault(void) {
     int now[4];
     bench_start(200);
     if (phase == 0U) { CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(1000); }
-    else if (phase == 1U) run_ms(210);
+    else if (phase == 1U) { while (!pl.ev_present) step(); run_ms(10); }   /* the EV has just started */
     else if (phase == 3U) { CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(1000); nodes[SE_N]->poke_selected_version(0xFF); for (k = 0, now[0] = 0; k < 300000U && !(now[0] == 1 && now[1] == 0); k++) { step(); nodes[EV_N]->own_status(now); } CHECK(nodes[SE_N]->schedule_picker(0) == 3, "the SE is not in Ver any more: this shows nothing"); }
     else { for (k = 0; k < 300000U && nodes[SE_N]->schedule_picker(0) != 5; k++) step(); run_ms(40); }   /* the EV has read a header of schedule Init */
     t0 = t_us;

@@ -188,6 +188,20 @@ for _label, _name, _args in SCENARIOS:
     setattr(PairBenchRealDriver, "test_" + _label, _make(_label, _name, _args))
 
 
+class PairBenchShifted(PairBench):
+    """Every scenario once more, with the EV started 1 to 19 ms later: the two sides' 20 ms passes fall together in the scenarios as written and are shifted here, by another time in each. PAIR_EV_LATER sets one time for all."""
+    def check_scenario(self, name, *args):
+        label = self.id().rsplit(".", 1)[-1]
+        later = os.environ.get("PAIR_EV_LATER") or str(1 + sum(map(ord, label)) % 19)
+        before = os.environ.get("PAIR_EV_LATER")
+        os.environ["PAIR_EV_LATER"] = later
+        try:
+            return PairBench.check_scenario(self, name, *args)
+        finally:
+            if before is None:
+                del os.environ["PAIR_EV_LATER"]
+
+
 class PairBenchSweeps(unittest.TestCase):
     def test_scenario_list_is_complete(self):
         r = subprocess.run([EXE, "list"], capture_output=True, text=True)
