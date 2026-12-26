@@ -348,7 +348,8 @@ typedef struct {
   bool     asked;              /* EvAwake = 0 in the last frame that carries it */
   bool     seen_awake;         /* EvAwake = 1 read in this control sequence */
   uint8_t  cause;              /* SLEEP_CAUSE of the sleep that is due */
-  bool     retry, retried;     /* asleep before Initialization had completed: one timed wake-up, once per connection */
+  bool     failed;             /* the version selection or Initialization of this control sequence has shown Error, on either side */
+  bool     retry, retried;     /* asleep after a failed negotiation: one timed wake-up, once per connection */
   bool     level9_last, cp0;   /* asleep: the last CP level was 9; CP level 0 has lasted for longer than Tglitch */
   lasting_t idle, fault, no_energy, zero;
   uint8_t  state;
@@ -363,6 +364,7 @@ static uint16_t lin_word(uint8_t ch) { return ch ? 0U : (uint16_t)l_ifc_read_sta
 void se_sleep_init(uint8_t ch) {
   se_sleep[ch].asked = FALSE;
   se_sleep[ch].seen_awake = FALSE;
+  se_sleep[ch].failed = FALSE;
   se_sleep[ch].idle.on = FALSE;
   se_sleep[ch].fault.on = FALSE;
 }
@@ -372,6 +374,8 @@ void se_sleep_unplugged(uint8_t ch) {
   se_sleep[ch].retried = FALSE;
   se_sleep[ch].no_energy.on = FALSE;
 }
+
+void se_sleep_note_error(uint8_t ch) { se_sleep[ch].failed = TRUE; }
 
 void se_sleep_note_ev_awake(uint8_t ch, bool awake) {
   se_sleep[ch].asked = (bool)!awake;
@@ -408,7 +412,7 @@ bool se_sleep_due(uint8_t ch) {
 
 void se_sleep_begin(uint8_t ch) {
   se_sleep[ch].asked = FALSE;
-  se_sleep[ch].retry = (bool)(se_sleep[ch].cause == (uint8_t)SLEEP_AS_ASKED && SeStatusInit[ch] != STATUS_COMPLETE && !se_sleep[ch].retried);
+  se_sleep[ch].retry = (bool)(se_sleep[ch].cause == (uint8_t)SLEEP_AS_ASKED && (se_sleep[ch].failed || SeStatusVer[ch] == STATUS_ERROR || SeStatusInit[ch] == STATUS_ERROR) && !se_sleep[ch].retried);
   se_sleep[ch].level9_last = FALSE;
   se_sleep[ch].cp0 = FALSE;
   se_sleep[ch].zero.on = FALSE;

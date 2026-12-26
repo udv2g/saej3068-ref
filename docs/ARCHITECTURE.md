@@ -275,8 +275,8 @@ stateDiagram-v2
 ```
 
 * A node wakes the other side only for a new reason: the wish to charge, or the ability to supply, begins again. The console names the cause of
-  every sleep and wake-up ([CONSOLE.md](CONSOLE.md)). There is one exception: when the EV asked for sleep before Initialization had completed,
-  the SE wakes it once, 60 s later, and only once in a connection.
+  every sleep and wake-up ([CONSOLE.md](CONSOLE.md)). There is one exception: after a negotiation that showed
+  Error on either side the SE wakes the EV once, 60 s later, and only once in a connection.
 * An EV that slept because a negotiation had failed makes one attempt when headers wake it, not four.
 * A vehicle that does not want to charge asks for sleep again at once when a station wakes it. One whose controllers do not answer
   (`lincp_ev_set_vehicle()`) is woken over its wake line and has 60 s to answer.

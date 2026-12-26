@@ -59,6 +59,7 @@ bool lin_cp_ev_error_sent(uint8_t ch);             /* an internal fault: the Err
 
 void se_sleep_init(uint8_t ch);                        /* schedule Ver begins */
 void se_sleep_unplugged(uint8_t ch);                   /* no control sequence: the connector is out */
+void se_sleep_note_error(uint8_t ch);                  /* a status of the version selection or of Initialization shows Error, on either side */
 void se_sleep_note_ev_awake(uint8_t ch, bool awake);   /* EvAwake as read from a frame of the control sequence in progress */
 bool se_sleep_due(uint8_t ch);                         /* the EV has asked, or the SE has a cause of its own, and the contactor is open with CP level 9 (10.1) */
 bool se_sleep_instead_of_restart(uint8_t ch);          /* the negotiation has failed, its Error has been held, and the EV asks for sleep */

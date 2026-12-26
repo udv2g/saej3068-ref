@@ -3227,17 +3227,14 @@ static void sc_sleep_se_wakes(void) {
     CHECK(asleep_se(), "the pair does not sleep again");
     run_ms_open(4000, "asleep again");
     CHECK(headers_in(t_cmd + 1UL, t_us, &first) == 0, "L1: headers although nothing has changed");
-    CHECK(said(SE_N, "LIN wake ch A: 07") == 0, "the timed wake-up came too early");
-    run_ms_open(10000, "one timed wake-up: this request came before Initialization had completed");   /* W7: SE_RETRY_WAKE, 12 s on the bench */
-    CHECK(said(SE_N, "LIN wake ch A: 07") == 1 && asleep_se(), "W7: %u timed wake-ups, one is expected", said(SE_N, "LIN wake ch A: 07"));
-    run_ms_open(20000, "asleep for good");
-    CHECK(said(SE_N, "LIN wake ch A: 07") == 1 && said(SE_N, "LIN wake") == 2 && asleep_se(), "W7: a second timed wake-up in one connection");
+    run_ms_open(30000, "asleep for good");       /* W7: the timed wake-up (12 s on the bench) is for a failed negotiation. This vehicle only does not want to charge */
+    CHECK(said(SE_N, "LIN wake") == 1 && asleep_se(), "W7: the SE woke a vehicle that only does not want to charge");
     INFO("the SE wakes the EV: first header after %.0f ms, the EV does not want to charge, the second command after %.0f ms", DT_MS(first, t0), DT_MS(t_cmd, t0));
     t0 = t_us;
     console_send(EV_N, ">EU:82:C#");
     run_ms(8000);
     CHECK(charging(), "no charging after the vehicle wanted to again");
-    CHECK(said(EV_N, "LIN sleep") == 3 && said(EV_N, "LIN wake ch A: 01") == 2 && said(EV_N, "LIN wake ch A: 03") == 1, "L5: the EV named its causes wrongly: %u sleeps, %u wake-ups by headers, %u of its own", said(EV_N, "LIN sleep"),
+    CHECK(said(EV_N, "LIN sleep") == 2 && said(EV_N, "LIN wake ch A: 01") == 1 && said(EV_N, "LIN wake ch A: 03") == 1, "L5: the EV named its causes wrongly: %u sleeps, %u wake-ups by headers, %u of its own", said(EV_N, "LIN sleep"),
           said(EV_N, "LIN wake ch A: 01"), said(EV_N, "LIN wake ch A: 03"));
 }
 
@@ -3946,6 +3943,28 @@ static void sc_v1_se_session(void) {
     CHECK(both_charge(), "no charging 3.5 s after the EV's new wish");
 }
 
+/* The EV sends a minimum current that the SE cannot give for 60 s, longer than the SE's three restarts, and regards its own Initialization as complete (a variant). When its limits fit, the SE starts over once more,
+   and the pair charges; as long as they do not fit it does not start over any more */
+/* REQ: J3068 10.4.2.1 */
+static void sc_limits_fit_late(void) {
+    static const unsigned BAD[8] = { 2770, 4800, 1200, 2080, 60, 60, 60, 2 }, GOOD[8] = { 2770, 4800, 1200, 2080, 6, 6, 6, 2 };
+    unsigned long k, starts = 0, last = 0, t0;
+    int prev = 0, p;
+    bench_start(200);
+    for (k = 0; k < 6000000UL; k++) {
+        step(); nodes[EV_N]->poke_limits(BAD);
+        p = nodes[SE_N]->schedule_picker(0);
+        if (p == PICKER_START_VER + 1 && prev != p) { starts++; last = t_us; }
+        prev = p;
+    }
+    INFO("limits that do not fit for 60 s: %lu control sequences, the last from %.1f s on", starts, last / 1e6);
+    CHECK(starts == 4UL, "10.4.2: %lu control sequences in 60 s, not the first and three more", starts);
+    CHECK(!nodes[SE_N]->hal->contactor[0], "the contactor closed although the limits do not fit");
+    t0 = t_us;
+    while (t_us < t0 + MS(10000) && !both_charge()) { step(); nodes[EV_N]->poke_limits(GOOD); }
+    CHECK(both_charge(), "the limits fit now, and the pair does not charge within 10 s");
+}
+
 /* Forty random events with this EV; the argument is the seed, and 1000 more for the older one: its session can stand still for good once the SE's one timed wake-up in a connection is used up, and then the
    next plug-in charges. From 2000 on: with the SE of version 1's behaviour */
 /* REQ: J3068 9.7.4.2 */
@@ -4536,6 +4555,46 @@ static void sc_unconfigured_ev(void) {
     CHECK(both_charge(), "no charging within 9 s of valid values");
 }
 
+/* An EV controller of another make (variants; its description is the maker's own, of one software version): it lists version 2 only and looks at the first entry of the SE's list alone; it ignores SeStatusVer = Error;
+   when the version selection or Initialization has taken 5 s it sets EvAwake = 0 and EvStatusVer = Error and stops; it asks for sleep when its charging ends. The argument: 0 configured: it charges on LIN at
+   version 2, sleeps after its vehicle has stopped, and charges again. 1 not configured, an SE without PWM: the SE says so before the EV gives up, and lets it sleep; one timed wake-up, no endless round. 2 not
+   configured, an SE with PWM: the pair charges with PWM before the EV has given up */
+/* REQ: J3068 9.5.3.2, J3068 10.1.1.2 */
+static void sc_another_makers_ev(void) {
+    unsigned long t0, t_error, first;
+    bench_start(200);
+    if (g_param == 0UL) {
+        CHECK(run_to_charging(8000), "no charging on LIN within 8 s: an EV that looks at the first version only");
+        CHECK(wire_value_since("SeSelectedVersion", 2, 0) != 0 && pwm_duty() == -1, "the pair does not charge on LIN at version 2");
+        run_ms(1000);
+        t0 = t_us;
+        console_send(EV_N, ">EU:82:S#"); run_ms(9000);
+        CHECK(sleep_commands(t0, t_us, &first) == 1 && asleep_se(), "10.1.1.2: the SE does not let this EV sleep after its charging");
+        console_send(EV_N, ">EU:82:C#"); run_ms(8000);
+        CHECK(both_charge(), "no charging after the vehicle wanted to again");
+        unplug(); run_ms(3000); plug_in(0x66); run_ms(6000);
+        CHECK(both_charge(), "no charging after a new plug-in");
+        return;
+    }
+    run_ms(12000);
+    t_error = wire_value_since("EvStatusVer", 2, 0);
+    CHECK(said(SE_N, "not configured") == 1, "the SE says %u times that the EV is not configured", said(SE_N, "not configured"));
+    if (g_param == 2UL) {
+        INFO("charging with PWM %.1f s after the plug-in", (when('K', 1, 0) - MS(200)) / 1e6);
+        CHECK(both_charge() && pwm_duty() == 53, "no PWM charging within 12 s (duty %d %%)", pwm_duty());
+        CHECK(t_error == 0, "the EV gave up (EvStatusVer = Error) before the SE changed to PWM");
+        run_ms(20000);
+        CHECK(both_charge(), "the PWM charging did not last");
+        return;
+    }
+    CHECK(t_error != 0, "this EV did not give up after 5 s of Initialization: the model is wrong");
+    CHECK(sleep_commands(t_error, t_us, &first) == 1 && first <= t_error + MS(1000), "10.1.1.2: EvAwake fell to 0 in the running control sequence, and the SE did not send its go-to-sleep command at once");
+    run_ms(60000);                             /* one timed wake-up after 12 s on the bench, one more attempt */
+    CHECK(said(SE_N, "LIN sleep") == 2 && said(SE_N, "LIN wake") == 1 && asleep_se(), "%u sleeps and %u wake-ups: the pair does not come to rest", said(SE_N, "LIN sleep"), said(SE_N, "LIN wake"));
+    CHECK(said(SE_N, "not configured") == 1, "the SE says %u times in one connection that the EV is not configured", said(SE_N, "not configured"));
+    CHECK(when('K', 1, 0) == 0, "the contactor closed");
+}
+
 /* The same EV at an SE built with PWM charging (a variant). The argument: 0 it lists version 0 or does not list version 3: LIN stops 1 s after the first values, PWM begins and the pair charges, with no way back to LIN
    before the connector is out, whatever happens; the coding counts as in any PWM session. 1 it lists version 3 and not 0: no PWM (J3068/1 4.2.2.1), and the SE says so */
 /* REQ: J3068 10.4.2.1, J3068/1 4.2.2.1 */
@@ -4615,6 +4674,21 @@ static void sc_se_restart_ends_the_hold(void) {
     for (k = 0; k < 1500U && !t_choice; k++) { run_ms(1); nodes[EV_N]->own_status(e); if (e[0] == 1 && e[1] == 0) t_choice = t_us; }
     INFO("the EV has chosen a version again %.0f ms after the SE's restart", DT_MS(t_choice, t0));
     CHECK(t_choice && t_choice <= t0 + MS(300), "10.2.2.3: the EV went on with its Error after the SE's restart");
+}
+
+/* An internal fault of the SE that begins in version selection and lasts 40 s, longer than the EV's restarts: the EV stops and the pair sleeps meanwhile. When the fault is gone the pair charges without an unplug */
+/* REQ: J3068 10.8.2.1, J3068 10.1.3.1 */
+static void sc_long_fault(void) {
+    unsigned long t0;
+    bench_start(200);
+    run_ms(210);
+    CHECK(nodes[SE_N]->report_fault(1) == 1, "the call was refused");
+    run_ms_open(40000, "a fault of the SE");
+    t0 = t_us;
+    (void)nodes[SE_N]->report_fault(0);
+    run_ms(8000);
+    INFO("charging %.1f s after the end of the fault", DT_MS(when('K', 1, t0), t0) / 1e3);
+    CHECK(both_charge(), "no charging within 8 s of the end of a long fault");
 }
 
 /* A trip of the residual-current device is not an internal fault: the supply stops at once with Deny_V, and no status shows Error */
@@ -5538,10 +5612,11 @@ static const scenario_t SCENARIOS[] = {
     { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times },
     { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback }, { "cp_0_for_a_second", sc_cp_0_for_a_second },
     { "first_pages_after_a_restart", sc_first_pages_after_a_restart }, { "old_responses_after_a_restart", sc_old_responses_after_a_restart }, { "many_code_changes", sc_many_code_changes }, { "choice_without_complete", sc_choice_without_complete },
-    { "choice_at_tver", sc_choice_at_tver }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random },
+    { "choice_at_tver", sc_choice_at_tver }, { "limits_fit_late", sc_limits_fit_late }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random },
     { "v1_se_session", sc_v1_se_session },
     { "unconfigured_ev_pwm", sc_unconfigured_ev_pwm },
     { "pwm_noise", sc_pwm_noise }, { "pwm_duty_edges", sc_pwm_duty_edges }, { "pwm_drift", sc_pwm_drift }, { "pwm_pilot_lost", sc_pwm_pilot_lost },
+    { "another_makers_ev", sc_another_makers_ev }, { "long_fault", sc_long_fault },
     { "bringup", sc_bringup },
 };
 

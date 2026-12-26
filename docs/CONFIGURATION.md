@@ -43,7 +43,7 @@ Choices of this implementation; the standard gives no values for them ([ARCHITEC
 | `EV_UNCONDITIONAL_MAX` | 3 | after this many such sleeps in one connection headers no longer wake the EV |
 | `EV_WAKE_BLOCKS`, `EV_WAKE_PAUSE`, `EV_WAKE_REPEAT` | 3, 60 s, 200 ms | blocks of three wake-up signals, the pause between blocks (6 s on the pair bench) and between signals |
 | `SE_SLEEP_DELAY` | 60 s | how long the SE has had nothing to offer, with the contactor open, before it goes to sleep by itself (10 s on the pair bench) |
-| `SE_RETRY_WAKE` | 60 s | after an EV's request that came before Initialization had completed: when the SE wakes it, once per connection (12 s on the pair bench) |
+| `SE_RETRY_WAKE` | 60 s | after a sleep that followed a failed negotiation: when the SE wakes the EV, once per connection (12 s on the pair bench) |
 | `SE_STALE_REQUEST` | 3 s | EvAwake = 0 from the EV's first answer on: how long nothing has come of the session before the SE lets the EV sleep |
 | `EV_BATTERY_SECONDS` | not defined | a simulated battery for demonstrations: full after S2 has been closed for this many seconds in a connection. The EV then stops wanting to charge |
 | `SE_WAKE_TO_HEADER` | 120 ms | from a wake-up signal to schedule Ver (at least 100 ms, ISO 17987-2 5.3.3) |
@@ -100,7 +100,7 @@ Each is given on the command line (`tools/s12xet256_build.py prepare --pilot-det
 | `EV_FAIL_HOLD` | 2 s | how long the EV holds its Error after a failed version selection or Init, while communication goes on, before it restarts |
 | `EV_RESTART_RETRIES` | 3 | restarts per connection after such a failure; then the EV requests sleep and stops |
 | `SE_UNCONFIGURED_TIME` | 1 s | the EV has sent 0 for all its limits for this long: the SE takes its controller for one that has not been configured, and does not start over |
-| `SE_RESTART_RETRIES` | 3 | the SE's restarts per connection after a failed Init, each after holding its Error for `T_INIT_HOLD` ([TIMING.md](TIMING.md)); then the Error stays |
+| `SE_RESTART_RETRIES` | 3 | the SE's restarts per connection after a failed Init, each after holding its Error for `T_INIT_HOLD` ([TIMING.md](TIMING.md)); then the Error stays, until the EV's limits, which did not fit, do |
 | `CONNECTION_CLEAR_TIME` | 2 min | between connections, after which a new connection is not treated as a restart |
 | `RAMPDOWN_TIME` | 2 s | from the reference: the EV's wait for its charger to stop drawing current before an ordinary stop. **Not used by this version** (see the known deviation in [CONFORMANCE.md](CONFORMANCE.md#known-deviations)) |
 | `VMU_WAKEUP_TIME` | 60 s | how long the EV asserts the vehicle wake line after a supply equipment is first seen |

@@ -36,8 +36,7 @@
     "No load-current input: the EV's ramp-down before it interrupts the supply is the known deviation ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)).",
     "No temperature input, no inlet lock in the default EV, no cable assembly as a LIN node.",
     "The S12G96 port has never run on a board; the XET256 port has run on one bench pair, with proximity checking off.",
-    "The 1 ms tick is longer than its budget of 400 µs in some cases: when the EV chooses the version, at every start and wake-up; when the other side's identity is printed, once in a session; and at a restart of the control sequence. Measured on the XET256: up to 0.59 ms in Operation and 1.36 ms at a restart; counted for the S12G96: 1.0 ms and 2.2 ms, and up to 0.54 ms in other passes of Operation. A tick longer than one byte time (0.52 ms) can lose a byte on the LIN bus: on the bench the EV lost one in 27 of 339 wake-ups. The frame comes again, and the charging started as fast as without a loss ([TIMING](docs/TIMING.md#the-interrupt-budget)).",
-    "After its third restart the SE keeps SeStatusInit = Error, also when the EV's limits, which did not fit, come to fit later: then only a restart of the EV or a new plug-in helps.",
+    "The 1 ms tick is longer than its budget of 400 µs in some cases, counted in the machine code and not measured: when the other side's identity is printed, once in a session (S12G96 1.0 ms, XET256 0.5 ms), at a restart of the control sequence (S12G96 up to 2.2 ms, XET256 up to 1.1 ms), and on the S12G96 in other passes of Operation, too (up to 0.54 ms) ([TIMING](docs/TIMING.md#the-interrupt-budget)). A byte on the LIN bus can be lost then.",
     "Host tests have run on macOS only.",
     "The product's own application drives the layer through the console's commands or the few calls in `lincp/include/lincp.h`; there is no fuller product interface yet."
   ]

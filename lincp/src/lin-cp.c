@@ -1108,6 +1108,9 @@ static bool ev_unconfigured[2], ev_unconfigured_said[2];
 static bool se_unconfigured_ev_pwm_p(uint8_t ch) { return (bool)(check_rcvd_pvers(ch, PVER_PWM) || !check_rcvd_pvers(ch, PVER_SLASH_1)); }
 #endif
 
+static bool limits_did_not_fit[2];         /* in this control sequence */
+static bool limits_fit_p(uint8_t ch) { return (bool)(EvMaxVoltsFrame[ch] == Compatible && EvCurrentsFrame[ch] == Compatible && EvMinVoltsFrame[ch] == Compatible); }
+
 static bool se_check_ev_configured(uint8_t ch) {
   if (EvMaxVoltsFrame[ch] == NotReceived || EvCurrentsFrame[ch] == NotReceived || EvMinVoltsFrame[ch] == NotReceived) return FALSE;
   if (EvMaxVoltsLL[ch] || EvMaxVoltsLN[ch] || EvMinVoltsLL[ch] || EvMinVoltsLN[ch] || EvMinAmpsL1[ch] || EvMinAmpsL2[ch] || EvMinAmpsL3[ch] || EvFrequencies[ch]) {
@@ -1188,8 +1191,10 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
   /* J3068 10.1.1.2: EvAwake as the EV's frames of this control sequence carry it, in every schedule */
   if (SchedulePicker[ch] == RunVer && LFT(ch, EvVersionList)) {
     se_sleep_note_ev_awake(ch, (bool)(LR(ch, l_u8, EvAwake_EvVersionList) != 0));
+    if (LR(ch, l_u8, EvStatusVer_EvVersionList) == Error2bit) se_sleep_note_error(ch);
   } else if ((SchedulePicker[ch] == RunInit || SchedulePicker[ch] == RunOp) && LFT(ch, EvStatus)) {
     se_sleep_note_ev_awake(ch, (bool)(LR(ch, l_u8, EvAwake_EvStatus) != 0));
+    if (LR(ch, l_u8, EvStatusVer_EvStatus) == Error2bit || LR(ch, l_u8, EvStatusInit_EvStatus) == Error2bit) se_sleep_note_error(ch);
   }
   if ((SchedulePicker[ch] == RunVer || SchedulePicker[ch] == RunInit || SchedulePicker[ch] == RunOp) && se_sleep_due(ch)) SchedulePicker[ch] = StartSleep;
 
@@ -1231,6 +1236,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       init_error_since[ch] = 0;
       ev_zero_since[ch] = 0;
       ev_unconfigured[ch] = FALSE;
+      limits_did_not_fit[ch] = FALSE;
       fault_error[ch] = FALSE;
       ver_list_sent[ch] = FALSE;
       ev_answered[ch] = FALSE;
@@ -1461,7 +1467,11 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         init_restarts[ch]++;
         ver_Restart[ch] = TRUE;
         SchedulePicker[ch] = StartVer;                                     /* 10.2.2, 9.4.1.2 */
+      } else if ((SchedulePicker[ch] == RunInit) && limits_did_not_fit[ch] && limits_fit_p(ch) && ((uint32_t)((GetCurrentRTITime() | 1U) - init_error_since[ch]) >= T_INIT_HOLD)) {
+        ver_Restart[ch] = TRUE;                                            /* the restarts are used up, but the EV has changed its limits, and they fit now: once more for each such change */
+        SchedulePicker[ch] = StartVer;
       }
+      if (EvMaxVoltsFrame[ch] == Incompatible || EvCurrentsFrame[ch] == Incompatible || EvMinVoltsFrame[ch] == Incompatible) limits_did_not_fit[ch] = TRUE;
       WriteSeStatus(ch);
 
       break;      // End of case RunInit

@@ -196,7 +196,7 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
 #define SE_SLEEP_DELAY (60*RTI_TICKS_PER_SECOND)        /* the SE has had nothing to offer for this long, contactor open: it starts LIN sleep itself */
 #endif
 #ifndef SE_RETRY_WAKE
-#define SE_RETRY_WAKE (60*RTI_TICKS_PER_SECOND)         /* asleep before Initialization had completed: the SE wakes the EV once after this time, once per connection */
+#define SE_RETRY_WAKE (60*RTI_TICKS_PER_SECOND)         /* asleep after a failed negotiation: the SE wakes the EV once after this time, once per connection */
 #endif
 #define SE_STALE_REQUEST 3000U                          /* EvAwake = 0 from the EV's first answer on: the SE negotiates first, and sleeps once nothing has come of the session for this long */
 //#define EV_BATTERY_SECONDS 3600                       /* EV: a simulated battery, full after S2 has been closed for this many seconds in a connection: the EV stops wanting to charge */
