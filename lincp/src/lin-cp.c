@@ -1214,7 +1214,7 @@ static bool setting_is_0(uint8_t ch) {
                 SP(((c.C2_L2 == 0U && SeMaxAmpsL2[ch] != 0U && needs_amps(EvMinAmpsL2[ch])) || (c.C3_L3 == 0U && SeMaxAmpsL3[ch] != 0U && needs_amps(EvMinAmpsL3[ch]))), FALSE));
 }
 
-bool se_setting_is_0_p(uint8_t ch) { return setting_is_0(ch); }
+bool se_setting_is_0_p(uint8_t ch) { return (bool)(setting_is_0(ch) || se_safety_is_0_p(ch) || se_coding_is_0_p(ch)); }
 
 static bool pausing[2];
 static uint32_t pause_since[2], load_since[2], load_last[2];   /* load_since: the first of the reports of a load that have come without a break; 0: none */
@@ -1247,6 +1247,32 @@ static void se_pause_load(uint8_t ch) {
   load_last[ch] = now;
 }
 
+/* Deny_V at once when the zeros have been out for Trampdown; after a shorter pause the ordinary stop counts it */
+static void stop_after_the_zeros(uint8_t ch) {
+  if (zeros_out_since[ch] && (uint32_t)((GetCurrentRTITime() | 1U) - zeros_out_since[ch]) >= T_RAMPDOWN) se_zeros_are_out(ch);
+}
+
+/* A safety limit of 0 A is no shortage that soon ends but a danger, such as a connector that is too hot: an ordinary stop at once, also out of a pause, and no supply until it is gone. The 0 A coding of a
+   plug says the same, a thermal cut-out has opened (B.1.2.2, Table B1), but it is a reading: 0 A is offered at once, and it is a stop once it has lasted for Tglitch, so that a short disturbance is none
+   (project decision, 2026-12-25). In every pass, so that the SE wakes the EV when it can supply again */
+static void se_safety_check(uint8_t ch) {
+  static bool stopped[2];
+  static uint32_t coding_since[2];
+  uint32_t now = GetCurrentRTITime() | 1U;
+  bool zero = se_safety_is_0_p(ch);
+  if (!se_coding_is_0_p(ch)) coding_since[ch] = 0;
+  else if (!coding_since[ch]) coding_since[ch] = now;
+  else if ((uint32_t)(now - coding_since[ch]) >= T_GLITCH) zero = TRUE;
+  if (zero == stopped[ch]) return;
+  stopped[ch] = zero;
+  if (zero) {
+    disable_desire_to_charge(ch, CHARGING_DISABLED_LIMIT_0);
+    stop_after_the_zeros(ch);
+  } else {
+    enable_desire_to_charge(ch, CHARGING_DISABLED_LIMIT_0);
+  }
+}
+
 static void se_setting_check(uint8_t ch) {
   bool zero = setting_is_0(ch);
   if (zero) setting_0_at[ch] = evse_state[ch].set_c;
@@ -1257,7 +1283,7 @@ static void se_setting_check(uint8_t ch) {
     } else if (overcurrent[ch] || (uint32_t)(GetCurrentRTITime() - pause_since[ch]) >= SE_ZERO_PAUSE) {
       pausing[ch] = FALSE;
       disable_desire_to_charge(ch, CHARGING_DISABLED_SETTING_0);
-      if (zeros_out_since[ch] && (uint32_t)((GetCurrentRTITime() | 1U) - zeros_out_since[ch]) >= T_RAMPDOWN) se_zeros_are_out(ch);   /* Deny_V at once; after a shorter pause the ordinary stop counts Trampdown */
+      stop_after_the_zeros(ch);
       if (overcurrent[ch]) (void)set_info_code(ch, SEINFOENTRY_OVERCURRENT);
     }
   }
@@ -1288,6 +1314,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     SchedulePicker[ch] = StartNull; //else if (SchedulePickerMessage == continueLin), no action needed.
     //my_peer.valid_p = 0;
   }
+  se_safety_check(ch);
   se_setting_check(ch);
   if (SchedulePicker[ch] == RunVer && !ver_list_sent[ch]) {   /* an answer that was on its way at the restart does not count in the new sequence, only what follows its first SeVersionList. When both
                                                                  came since the last pass their order is not known: an answer without a choice can do no harm, one with a choice is not used */

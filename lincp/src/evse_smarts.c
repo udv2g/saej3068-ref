@@ -43,6 +43,9 @@ uint8_t se_offer_limit(uint8_t ch) {
   return lim;
 }
 
+bool se_safety_is_0_p(uint8_t ch) { return (bool)(se_safety[ch] == 0U); }
+bool se_coding_is_0_p(uint8_t ch) { return (bool)(se_coding[ch] == LINCP_CODING_0_A); }
+
 /* the same for contacts 2 and 3: where the coding counts and a 63 A coding gives 70 A on two wires, the 70 A is for contacts 1 and 4 only, and contacts
    2 and 3 stay at 63 A (8.3.21.3; the SE writes them 0 while it offers more than 63 A on L1 or N, see RunOp in lin-cp.c). Otherwise se_offer_limit(). */
 uint8_t se_offer_limit_l2_l3(uint8_t ch) {

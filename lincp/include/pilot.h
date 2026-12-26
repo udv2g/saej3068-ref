@@ -55,6 +55,7 @@ typedef enum {
   CHARGING_DISABLED_START_DELY = 0x20,
   CHARGING_DISABLED_J1939      = 0x40,
   CHARGING_DISABLED_SETTING_0  = 0x100,  /* SE: the energy management has set 0 A on every line contact: an ordinary stop (J3068 9.7.5.1), not an offer of 0 A */
+  CHARGING_DISABLED_LIMIT_0    = 0x1000, /* SE: a safety limit of 0 A (lincp_se_set_safety_limit()), or the 0 A plug coding: an ordinary stop at once, no pause */
   CHARGING_DISABLED_VEHICLE    = 0x200,  /* EV: the vehicle does not want to charge, or does not say (lincp_ev_set_vehicle) */
   CHARGING_DISABLED_BUTTON     = 0x800,  /* EV: the user has pressed the stop button at the inlet, or opened the inlet by hand (lock.c) */
   CHARGING_DISABLED_FULL       = 0x400,  /* EV: the simulated battery is full (EV_BATTERY_SECONDS) */

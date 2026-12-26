@@ -112,6 +112,7 @@ SCENARIOS += [("headers_stop_in_init", "headers_stop_s2_open", (0,)), ("headers_
               ("setting_of_zero_fixed_load", "setting_of_zero", (3,)), ("setting_of_zero_and_a_stop", "setting_of_zero", (4,)), ("zero_as_it_closes", "zero_as_it_closes", ()), ("zero_pause_twice", "zero_pause_again", (0,)), ("zero_pause_then_a_fixed_load", "zero_pause_again", (1,))]
 SCENARIOS += [("zero_pause_load_%d" % k, "zero_pause_load", (k,)) for k in range(10)]
 SCENARIOS += [("fixed_load_told_before", "fixed_load_told_before", ())]
+SCENARIOS += [("safety_limit_of_zero_%d" % k, "safety_limit_of_zero", (k,)) for k in (0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 20, 21)]
 SCENARIOS += [("first_code_list_%d" % k, "first_code_list", (k,)) for k in range(3)]
 SCENARIOS += [("internal_fault_%s_%s" % (("se", "ev")[k & 1], ("while_charging", "in_ver", "in_init", "after_the_choice")[k >> 1]), "internal_fault", (k,)) for k in range(8)]
 SCENARIOS += [("offer_limits_ev_minimum_0", "offer_limits", (0,))]
@@ -711,6 +712,11 @@ VARIANTS = [
     ("a_gap_in_the_reports_changes_nothing", [("src/lin-cp.c", "!load_since[ch] || (uint32_t)(now - load_last[ch]) >= T_NOLIN", "!load_since[ch]")], "zero_pause_load", (9,), ("fail", "without an overcurrent ended")),
     ("the_overcurrent_is_forgotten_at_a_restart", [("src/lin-cp.c", "      if (overcurrent[ch]) (void)set_info_code(ch, SEINFOENTRY_OVERCURRENT);\n    }\n  }\n  if (zero ==", "      if (overcurrent[ch]) { (void)set_info_code(ch, SEINFOENTRY_OVERCURRENT); overcurrent[ch] = FALSE; }\n    }\n  }\n  if (zero ==")], "zero_pause_load", (7,), ("fail", "not said again")),
     ("a_fixed_load_is_forgotten_at_the_plug_in", [("src/lin-cp.c", "previous connection\n        say_fixed_load(ch);\n", "previous connection\n")], "fixed_load_told_before", (), ("fail", "Table 15")),
+    ("a_safety_limit_of_0_a_stops_nothing", [("src/lin-cp.c", "    disable_desire_to_charge(ch, CHARGING_DISABLED_LIMIT_0);\n", "")], "safety_limit_of_zero", (0,), ("fail", "no ordinary stop")),
+    ("a_safety_limit_waits_for_trampdown_again", [("src/lin-cp.c", "    disable_desire_to_charge(ch, CHARGING_DISABLED_LIMIT_0);\n    stop_after_the_zeros(ch);\n", "    disable_desire_to_charge(ch, CHARGING_DISABLED_LIMIT_0);\n")], "safety_limit_of_zero", (1,), ("fail", "had been out for 8 s")),
+    ("a_short_disturbance_is_the_0_a_coding", [("src/lin-cp.c", "  else if ((uint32_t)(now - coding_since[ch]) >= T_GLITCH) zero = TRUE;", "  if (se_coding_is_0_p(ch)) zero = TRUE;")], "safety_limit_of_zero", (21,), ("fail", "a disturbance of 0.9 s")),
+    ("the_0_a_coding_stops_nothing", [("src/lin-cp.c", "  else if ((uint32_t)(now - coding_since[ch]) >= T_GLITCH) zero = TRUE;\n", "")], "safety_limit_of_zero", (10,), ("fail", "no ordinary stop")),
+    ("the_contactor_closes_on_an_old_limit", [("src/lin-cp.c", "return (bool)(setting_is_0(ch) || se_safety_is_0_p(ch) || se_coding_is_0_p(ch));", "return setting_is_0(ch);")], "safety_limit_of_zero", (4,), ("fail", "closed after a safety limit")),
     ("a_pause_of_2_s", [SHORT_PAUSE], "zero_pause_short", (), ("pass", None)),
     ("a_short_pause_without_trampdown", [SHORT_PAUSE, ("src/lin-cp.c", "if (zeros_out_since[ch] && (uint32_t)((GetCurrentRTITime() | 1U) - zeros_out_since[ch]) >= T_RAMPDOWN) se_zeros", "se_zeros")], "zero_pause_short", (), ("fail", "9.7.5.1")),
     ("the_ses_first_list_is_the_old_page", [("src/lin-cp.c", "      info_codes_new_start(ch);\n      StartScheduleVer(ch);", "      StartScheduleVer(ch);")], "zero_pause_load", (8,), ("fail", "the one before")),

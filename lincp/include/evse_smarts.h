@@ -32,6 +32,8 @@ uint32_t command_evse(struct evse_state_t *evse_state);
 void evse_set_c(struct evse_state_t *evse_state, three_phase_currents_t current);
 void evse_set_d(struct evse_state_t *evse_state, uint8_t current);
 uint8_t se_offer_limit(uint8_t ch);                                       /* J3068 9.7.3.5: the safety limit of the offer now (the coding when it counts, a safety limit; 255: none) */
+bool se_safety_is_0_p(uint8_t ch);                                        /* the product allows no current now, for example because the connector is too hot */
+bool se_coding_is_0_p(uint8_t ch);                                        /* the 0 A plug coding (480 ohm, Table B1): a thermal cut-out has opened (B.1.2.2) */
 uint8_t se_offer_limit_l2_l3(uint8_t ch);                                 /* the same for contacts 2 and 3 (63 A where contacts 1 and 4 get 70 A, 8.3.21.3) */
 bool se_set_safety_limit(uint8_t ch, uint8_t amps);                       /* lincp_se_set_safety_limit() */
 bool se_set_connector_coding(uint8_t ch, uint8_t coded_amps);             /* a new reading of the connector coding: lincp_se_set_connector_coding() */

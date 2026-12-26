@@ -1552,7 +1552,7 @@ static void sc_coding_tracks(void) {
 
 /* The plug codings of Table B1 that Table 10 lacks (project decision, 2026-12-03: "Approved."): 150 ohm = 48 A and 480 ohm = 0 A, which B.1.2.2 uses to cut the
    current of a cable assembly that runs hot. A socket-outlet SE measures them on the plug of the cable assembly and gives them to
-   lincp_se_set_connector_coding(), the 0 A one as LINCP_CODING_0_A (0xFE; 0 means no coding resistor). Neither is ever exceeded (Table 10's "or higher
+   lincp_se_set_connector_coding(), the 0 A one as LINCP_CODING_0_A (0xFE; 0 means no coding resistor); it stops the supply (project decision, 2026-12-25). Neither is ever exceeded (Table 10's "or higher
    if permitted by LIN signals" is for 32 A and 63 A only). The argument is the limit before and after: 48 on the reference configuration (its rating),
    63 on the socket-outlet SE rated 80 A with the 63 A coding (variant "plug_codings_outlet_80_a"). The EV's own coding is the 63 A one, so the SE's
    coding is what limits. */
@@ -1567,8 +1567,8 @@ static void sc_plug_codings(void) {
     CHECK(nodes[EV_N]->avail_amps(0) == (int)start, "at the start the EV layer allows %d A, expected %u A", nodes[EV_N]->avail_amps(0), start);
     coding_step("the SE's coding -> the 48 A plug coding (150 ohm)", -1, 48, 48U, 48);
     coding_step("the SE's coding -> the 0 A plug coding (480 ohm, LINCP_CODING_0_A)", -1, 0xFE, 0U, 0);
-    CHECK(nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] == 'C', "with the 0 A coding the session stopped (contactor %d, EV state %c); "
-          "no fixed load was reported, so the SE offers 0 A and keeps the session", nodes[SE_N]->hal->contactor[0], nodes[EV_N]->hal->ev_state[0]);
+    run_ms(5000);
+    CHECK(!nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] != 'C', "B.1.2.2: the 0 A coding did not stop the supply (contactor %d, EV state %c)", nodes[SE_N]->hal->contactor[0], nodes[EV_N]->hal->ev_state[0]);
     coding_step("the SE's coding -> back to the 48 A plug coding", -1, 48, 48U, 48);
     coding_step("the SE's coding -> back to the 63 A coding", -1, 63, start, (int)start);
 }
@@ -5977,6 +5977,56 @@ static void sc_fixed_load_told_before(void) {
     CHECK(ev_code_since(0x25U, t0) == 0, "the EV still says 0x25 after the product has taken it back");
 }
 
+static int danger(int on) { return g_param >= 10UL ? nodes[SE_N]->set_coding(on ? 0xFEU : 32U) : nodes[SE_N]->set_safety_limit(on ? 0U : 255U); }
+
+/* A safety limit of 0 A, such as for a connector that is too hot. The argument: 0 while charging: an ordinary stop, and the pair charges again when it is gone; 1 in a pause at a setting of 0 A, 8 s old: Deny_V
+   at once; 2 before the plug-in: the contactor never closes; 3 the pair falls asleep, and the end of the limit wakes the EV; 4 at one of 100 moments around the closing: it never closes after the limit.
+   10 more: the same with the 0 A plug coding (480 ohm), which counts as a stop after 1 s; 20: that coding for 0.9 s only: the offer goes to 0 A, and nothing opens;
+   21: the same in a pause at a setting of 0 A, 8 s old, in which a stop would begin with Deny_V */
+/* REQ: J3068 9.7.5.1, J3068 9.7.3.5 */
+static void sc_safety_limit_of_zero(void) {
+    unsigned long t0, t_d, t_k, later = g_param >= 10UL ? MS(1000) : 0; unsigned k, after = 0, what = (unsigned)(g_param % 10UL);
+    if (g_param >= 20UL) {
+        bench_start(200); CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(2000);
+        if (g_param == 21UL) { console_send(SE_N, ">SI:00#"); run_ms(8000); }
+        t0 = t_us;
+        CHECK(danger(1) == 1, "the coding was refused"); run_ms(900); CHECK(danger(0) == 1, "the coding was refused"); run_ms(g_param == 21UL ? 3000 : 8000);
+        CHECK(wire_value_since("SeAvailableCurrentL1", 0, t0) != 0, "the offer did not go to 0 A with the 0 A coding");
+        CHECK(!wire_value_since("SeStatusOp", 0, t0) && !when('K', 0, t0) && !when('S', 'B', t0) && both_charge(), "a disturbance of 0.9 s was taken for the 0 A coding");
+        return;
+    }
+    if (what == 4U) {
+        for (k = 0; k < 100U; k++) {
+            unsigned long t_s2 = 0; unsigned m;
+            bench_start(200);
+            for (m = 0; m < 8000U && !t_s2; m++) { run_ms(1); t_s2 = when('S', 'C', 0); }
+            run_ms(k); t0 = t_us; (void)danger(1); run_ms(500);
+            if (when('K', 1, t0 + 1UL)) after++;
+        }
+        CHECK(after == 0, "the contactor closed after a safety limit of 0 A at %u of 100 moments", after);
+        return;
+    }
+    if (what == 2U) {
+        bench_start(1000); CHECK(danger(1) == 1, "the limit was refused"); run_ms(9000);
+        CHECK(!when('K', 1, 0), "the contactor closed although the limit is 0 A");
+    } else {
+        bench_start(200); charge_with_load(30.0, 8.0);
+        CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(5000);
+        if (what == 1U) { console_send(SE_N, ">SI:00#"); run_ms(8000); CHECK(both_charge(), "no pause at a setting of 0 A"); }
+        t0 = t_us; CHECK(danger(1) == 1, "the limit was refused");
+        run_ms(what == 3U ? 30000 : 10000);
+        t_d = wire_value_since("SeStatusOp", 0, t0); t_k = when('K', 0, t0);
+        INFO("a safety limit of 0 A: Deny_V after %.0f ms, the contactor open after %.0f ms, at %.1f A", DT_MS(t_d, t0), DT_MS(t_k, t0), pl.load_at_contactor_open);
+        if (what == 1U) CHECK(t_d && t_d <= t0 + later + MS(500), "Deny_V came only %.0f ms after the limit, although the zeros had been out for 8 s", DT_MS(t_d, t0));
+        else CHECK(t_d >= t0 + MS(6000) && t_d <= t0 + later + MS(7000), "9.7.5.1: no ordinary stop: Deny_V after %.0f ms", DT_MS(t_d, t0));
+        CHECK(t_k >= t_d && t_k <= t_d + MS(3200) && pl.load_at_contactor_open <= 1.0, "the contactor opened %.0f ms after Deny_V, at %.1f A", DT_MS(t_k, t_d), pl.load_at_contactor_open);
+        if (what == 3U) CHECK(asleep_se(), "the pair does not sleep");
+    }
+    t0 = t_us; if (what == 1U) console_send(SE_N, ">SI:10#");
+    CHECK(danger(0) == 1, "the limit was not taken back"); run_ms(8000);
+    CHECK(both_charge(), "9.7.5.4: no charging after the end of the limit");
+}
+
 /* A product whose pause is shorter than Trampdown (2 s, layer variant): the zeros count for Trampdown all the same, and the EV, a slow one, has no load when Deny_V comes */
 /* REQ: J3068 9.7.5.1 */
 static void sc_zero_pause_short(void) {
@@ -6467,7 +6517,7 @@ static const scenario_t SCENARIOS[] = {
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
-    { "setting_of_zero", sc_setting_of_zero }, { "zero_as_it_closes", sc_zero_as_it_closes }, { "zero_pause_again", sc_zero_pause_again }, { "zero_pause_load", sc_zero_pause_load }, { "first_code_list", sc_first_code_list }, { "fixed_load_told_before", sc_fixed_load_told_before }, { "zero_pause_short", sc_zero_pause_short }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
+    { "setting_of_zero", sc_setting_of_zero }, { "zero_as_it_closes", sc_zero_as_it_closes }, { "zero_pause_again", sc_zero_pause_again }, { "zero_pause_load", sc_zero_pause_load }, { "safety_limit_of_zero", sc_safety_limit_of_zero }, { "first_code_list", sc_first_code_list }, { "fixed_load_told_before", sc_fixed_load_told_before }, { "zero_pause_short", sc_zero_pause_short }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
     { "unconfigured_ev", sc_unconfigured_ev }, { "pwm_session", sc_pwm_session }, { "pwm_stop", sc_pwm_stop }, { "pwm_not_after_a_dip", sc_pwm_not_after_a_dip }, { "pwm_not_after_lin", sc_pwm_not_after_lin }, { "pwm_diode_lost", sc_pwm_diode_lost }, { "pwm_cp_level_held", sc_pwm_cp_level_held }, { "pwm_and_an_ev_on_lin", sc_pwm_and_an_ev_on_lin },
     { "ev_chooses_pwm", sc_ev_chooses_pwm }, { "pwm_sleep", sc_pwm_sleep }, { "pwm_random", sc_pwm_random }, { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again },
     { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact },

@@ -174,6 +174,7 @@
     "zero_as_it_closes": "A setting of 0 A at 140 moments around the closing of the contactor: it never closes after the setting.",
     "zero_pause_again": "A second pause at 0 A has its whole time (argument 0); a fixed load that the EV reports in a pause ends it (1).",
     "zero_pause_load": "An EV that draws current in a pause at 0 A by its own report (argument: the case): 3 A or more on a line contact for 6.2 s without a break ends the pause, with Deny_V and code 0x22; less, a break, or no report does not.",
-    "zero_pause_short": "A product with a pause of 2 s at 0 A (layer variant): Deny_V still comes only after Trampdown."
+    "zero_pause_short": "A product with a pause of 2 s at 0 A (layer variant): Deny_V still comes only after Trampdown.",
+    "safety_limit_of_zero": "A safety limit of 0 A, or the 0 A coding of a plug after 1 s (argument: the case), is an ordinary stop at once, also out of a pause; the contactor does not close while it lasts, and its end lets the pair charge again."
   }
 }
