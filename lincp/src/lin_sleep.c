@@ -214,6 +214,12 @@ void ev_sleep_power_back(uint8_t ch) {
 
 void ev_sleep_vehicle_silent(uint8_t ch, bool silent) { ev_sleep[ch].vehicle_silent = silent; }
 
+/* a reason to wake the station that charging_wanted_p() does not show: the time after the stop button is over */
+void ev_sleep_new_reason(uint8_t ch) {
+  ev_sleep[ch].reason = TRUE;
+  ev_sleep[ch].reason_at = GetCurrentRTITime();
+}
+
 bool ev_sleep_no_headers(uint8_t ch) {
   if (ev_sleep[ch].state != EV_LIN_ASKING) return (bool)(ev_sleep[ch].state == EV_LIN_ASLEEP);
   fall_asleep(ch, SLEEP_BY_SILENCE);

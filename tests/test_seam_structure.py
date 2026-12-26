@@ -43,7 +43,7 @@ HAL_CORE = {"hal_irq_save", "hal_irq_restore", "hal_test_and_set", "hal_set_bits
             "hal_lin_diag_get"}
 HAL_J3068 = {"hal_pilot_drive", "hal_ev_state_set", "hal_pilot_sample", "hal_prox_sample", "hal_counter_hz", "hal_pilot_edge_arm",
              "hal_pilot_edge_disarm", "hal_pilot_window_restart", "hal_contactor_set", "hal_charge_led_set", "hal_vmu_wakeup_set",
-             "hal_lock_drive", "hal_lock_sense_locked", "hal_identity_string", "hal_certification_time"}
+             "hal_lock_drive", "hal_lock_sense", "hal_stop_button", "hal_identity_string", "hal_certification_time"}
 
 
 def hal_declarations(name=None):
@@ -148,6 +148,9 @@ class SymbolClosure(unittest.TestCase):
         decl, used_se = self.check_role("se")
         _, used_ev = self.check_role("ev")
         unused = sorted(decl - used_se - used_ev)
+        # the inlet's lock and button are build options, off by default: called in the source, not in these objects
+        text = "".join(strip_comments(_read(os.path.join(SRC, f))) for f in os.listdir(SRC) if f.endswith(".c"))
+        unused = [f for f in unused if not (f in ("hal_lock_drive", "hal_lock_sense", "hal_stop_button") and re.search(r"\b%s\s*\(" % f, text))]
         self.assertEqual(unused, [], "hal.h declares functions lincp never calls (prune them or use them)")
 
 

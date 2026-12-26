@@ -22,6 +22,7 @@
 /* The defined set of lock types. DOMAIN: lock_type_t */
 #define NONE       1
 #define FOUR_WIRE  2
+#define BY_PORT    3
 
 /* Delay to allow the pilot line to settle before sampling after an edge (the port applies it with hal_delay_us). */
 #define EDGE_BACKOFF_TIME_US 6

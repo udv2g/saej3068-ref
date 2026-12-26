@@ -21,7 +21,7 @@
   },
   "numbered_requirements": {
     "comment": "[numbered requirements in the standard, of them with a row in oracle/requirements.py], as tools/req_gaps.py counts them from the standards' text (std/, not distributed).",
-    "counts": {"J3068": [204, 116], "J3068/1": [50, 14], "J3068/2": [79, 13]},
+    "counts": {"J3068": [204, 122], "J3068/1": [50, 14], "J3068/2": [79, 13]},
     "note": "J3068/1's own index lists 47: it leaves out 5.1.2.1, 5.1.6.1 and 7.2.3.1, which its body numbers."
   },
   "non_conformances": [
@@ -33,8 +33,8 @@
     "The LIN transceiver is not switched to its own sleep mode during LIN sleep ([ARCHITECTURE](docs/ARCHITECTURE.md#lin-sleep-and-wake-up)).",
     "PWM charging is a build option, off by default (`PWM_CHARGE_ENABLE`). It is host-tested only, and its pilot has not been measured against SAE J1772 ([CONFIGURATION](docs/CONFIGURATION.md)).",
     "An EV controller that has not been configured (it sends 0 for all its limits) is recognised, but charges only at an SE built with `PWM_CHARGE_ENABLE`, and not if it lists version 3 without version 0.",
-    "No load-current input: the EV's ramp-down before it interrupts the supply is the known deviation ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)).",
-    "No temperature input, no inlet lock in the default EV, no cable assembly as a LIN node.",
+    "The EV measures no load current itself: the product tells it (`lincp_ev_present_current_set()`), or an ordinary stop waits its full 5 s.",
+    "No temperature input, no inlet lock and no stop button in the default EV (both are build options, tested on the pair bench only), no cable assembly as a LIN node.",
     "The S12G96 port has never run on a board; the XET256 port has run on one bench pair, with proximity checking off.",
     "The 1 ms tick is longer than its budget of 400 µs in some cases, counted in the machine code and not measured: when the other side's identity is printed, once in a session (S12G96 1.0 ms, XET256 0.5 ms), at a restart of the control sequence (S12G96 up to 2.2 ms, XET256 up to 1.1 ms), and on the S12G96 in other passes of Operation, too (up to 0.54 ms) ([TIMING](docs/TIMING.md#the-interrupt-budget)). A byte on the LIN bus can be lost then.",
     "Host tests have run on macOS only.",

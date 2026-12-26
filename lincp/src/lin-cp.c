@@ -764,7 +764,11 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
 
   }
   if ((EvStatusInit[ch] == Complete) && (SeStatusInit[ch] == Complete) ) {
-    EvStatusOp[ch] = (fault_shown[ch] == FAULT_IN_OP) ? Error2bit : (desire_to_charge_p(ch) ? Permit_V : Deny_V);   /* 9.7.4: Deny_V when the EV interrupts the supply; 10.8.1.1: Error for an internal fault, once S2 is open */
+    LW(ch, l_u8, EvPresentCurrentL1, ev_present_current(ch, 0U));          /* 8.3.12.1, 8.3.12.2: what the product tells, else Not Available */
+    LW(ch, l_u8, EvPresentCurrentL2, SP(ev_present_current(ch, 1U), 0));   /* 8.3.12.3 */
+    LW(ch, l_u8, EvPresentCurrentL3, SP(ev_present_current(ch, 2U), 0));
+    LW(ch, l_u8, EvPresentCurrentN, ev_present_current(ch, 3U));
+    EvStatusOp[ch] = (fault_shown[ch] == FAULT_IN_OP) ? Error2bit : (ev_permit_p(ch) ? Permit_V : Deny_V);   /* 9.7.2.1: the inlet is locked; 9.7.4: Deny_V when the EV interrupts the supply; 10.8.1.1: Error for an internal fault, once S2 is open */
     LW(ch, l_u8, EvStatusOp, EvStatusOp[ch]);
   } else if (EvStatusOp[ch] != Deny_V) {   /* J3068 8.3.17.2: Permit_V only while SeStatusVer and SeStatusInit are Complete (the schedule is Op) */
     EvStatusOp[ch] = Deny_V;
@@ -830,8 +834,9 @@ uint32_t init_timeoutB(void * a)  {
    after the SE's Error, and has restarted on its own Tver meanwhile, waits on the SE's Error while the SE waits on the EV's Complete. */
 #ifdef PWM_CHARGE_ENABLE
 static bool ev_answered[2];
-/* 9.5.3, 5.3.1.4: Tver is over, the EV has chosen no version, and version 0 is in its list: PWM takes the place of the restart. An EV that does not list it stays on LIN (J3068/1 4.2.2.1) */
-static bool se_pwm_after_tver_p(uint8_t ch) { return (bool)(ev_answered[ch] && EvSelectedVer[ch] == NotAvail_8bit && pvers_rcvd[ch] && check_rcvd_pvers(ch, PVER_PWM)); }
+/* 9.5.3, 5.3.1.4: Tver is over, the EV has chosen no version, and version 0 is in its list: PWM takes the place of the restart. An EV that does not list it stays on LIN (J3068/1 4.2.2.1), and so does
+   one with which LIN has been established before in this connection: it has lost the bus for a while, and LIN works */
+static bool se_pwm_after_tver_p(uint8_t ch) { return (bool)(se_lin_on_trial_p(ch) && ev_answered[ch] && EvCommVer[ch] == NotAvail_8bit && pvers_rcvd[ch] && check_rcvd_pvers(ch, PVER_PWM)); }
 #endif
 
 uint32_t ver_holdA(void * a)  {
@@ -1109,6 +1114,7 @@ static bool se_unconfigured_ev_pwm_p(uint8_t ch) { return (bool)(check_rcvd_pver
 #endif
 
 static bool limits_did_not_fit[2];         /* in this control sequence */
+static uint8_t late_restarts[2];           /* restarts because limits that had not fitted came to fit, in this connection */
 static bool limits_fit_p(uint8_t ch) { return (bool)(EvMaxVoltsFrame[ch] == Compatible && EvCurrentsFrame[ch] == Compatible && EvMinVoltsFrame[ch] == Compatible); }
 
 static bool se_check_ev_configured(uint8_t ch) {
@@ -1207,6 +1213,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       unschedule(ver_hold(ch));
       InitializeLINvariables(ch);
       init_restarts[ch] = 0;
+      late_restarts[ch] = 0;
       init_error_since[ch] = 0;
       ev_unconfigured[ch] = FALSE;
       ev_unconfigured_said[ch] = FALSE;
@@ -1467,8 +1474,9 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         init_restarts[ch]++;
         ver_Restart[ch] = TRUE;
         SchedulePicker[ch] = StartVer;                                     /* 10.2.2, 9.4.1.2 */
-      } else if ((SchedulePicker[ch] == RunInit) && limits_did_not_fit[ch] && limits_fit_p(ch) && ((uint32_t)((GetCurrentRTITime() | 1U) - init_error_since[ch]) >= T_INIT_HOLD)) {
-        ver_Restart[ch] = TRUE;                                            /* the restarts are used up, but the EV has changed its limits, and they fit now: once more for each such change */
+      } else if ((SchedulePicker[ch] == RunInit) && limits_did_not_fit[ch] && limits_fit_p(ch) && (late_restarts[ch] < SE_RESTART_RETRIES) && ((uint32_t)((GetCurrentRTITime() | 1U) - init_error_since[ch]) >= T_INIT_HOLD)) {
+        ver_Restart[ch] = TRUE;                                            /* the restarts are used up, but the EV has changed its limits, and they fit now: once more for each such change, a limited number of times (10.4.2) */
+        late_restarts[ch]++;
         SchedulePicker[ch] = StartVer;
       }
       if (EvMaxVoltsFrame[ch] == Incompatible || EvCurrentsFrame[ch] == Incompatible || EvMinVoltsFrame[ch] == Incompatible) limits_did_not_fit[ch] = TRUE;
@@ -1477,6 +1485,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       break;      // End of case RunInit
     case StartOp: // Triggers change to Op schedule
       init_restarts[ch] = 0;
+      late_restarts[ch] = 0;
       unschedule(init_timeout(ch));
       StartScheduleOp(ch);
       SchedulePicker[ch] = RunOp;

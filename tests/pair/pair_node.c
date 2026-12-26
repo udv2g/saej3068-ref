@@ -381,6 +381,15 @@ static void n_state_pass(void) {
 
 static void n_clock_step(void) { update_delay_count(); }
 
+static int n_present_current(const unsigned char amps[4]) {
+#ifdef LINCP_EV_PRESENT_CURRENT
+    return lincp_ev_present_current_set(0, amps) ? 1 : 0;
+#else
+    (void)amps;
+    return 0;
+#endif
+}
+
 static int n_set_vehicle(int says) {
 #ifdef LINCP_EV_VEHICLE
     return lincp_ev_set_vehicle(0, (uint8_t)says) ? 1 : 0;
@@ -434,6 +443,6 @@ static int n_pwm_duty_for(unsigned amps) {
 #endif
 
 const pair_node_t *PAIR_NODE_GETTER(void) {
-    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_poke_max_volts, n_poke_limits, n_own_status, n_state_pass, n_clock_step, n_restart, n_start_mark, n_set_vehicle, n_report_fault, n_pwm_duty_for };
+    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_poke_max_volts, n_poke_limits, n_own_status, n_state_pass, n_clock_step, n_restart, n_start_mark, n_set_vehicle, n_present_current, n_report_fault, n_pwm_duty_for };
     return &node;
 }

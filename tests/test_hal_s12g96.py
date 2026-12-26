@@ -79,7 +79,7 @@ class HalStructure(unittest.TestCase):
         decl = set()
         for half in ("hal_core.h", "hal_j3068.h"):   # hal.h is these two since 2026-12-06
             decl |= set(re.findall(r"\b(hal_[a-z0-9_]+)\s*\(", slurp(os.path.join(ROOT, "lincp", "include", half))))
-        self.assertEqual(len(decl), 23)
+        self.assertEqual(len(decl), 24)
         defined = set(re.findall(r"^[A-Za-z_][\w \*]*?\b(hal_[a-z0-9_]+)\s*\(", slurp(HAL_SRC) + slurp(os.path.join(PORT, "src", "identity_ref.c")) +
                                  slurp(os.path.join(PORT, "src", "lin_driver", "hal_lin_diag.c")), re.M))
         self.assertEqual(sorted(decl - defined), [], "hal.h functions the S12G96 port does not define")

@@ -115,11 +115,9 @@ void lincp_init(void) {
   evse_init_defaults(B, &(evse_state[B]));
 
 #ifdef EV_CONFIG
-  unlock(A);
-  schedule_and_reset(LOCK_CHECK_DELAY, verifyLockAStatus, NULL);
+  inlet_init(A);
 #ifndef CH_A_ONLY
-  unlock(B);
-  schedule_and_reset(LOCK_CHECK_DELAY, verifyLockBStatus, NULL);
+  inlet_init(B);
 #endif
 #endif
 
@@ -195,6 +193,20 @@ bool lincp_report_fault(uint8_t ch, bool fault) {
   return TRUE;
 }
 
+bool lincp_ev_present_current_set(uint8_t ch, const uint8_t amps[4]) {
+#ifdef EV_CONFIG
+  hal_irq_state_t s;
+  if (ch > 1U) return FALSE;
+  s = hal_irq_save();                   /* the four belong together */
+  ev_present_current_set(ch, amps);
+  hal_irq_restore(s);
+  return TRUE;
+#else
+  (void)ch; (void)amps;
+  return FALSE;
+#endif
+}
+
 bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min) {
 #ifdef EV_CONFIG
   hal_irq_state_t s;
@@ -231,8 +243,10 @@ void lincp_tick(void) {
   static uint8_t PilotSample = 0, ProxSample = 0, LINState = 0;
 
 #ifdef EV_CONFIG
+  inlet_tick(A);
   DetermineEvState(A, NO_CODE);
 #ifndef CH_A_ONLY
+  inlet_tick(B);
   DetermineEvState(B, NO_CODE);
 #endif
 #endif

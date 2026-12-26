@@ -94,6 +94,16 @@ typedef struct {
         int node;                    /* 0: both nodes, 1: the SE only, 2: the EV only */
     } noise;
     unsigned station_pwm;            /* a PWM station: its pilot oscillates, whatever the SE under test does, high for this many us of each ms (a multiple of the 10 us step); 0: none */
+    struct {                         /* the inlet's lock: it goes to where it is driven after `needs_ms` without a break; its switch says nothing while it is driven if `silent` */
+        int fitted, locked, jammed, silent;
+        unsigned needs_ms;
+        int drive;                   /* as of the last step */
+        unsigned long drive_us, off_us;
+        unsigned long shortest_us, longest_us, gap_us;   /* pulses, and the shortest pause between two */
+        unsigned pulses;
+        int stuck;                   /* the switch has failed: 1 + what it says for ever; 0: it works */
+    } lock;
+    int tell;                        /* the EV's product tells the layer the load current every 10 ms, in whole amperes rounded up */
     int no_diode;                    /* the EV's diode is shorted: its load is there in the negative half too, which then reads as far below 0 V as the high level is above */
     int cp_short;                    /* the pilot line reads 0 V DC (short to ground) */
     int force_on;                    /* the pilot's high level is forced to force_volts (a level the EV's load does not explain) */
@@ -191,9 +201,36 @@ static void load_step(void) {     /* every millisecond */
         if (pl.load_a[k] < target) pl.load_a[k] = (pl.load_a[k] + step_a > target) ? target : pl.load_a[k] + step_a;
         else if (pl.load_a[k] > target) pl.load_a[k] = (pl.load_a[k] - step_a < target) ? target : pl.load_a[k] - step_a;
     }
+    if (pl.tell && t_us % 10000UL < 1000UL) {
+        unsigned char a[4]; unsigned m;
+        for (m = 0; m < 4U; m++) a[m] = (unsigned char)(pl.load_a[m] + 0.999);
+        (void)nodes[EV_N]->present_current(a);
+    }
+}
+
+static void lock_step(void) {
+    hal_host_t *h = nodes[EV_N]->hal;
+    int d = (int)h->lock_drive[0];
+    if (!pl.lock.fitted) return;
+    if (d != pl.lock.drive) {
+        if (pl.lock.drive != HAL_LOCK_COAST) {
+            unsigned long len = t_us - pl.lock.drive_us;
+            if (!pl.lock.shortest_us || len < pl.lock.shortest_us) pl.lock.shortest_us = len;
+            if (len > pl.lock.longest_us) pl.lock.longest_us = len;
+            pl.lock.off_us = t_us;
+        }
+        if (d != HAL_LOCK_COAST) {
+            if (pl.lock.pulses++ && (!pl.lock.gap_us || t_us - pl.lock.off_us < pl.lock.gap_us)) pl.lock.gap_us = t_us - pl.lock.off_us;
+            pl.lock.drive_us = t_us;
+        }
+        pl.lock.drive = d;
+    }
+    if (d != HAL_LOCK_COAST && !pl.lock.jammed && t_us - pl.lock.drive_us >= MS(pl.lock.needs_ms)) pl.lock.locked = d == HAL_LOCK_LOCK;
+    h->lock_state[0] = pl.lock.stuck ? (hal_lock_state_t)(pl.lock.stuck - 1) : ((d != HAL_LOCK_COAST && pl.lock.silent) ? HAL_LOCK_NOT_KNOWN : (pl.lock.locked ? HAL_LOCK_LOCKED : HAL_LOCK_UNLOCKED));
 }
 
 static void plant_step(void) {
+    lock_step();
     const hal_host_t *se = nodes[SE_N]->hal;
     unsigned n;
     if (t_us % 1000UL == 0) load_step();
@@ -227,6 +264,8 @@ typedef struct { unsigned long t_us; char what; int value; } change_t;
 static change_t chg[8192];
 static unsigned nchg;
 static int prev_ev_state, prev_contactor, prev_picker, prev_pilot_mode, prev_cp_se, prev_cp_ev, prev_bus;
+static int prev_lock, closed_by_the_ev;
+static unsigned unsafe_unlock_ms;   /* the EV drove the inlet open while the contactor was closed: never */
 static unsigned long exposed_since_us, max_exposed_us;   /* how long the SE's contactor has been closed while the EV's S2 is open: it must not be longer than TSEopen (3 s, 9.7.4.2) */
 
 static void note(char what, int value) {
@@ -236,6 +275,9 @@ static void track(void) {
     int s = nodes[EV_N]->hal->ev_state[0], c = nodes[SE_N]->hal->contactor[0], p = nodes[SE_N]->schedule_picker(0), m = (int)nodes[SE_N]->hal->pilot_mode[0];
     if (s != prev_ev_state) { prev_ev_state = s; note('S', s); }          /* the EV's state pins: 'A', 'B', 'C' */
     if (c != prev_contactor) { prev_contactor = c; note('K', c); }        /* the SE's contactor */
+    if (pl.lock.fitted && pl.lock.locked != prev_lock) { prev_lock = pl.lock.locked; note('L', prev_lock); }   /* the inlet's lock */
+    if (!c) closed_by_the_ev = 0; else if (s == 'C') closed_by_the_ev = 1;   /* not when the bench itself holds CP at level 6 with S2 open */
+    if (pl.lock.fitted && c && closed_by_the_ev && pl.lock.drive == HAL_LOCK_UNLOCK && t_us % 1000UL == 0) unsafe_unlock_ms++;
     if (p != prev_picker) { prev_picker = p; note('P', p); }              /* the SE's LIN-CP schedule state */
     if (m != prev_pilot_mode) { prev_pilot_mode = m; note('M', m); }      /* the SE's pilot output mode */
     if (c && s != 'C' && !(pl.force_on && pl.force_volts > 5.0 && pl.force_volts < 7.0)) {   /* not while the bench holds CP at level 6 itself: the SE cannot know then */
@@ -302,8 +344,11 @@ static void run_ms(unsigned long ms) {
 /* plug_ms: when the connector goes in (0: the EV is there from the start). `setup` may change the HAL records (identity strings) before lincp_init(). */
 static void bench_start_with(unsigned long plug_ms, void (*setup)(void)) {
     memset(&pl, 0, sizeof pl);
+    if (getenv("PAIR_LOCK")) { pl.lock.fitted = 1; pl.lock.needs_ms = 300; }   /* any scenario with an inlet lock (a build that has one) */
     nchg = 0;
     prev_ev_state = prev_contactor = prev_picker = prev_pilot_mode = prev_cp_se = prev_cp_ev = prev_bus = -1;
+    prev_lock = -1; closed_by_the_ev = 0;
+    unsafe_unlock_ms = 0;
     exposed_since_us = max_exposed_us = 0;
     t_us = 0;
     pl.plug_us = MS(plug_ms);
@@ -1758,7 +1803,7 @@ static void sc_session_end_by_user(void) {
     run_ms(4000);
     t0 = t_us;
     console_send(EV_N, ">EU:85:S#");    /* the user asks to end the session (the layer's "unlock request" reason) */
-    run_ms(5000);
+    run_ms(7000);                        /* 5 s for the load, then Deny_V and S2 */
     t_deny = wire_signal_time("EvStatusOp", 0, t0);
     t_s2 = pl.s2_open_us >= t0 ? pl.s2_open_us : 0;
     t_k = pl.contactor_open_us >= t0 ? pl.contactor_open_us : 0;
@@ -3461,7 +3506,7 @@ static void sc_sleep_early_signal(void) {
     CHECK(headers_in(t_cmd, t_us, &first) > 0 && first <= t_cmd + MS(500), "10.1.2.2: the SE did not wake within 0.5 s of a signal %lu ms after its command", g_param % 100UL);
 }
 
-/* The SE can supply again so many ms (the argument) after the EV has asked for sleep, so also while its command is on the way: one wake-up, however early the reason came (10.1.3.1) */
+/* The SE can supply again so many ms (the argument) after it has begun to go to sleep, so also while its command is on the way: one wake-up, however early the reason came (10.1.3.1) */
 /* REQ: J3068 10.1.3.1 */
 static void sc_sleep_supply_returns(void) {
     unsigned long t0, t_awake = 0, k;
@@ -3473,11 +3518,14 @@ static void sc_sleep_supply_returns(void) {
     console_send(SE_N, ">EU:82:S#");
     for (k = 0; k < 9000UL && !t_awake; k++) { run_ms(1); if (t_us > t0 + MS(5900)) t_awake = wire_value_since("EvAwake", 0, t0); }
     CHECK(t_awake != 0, "the EV did not ask");
+    for (k = 0; k < 1000UL && said(SE_N, "LIN sleep") == 0; k++) run_ms(1);
     run_ms(g_param);
     CHECK(said(SE_N, "LIN sleep") == 1, "the SE had not begun to go to sleep: this moment shows nothing");
     console_send(SE_N, ">EU:82:C#");
     run_ms(6000);
-    INFO("the SE can supply again %lu ms after the request: it slept %u times and woke for it %u times", g_param, said(SE_N, "LIN sleep"), said(SE_N, "LIN wake ch A: 04"));
+    INFO("the SE can supply again %lu ms after it has begun to go to sleep: it slept %u times and woke for it %u times", g_param, said(SE_N, "LIN sleep"), said(SE_N, "LIN wake ch A: 04"));
+    { unsigned long t_d = wire_value_since("EvStatusOp", 0, t0), t_b = when('S', 'B', t0);
+      CHECK(t_d && t_b >= t_d && t_b <= t_d + MS(200), "9.7.4: both sides stop at once, and S2 opened %.0f ms after Deny_V", DT_MS(t_b, t_d)); }
     CHECK(said(SE_N, "LIN wake ch A: 04") == 1, "W3: the SE's reason to wake the EV was lost while it went to sleep");
     CHECK(said(SE_N, "LIN sleep") == 2 && asleep_se(), "W5: the EV, whose vehicle does not want to charge, was not let to sleep again");
 }
@@ -3631,17 +3679,19 @@ static void sc_sleep_power_loss(void) {
    session any more and after 3 s the SE lets it sleep */
 /* REQ: J3068 10.1.1.2 */
 static void sc_sleep_stuck_request(void) {
-    unsigned long t0, t_cmd;
+    unsigned long t0, t_cmd, t_s2;
     bench_start(200);
     CHECK(run_to_charging(8000), "the SE put an EV to sleep that asks for it from its first answer on and wants to charge");
     run_ms(5000);
     CHECK(charging(), "the supply did not last");
     t0 = t_us;
     console_send(EV_N, ">EU:82:S#");
-    run_ms(5500);
+    run_ms(10500);                           /* up to 5 s for the current to fall (9.7.4.1), then S2 opens, and 3 s later the SE sends the command */
+    t_s2 = when('S', 'B', t0);
+    CHECK(t_s2 != 0UL, "9.7.4: S2 did not open");
     CHECK(sleep_commands(t0, t_us, &t_cmd) == 1, "10.1.1.2: the SE does not let this EV sleep");
-    INFO("the command %.1f s after the vehicle stopped wanting to charge", DT_MS(t_cmd, t0) / 1e3);
-    CHECK(t_cmd >= t0 + MS(3000) && t_cmd <= t0 + MS(4500), "the command came %.1f s after the vehicle stopped, not about 3 s", DT_MS(t_cmd, t0) / 1e3);
+    INFO("the command %.1f s after S2 opened", DT_MS(t_cmd, t_s2) / 1e3);
+    CHECK(t_cmd >= t_s2 + MS(2900) && t_cmd <= t_s2 + MS(4000), "the command came %.1f s after S2 opened, not about 3 s", DT_MS(t_cmd, t_s2) / 1e3);
 }
 
 /* A vehicle whose controllers do not answer. The EV asks for sleep as usual. When the SE wakes it, it asserts the vehicle's wake line and waits EV_SLEEP_DELAY for an answer: none comes in the first
@@ -3729,10 +3779,10 @@ static void sc_sleep_user_unlocks(void) {
         run_ms(1);
         drive = (int)nodes[EV_N]->hal->lock_drive[0];
         if (drive != last) { last = drive; t_drive = t_us; }
-        if (t_us - t_drive >= MS(200) && drive == HAL_LOCK_LOCK) nodes[EV_N]->hal->lock_locked[0] = true;
-        if (t_us - t_drive >= MS(200) && drive == HAL_LOCK_UNLOCK) nodes[EV_N]->hal->lock_locked[0] = false;
+        if (t_us - t_drive >= MS(200) && drive == HAL_LOCK_LOCK) nodes[EV_N]->hal->lock_state[0] = HAL_LOCK_LOCKED;
+        if (t_us - t_drive >= MS(200) && drive == HAL_LOCK_UNLOCK) nodes[EV_N]->hal->lock_state[0] = HAL_LOCK_UNLOCKED;
         if (k == 9000UL) {
-            CHECK(charging() && nodes[EV_N]->hal->lock_locked[0], "not charging with the lock closed: this shows nothing");
+            CHECK(charging() && nodes[EV_N]->hal->lock_state[0] == HAL_LOCK_LOCKED, "not charging with the lock closed: this shows nothing");
             if (g_param) { pl.cp_short = 1; vb_set_mute(SE_N, 1); } else console_send(EV_N, ">EU:82:S#");
         }
         if (k == 19000UL) {
@@ -3742,8 +3792,323 @@ static void sc_sleep_user_unlocks(void) {
         }
         if (k == 22000UL) break;
     }
-    CHECK(t0 && !nodes[EV_N]->hal->lock_locked[0], "U2, 10.1.1.4: the inlet is still locked 3 s after the user ended the session");
+    CHECK(t0 && nodes[EV_N]->hal->lock_state[0] == HAL_LOCK_UNLOCKED, "U2, 10.1.1.4: the inlet is still locked 3 s after the user ended the session");
     CHECK(said(EV_N, "LIN wake") == 0, "U2: LIN woke for it");
+}
+
+/* ---- the inlet's lock and its stop button (variants built with them; lock.c) ------------------------------------------------------------------ */
+static void fit_the_lock(unsigned needs_ms) { pl.lock.fitted = 1; pl.lock.needs_ms = needs_ms; }
+static void press(unsigned long ms) { nodes[EV_N]->hal->stop_button[0] = true; run_ms(ms); nodes[EV_N]->hal->stop_button[0] = false; }
+
+/* The lock in a session: locked before EvStatusOp = Permit_V (9.7.2.1); a stop on the console opens it, not before S2 has been open for 3 s; again; the user's end (>EU:85) and an unplug. The argument: how long the lock
+   has to be driven (ms), 1000 more: its switch says nothing while it moves */
+/* REQ: J3068 9.7.2.1, J3068 9.8.2.2 */
+static void sc_lock_session(void) {
+    unsigned long t0, t_l, t_permit, t_s2;
+    bench_start(200);
+    fit_the_lock((unsigned)(g_param % 1000UL)); pl.lock.silent = g_param >= 1000UL;
+    CHECK(run_to_charging(10000), "no charging within 10 s");
+    t_l = when('L', 1, 0); t_permit = wire_value_since("EvStatusOp", 1, 0);
+    INFO("locked %.0f ms after the plug-in, Permit_V on the wire after %.0f ms", DT_MS(t_l, MS(200)), DT_MS(t_permit, MS(200)));
+    CHECK(t_l && t_permit > t_l, "9.7.2.1: Permit_V went out %.0f ms before the inlet was locked", DT_MS(t_l, t_permit));
+    run_ms(3000);
+    t0 = t_us; console_send(EV_N, ">EU:82:S#"); run_ms(12000);
+    t_s2 = when('S', 'B', t0); t_l = when('L', 0, t0);
+    INFO("a stop: S2 open after %.0f ms, the inlet after %.0f ms", DT_MS(t_s2, t0), DT_MS(t_l, t0));
+    CHECK(t_s2 && t_l >= t_s2 + MS(3000) && t_l <= t_s2 + MS(3000) + MS(g_param % 1000UL) + MS(1600), "the inlet opened %.0f ms after S2, not after TSEopen (3 s)", DT_MS(t_l, t_s2));
+    console_send(EV_N, ">EU:82:C#"); run_ms(6000);
+    CHECK(both_charge() && pl.lock.locked, "no charging after the stop");
+    t0 = t_us; console_send(EV_N, ">EU:85:S#"); run_ms(12000);
+    CHECK(when('L', 0, t0) && !pl.lock.locked && !both_charge(), "9.8.2.2: the inlet is locked after the user has ended the session");
+    unplug(); run_ms(3000); plug_in(0x66); run_ms(8000);
+    CHECK(both_charge(), "no charging after a new plug-in");
+    INFO("%u pulses of %.0f to %.0f ms, at least %.0f ms apart", pl.lock.pulses, pl.lock.shortest_us / 1e3, pl.lock.longest_us / 1e3, pl.lock.gap_us / 1e3);
+    CHECK(pl.lock.shortest_us >= MS(490) && pl.lock.longest_us <= MS(520) && pl.lock.gap_us >= MS(1000), "the pulses are not as configured");
+}
+
+/* The wish to charge comes back so many ms (the argument) after the EV has begun to open the inlet: the lock may still read locked, and S2 does not close before the inlet has been locked again */
+/* REQ: J3068 9.7.2.1 */
+static void sc_lock_wanted_while_it_opens(void) {
+    unsigned long t0, k;
+    bench_start(200);
+    fit_the_lock(300); pl.tell = 1;          /* a quick stop: the link does not sleep before the inlet opens */
+    CHECK(run_to_charging(10000), "no charging within 10 s");
+    run_ms(1000);
+    console_send(EV_N, ">EU:82:S#");
+    for (k = 0; k < 10000UL && pl.lock.drive != HAL_LOCK_UNLOCK; k++) run_ms(1);
+    CHECK(k < 10000UL, "the EV does not open the inlet");
+    run_ms(g_param);
+    t0 = t_us; console_send(EV_N, ">EU:82:C#"); run_ms(6000);
+    CHECK(both_charge() && pl.lock.locked, "no charging after the wish has come back");
+    CHECK(when('S', 'C', t0) > when('L', 1, t0) && when('L', 1, t0), "9.7.2.1: S2 closed before the inlet was locked again");
+}
+
+/* A lock that never locks: no Permit_V, no charging, code 23h, five pulses, one that opens the inlet and no more; a new plug-in with a sound lock charges. Argument 1: it is locked and does not open: tried again for ever, more slowly after five pulses */
+/* REQ: J3068 9.7.2.1, J3068 9.8.1.1 */
+static void sc_lock_jammed(void) {
+    unsigned n;
+    bench_start(200);
+    fit_the_lock(300);
+    if (g_param) {
+        CHECK(run_to_charging(10000), "no charging within 10 s");
+        run_ms(1000); pl.lock.jammed = 1; pl.lock.pulses = 0;
+        console_send(EV_N, ">EU:85:S#"); run_ms(40000);
+        INFO("the inlet does not open: %u pulses in 40 s", pl.lock.pulses);
+        CHECK(pl.lock.pulses >= 6U && pl.lock.pulses <= 9U && said(EV_N, "does not unlock") == 1, "%u pulses in 40 s", pl.lock.pulses);
+        pl.lock.jammed = 0; run_ms(12000);
+        CHECK(!pl.lock.locked, "it did not go on trying");
+            return;
+    }
+    pl.lock.jammed = 1;
+    run_ms(40000);
+    n = pl.lock.pulses;
+    INFO("the inlet does not lock: %u pulses in 40 s", n);
+    CHECK(n == 6U && said(EV_N, "does not lock") == 1, "%u pulses, not 5 and one that opens the inlet", n);
+    CHECK(wire_value_since("EvStatusOp", 1, 0) == 0, "9.7.2.1: Permit_V with an inlet that is not locked");
+    CHECK(said(EV_N, ">IA:E:23:S") == 1 && said(SE_N, ">IA:E:23:S") == 1, "Table 15, 23h: the SE does not know that the inlet does not lock");
+    CHECK(!nodes[SE_N]->hal->contactor[0], "the contactor closed with an open inlet");
+    unplug(); pl.lock.jammed = 0; run_ms(3000); plug_in(0x66); run_ms(8000);
+    CHECK(both_charge(), "no charging with a sound lock after a new plug-in");
+}
+
+/* S2 has closed so many times with the pin out */
+static unsigned s2_closed_with_the_pin_out(unsigned long t0) {
+    unsigned i, n = 0; int pin = 0;
+    for (i = 0; i < nchg; i++) {
+        if (chg[i].what == 'L') pin = chg[i].value;
+        else if (chg[i].what == 'S' && chg[i].value == 'C' && !pin && chg[i].t_us >= t0) n++;
+    }
+    return n;
+}
+
+/* The pin moves and the lock's switch has failed: the argument's tens 1, it always says open, 2, it says nothing. The EV does not charge, says so, and lets go of the connector. Then (the units) 0 the user asks for the
+   connector on the console, 1 presses the button, 2 nobody asks: the pin is out in the end */
+/* REQ: J3068 9.7.2.1, J3068 9.8.1.1 */
+static void sc_lock_switch_fails(void) {
+    unsigned who = (unsigned)(g_param % 10UL), n;
+    bench_start(200); fit_the_lock(300); pl.lock.stuck = 1 + (int)(g_param / 10UL == 1UL ? HAL_LOCK_UNLOCKED : HAL_LOCK_NOT_KNOWN);
+    run_ms(16000); n = pl.lock.pulses;
+    INFO("16 s after the start: %u pulses, the pin is %s", n, pl.lock.locked ? "in" : "out");
+    CHECK(said(EV_N, "does not lock") == 1 && !both_charge() && s2_closed_with_the_pin_out(0) == 0U, "it charges, or does not say that the inlet does not lock");
+    CHECK(!pl.lock.locked && n == 6U, "a failed switch holds the connector: %u pulses", n);
+    if (who == 0U) console_send(EV_N, ">EU:85:S#"); else if (who == 1U) press(200);
+    run_ms(60000);
+    CHECK(!pl.lock.locked && !both_charge(), "the connector is trapped, or the pair charges");
+}
+
+/* The switch says "locked" for ever, from a moment in the first session on. A stop opens the inlet; so many ms later (the argument) the wish to charge comes back: S2 does not close with the pin out */
+/* REQ: J3068 9.7.2.1 */
+static void sc_lock_switch_says_locked(void) {
+    unsigned long t0;
+    bench_start(200); fit_the_lock(300); CHECK(run_to_charging(10000), "no charging within 10 s"); run_ms(1000);
+    pl.lock.stuck = 1 + (int)HAL_LOCK_LOCKED;
+    console_send(EV_N, ">EU:82:S#"); run_ms(g_param); t0 = t_us;
+    console_send(EV_N, ">EU:82:C#"); run_ms(12000);
+    CHECK(s2_closed_with_the_pin_out(0) == 0U, "9.7.2.1: S2 closed with the inlet open, because a failed switch says locked");
+    CHECK(both_charge() && pl.lock.locked, "no charging %.0f s after the wish has come back", DT_MS(t_us, t0) / 1e3);
+}
+
+/* No connector, and the lock does not say that it is open: the argument 1 it says locked, 2 nothing, 3 the pin is in and jammed. It is tried a few times, then slowly, and said once */
+/* REQ: J3068 9.8.1.1 */
+static void sc_lock_without_a_connector(void) {
+    unsigned n;
+    bench_start(200); fit_the_lock(300); unplug();
+    if (g_param == 3UL) { pl.lock.locked = 1; pl.lock.jammed = 1; } else pl.lock.stuck = 1 + (int)(g_param == 1UL ? HAL_LOCK_LOCKED : HAL_LOCK_NOT_KNOWN);
+    run_ms(5000); n = pl.lock.pulses; run_ms(60000); n = pl.lock.pulses - n;
+    INFO("%u pulses in a minute", n);
+    CHECK(n >= 4U && n <= 10U && said(EV_N, "does not unlock") == 1, "%u pulses in a minute without a connector, \"does not unlock\" said %u times", n, said(EV_N, "does not unlock"));
+}
+
+/* The button, and 20 s later another reason not to charge: 0 the user asks on the console as well, 1 an ordinary stop on the console, 2 the vehicle wants no more. The inlet opens once and stays open; without that reason
+   the pair charges again */
+/* REQ: J3068 9.8.1.1 */
+static void sc_stop_button_and_more(void) {
+    unsigned long t0; unsigned i, moves = 0;
+    bench_start(200); fit_the_lock(300); CHECK(run_to_charging(10000), "no charging within 10 s"); run_ms(1000);
+    t0 = t_us; press(200); run_ms(20000);
+    if (g_param == 0UL) console_send(EV_N, ">EU:85:S#"); else if (g_param == 1UL) console_send(EV_N, ">EU:82:S#"); else CHECK(nodes[EV_N]->set_vehicle(1) == 1, "not taken");
+    run_ms(60000);
+    for (i = 0; i < nchg; i++) if (chg[i].what == 'L' && chg[i].t_us > t0) moves++;
+    CHECK(moves == 1U && !pl.lock.locked && !both_charge(), "the inlet moved %u times, and it is %s", moves, pl.lock.locked ? "locked" : "open");
+    if (g_param != 1UL) return;
+    console_send(EV_N, ">EU:82:C#"); run_ms(8000);
+    CHECK(pl.lock.locked && both_charge(), "no charging after the last reason has gone");
+}
+
+/* The button is pressed with no connector in; so many ms later (the argument) one is plugged in: it charges as after any plug-in */
+/* REQ: J3068 9.8.1.1 */
+static void sc_stop_button_before_the_plug_in(void) {
+    unsigned long t0;
+    bench_start(200); fit_the_lock(300); CHECK(run_to_charging(10000), "no charging within 10 s"); run_ms(1000);
+    console_send(EV_N, ">EU:85:S#"); run_ms(9500); unplug(); run_ms(4000);
+    press(200); run_ms(g_param); t0 = t_us; plug_in(0x66); run_ms(5000);
+    CHECK(said(EV_N, "stop button") == 1, "the press was not seen: this shows nothing");
+    CHECK(both_charge(), "no charging within 5 s of the plug-in");
+    INFO("charging %.0f ms after the plug-in", DT_MS(when('K', 1, t0), t0));
+}
+
+/* The product tells the load current. An ordinary stop of the EV ends when at most 1 A flows, and EvPresentCurrentX carries the current */
+/* REQ: J3068 9.7.4.1, J3068 8.3.12.1 */
+static void sc_ev_tells_its_current(void) {
+    unsigned long t0, t_deny;
+    bench_start(200); charge_with_load(30.0, 20.0); pl.tell = 1;
+    CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(4000);
+    CHECK(last_wire_value("EvPresentCurrentL1") == 30U, "8.3.12.1: EvPresentCurrentL1 = %u on the wire, the load is %.1f A", last_wire_value("EvPresentCurrentL1"), load_max());
+    t0 = t_us; console_send(EV_N, ">EU:82:S#"); run_ms(7000);
+    t_deny = wire_signal_time("EvStatusOp", 0, t0);
+    INFO("30 A at 20 A/s: Deny_V %.0f ms after the stop, %.1f A when the contactor opened", DT_MS(t_deny, t0), pl.load_at_contactor_open);
+    CHECK(t_deny > t0 + MS(1400) && t_deny < t0 + MS(1800), "9.7.4.1: Deny_V %.0f ms after the stop; the load needs 1450 ms to 1 A", DT_MS(t_deny, t0));
+    CHECK(pl.load_at_contactor_open <= 1.0 && pl.load_at_s2_open <= 1.0, "9.7.4.1: %.1f A at the contactor, %.1f A at S2", pl.load_at_contactor_open, pl.load_at_s2_open);
+    CHECK(last_wire_value("EvPresentCurrentL1") <= 1U, "8.3.12.1: EvPresentCurrentL1 = %u after the stop", last_wire_value("EvPresentCurrentL1"));
+}
+
+/* The EV ends the charging by itself, here because its simulated battery is full (a variant: after 5 s with S2 closed), at 40 moments of the schedule and with 30 A flowing. A stop that begins inside the tick
+   is as ordinary as one from the console: Deny_V goes out, and the contactor opens, at 1 A at most */
+/* REQ: J3068 9.7.4.1 */
+static void sc_ev_stops_by_itself(void) {
+    unsigned k, early = 0, cut = 0, none = 0, silent = 0, late = 0; double worst = 0, latest = -1e9;
+    for (k = 0; k < 40U; k++) {
+        unsigned long t0, i; double at_deny = -1.0;
+        bench_start(200); charge_with_load(30.0, 20.0); pl.tell = 1;
+        if (!run_to_charging(8000)) { none++; continue; }
+        run_ms(1000); console_send(EV_N, ">EU:82:S#"); run_ms(3000UL + 7UL * k); console_send(EV_N, ">EU:82:C#");   /* moves the end against the schedule */
+        run_ms(1000); t0 = t_us;
+        for (i = 0; i < 9000UL && !(pl.contactor_open_us >= t0); i++) { run_ms(1); if (at_deny < 0 && wire_value_since("EvStatusOp", 0, t0)) at_deny = load_max(); }
+        if (!(pl.contactor_open_us >= t0) || at_deny < 0) { none++; continue; }
+        if (at_deny > 1.0) early++;
+        if (pl.load_at_contactor_open > 1.0) cut++;
+        if (at_deny > worst) worst = at_deny;
+        run_ms(300);                            /* S2 may open after the contactor */
+        { double lead = DT_MS(wire_value_since("EvStatusOp", 0, t0), pl.s2_open_us); if (lead > latest) latest = lead; if (lead > 0) silent++; }
+        { unsigned long t_b = when('S', 'B', t0), t_d = wire_value_since("EvStatusOp", 0, t0); if (!t_b || (t_d && t_b > t_d + MS(200))) late++; }
+    }
+    INFO("40 ends: %u times Deny_V with more than 1 A, at up to %.1f A; the contactor opened %u times under load", early, worst, cut);
+    CHECK(none == 0, "%u rounds without charging or without an end: this shows nothing", none);
+    CHECK(early == 0 && cut == 0, "9.7.4.1: Deny_V went out at up to %.1f A in %u of 40 ends, and the contactor opened under load in %u", worst, early, cut);
+    CHECK(silent == 0, "9.7.4: S2 opened before Deny_V was on the wire in %u of 40 ends, by up to %.0f ms", silent, latest);
+    CHECK(late == 0, "9.7.4: S2 was not open 200 ms after Deny_V in %u of 40 ends", late);
+}
+
+/* A stop of the EV that is taken back within its first 180 ms, with a charger that follows the limit at 2 000 A/s: the contactor never opens while S2 stays closed, and never above 1 A; the pair charges in the end */
+/* REQ: J3068 9.7.4.1, J3068 9.7.4.2 */
+static void sc_ev_stop_taken_back(void) {
+    unsigned k, cut = 0, opened = 0, lost = 0; double worst = 0;
+    for (k = 1; k < 180U; k += 4U) {
+        unsigned long t0, t_k, t_s2;
+        bench_start(200); charge_with_load(30.0, 2000.0); pl.tell = 1;
+        if (!run_to_charging(8000)) { lost++; continue; }
+        run_ms(1500U + k % 7U); t0 = t_us;
+        console_send(EV_N, ">EU:82:S#"); run_ms(k); console_send(EV_N, ">EU:82:C#"); run_ms(4000);
+        t_k = pl.contactor_open_us >= t0 ? pl.contactor_open_us : 0; t_s2 = when('S', 'B', t0);
+        if (t_k) { opened++; if (pl.load_at_contactor_open > worst) worst = pl.load_at_contactor_open; if (!t_s2 || t_s2 > t_k + MS(200)) cut++; }
+        if (!both_charge()) lost++;
+    }
+    INFO("45 moments: the contactor opened in %u, at up to %.1f A", opened, worst);
+    CHECK(opened >= 3U && opened <= 42U, "the moments do not lie around Deny_V: %u", opened);
+    CHECK(cut == 0U && worst <= 1.0, "9.7.4.1: the contactor opened %u times while S2 stayed closed, at up to %.1f A", cut, worst);
+    CHECK(lost == 0U, "not charging in the end in %u cases", lost);
+}
+
+/* The SE stops for a short fault, and before S2 is open the user of the EV stops, too: the EV says so at once, and the SE, ready again, does not close its contactor for it. 15 pairs of moments, the end of the fault at least 200 ms after the user's stop */
+/* REQ: J3068 9.7.4.1 */
+static void sc_ev_stops_after_the_se(void) {
+    unsigned a, b, again = 0, late = 0, lost = 0; double worst = 0;
+    for (b = 100; b <= 500U; b += 200U) for (a = b + 200U; a <= 900U; a += 100U) {     /* the fault lasts a ms; the user stops b ms after it began */
+        unsigned long t0, t_u, t_d;
+        bench_start(200);                          /* nobody tells the EV its current: beside an SE that supplies it would wait 5 s */
+        if (!run_to_charging(8000)) { lost++; continue; }
+        run_ms(1500); t0 = t_us; (void)nodes[SE_N]->report_fault(1);
+        run_ms(b); console_send(EV_N, ">EU:82:S#"); t_u = t_us;
+        run_ms(a - b); (void)nodes[SE_N]->report_fault(0);
+        run_ms(3000);
+        t_d = wire_value_since("EvStatusOp", 0, t_u);
+        if (when('K', 1, t0)) { again++; INFO("fault for %u ms, stop after %u: closed again at %.0f ms, open at %.0f, Deny_V at %.0f, S2 open at %.0f", a, b, DT_MS(when('K', 1, t0), t0), DT_MS(when('K', 0, when('K', 1, t0)), t0), DT_MS(t_d, t0), DT_MS(when('S', 'B', t0), t0)); }
+        if (!t_d || t_d > t_u + MS(200)) late++;
+        if (t_d && DT_MS(t_d, t_u) > worst) worst = DT_MS(t_d, t_u);
+    }
+    INFO("15 pairs of moments: Deny_V after %.0f ms at the latest", worst);
+    CHECK(lost == 0, "no charging in %u cases", lost);
+    CHECK(again == 0, "the SE closed its contactor again in %u of 15 cases, for an EV that had stopped", again);
+    CHECK(late == 0, "9.7.4: Deny_V came later than 200 ms after the user's stop in %u of 15 cases, %.0f ms at worst", late, worst);
+}
+
+/* Somebody opens the inlet by hand while the pair charges, for so many ms (the argument): the EV's limit is 0 within 100 ms (10.8.5.1); under 1 s it goes on; after it the EV stops in order (10.8.5.2, 9.7.4), does not lock
+   against the hand, and allows the charging again 45 s later */
+/* REQ: J3068 10.8.5.1, J3068 10.8.5.2 */
+static void sc_lock_opened_by_hand(void) {
+    unsigned long t0, t_zero = 0, k, t_s2;
+    bench_start(200);
+    fit_the_lock(300);
+    charge_with_load(30.0, 60.0);
+    CHECK(run_to_charging(10000), "no charging within 10 s");
+    run_ms(4000);
+    t0 = t_us;
+    pl.lock.locked = 0; pl.lock.jammed = 1;
+    for (k = 0; k < 8000UL; k++) {
+        run_ms(1);
+        if (k == g_param) { pl.lock.jammed = 0; if (g_param < 1000UL) pl.lock.locked = 1; }
+        if (!t_zero && nodes[EV_N]->avail_amps(0) == 0) t_zero = t_us;
+    }
+    t_s2 = when('S', 'B', t0);
+    INFO("opened by hand for %lu ms: the limit 0 A after %.0f ms, S2 open after %.0f ms with %.1f A flowing", g_param, DT_MS(t_zero, t0), DT_MS(t_s2, t0), pl.load_at_s2_open);
+    CHECK(t_zero && t_zero <= t0 + MS(100), "10.8.5.1: the limit went to 0 A after %.0f ms, not within TEV_unlocked (100 ms)", DT_MS(t_zero, t0));
+    if (g_param < 1000UL) { CHECK(t_s2 == 0 && both_charge() && nodes[EV_N]->avail_amps(0) > 0, "the charging does not go on after %lu ms", g_param); return; }
+    CHECK(t_s2 >= t0 + MS(1000) && t_s2 <= t0 + MS(6500) && pl.load_at_s2_open <= 1.0, "10.8.5.2: S2 opened after %.0f ms with %.1f A", DT_MS(t_s2, t0), pl.load_at_s2_open);
+    CHECK(when('L', 1, t0) == 0, "the lock closed against the hand that had opened it");
+    run_ms(36000);
+    CHECK(!both_charge(), "charging again before the 45 s are over");
+    run_ms(12000);
+    CHECK(both_charge() && pl.lock.locked, "no charging after 45 s with the connector still in");
+}
+
+/* The stop button. The argument / 100: the case, % 100: a time in seconds. 0 pressed once and left plugged in: the inlet opens after S2, charging again 45 s after the press; 1 pressed again after so many s: 45 s from there; 2 held
+   down for 60 s: counts once, is named; 3 unplugged after so many s: over at once, the next plug-in charges; 4 the lock does not close at the end: a fault, no charging; 5 the SE starts over, 6 falls silent for 6 s,
+   7 CP at 0 V for 3 s, each after so many s: the 45 s stay; 8 pressed while the SE pauses, so that nothing is charging and the inlet is locked: the inlet is open within 3 s; 9 the pair sleeps when the 45 s end */
+/* REQ: J3068 9.8.1.1, J3068 9.8.2.1, J3068 9.8.2.2 */
+static void sc_stop_button(void) {
+    unsigned what = (unsigned)(g_param / 100UL);
+    unsigned long t0, t_press, t_k, t_end, t_l, s = g_param % 100UL;
+    bench_start(200);
+    fit_the_lock(300);
+    CHECK(run_to_charging(10000), "no charging within 10 s");
+    run_ms(2000);
+    if (what == 8U) { console_send(SE_N, ">EU:82:S#"); run_ms(9500); CHECK(pl.lock.locked && !both_charge(), "not locked while the SE pauses: this shows nothing"); t0 = t_us; press(200); run_ms(3000);
+        CHECK(!pl.lock.locked && when('L', 0, t0) <= t0 + MS(3000), "9.8.1.1: the inlet opened %.0f ms after the press", DT_MS(when('L', 0, t0), t0)); return; }
+    t0 = t_press = t_us;
+    press(what == 2U ? 60000UL : 200UL);
+    if (what == 9U) console_send(SE_N, ">EU:82:S#");
+    if (what != 2U) run_ms(s * 1000UL + 1UL);
+    if (what == 1U) { t_press = t_us; press(200); }
+    else if (what == 3U) {
+        unplug(); run_ms(3000);
+        CHECK(!nodes[SE_N]->hal->contactor[0], "the contactor is closed without a connector");
+        plug_in(0x66); t0 = t_us; run_ms(8000);
+        CHECK(both_charge(), "no charging after a new plug-in %lu s after the press", s);
+        return;
+    } else if (what == 4U) pl.lock.jammed = 1;
+    else if (what == 5U) nodes[SE_N]->restart();
+    else if (what == 6U) { vb_set_mute(SE_N, 1); run_ms(6000); vb_set_mute(SE_N, 0); }
+    else if (what == 7U) { pl.cp_short = 1; run_ms(3000); pl.cp_short = 0; }
+    t_end = t_press + MS(45000);
+    if (what != 2U) {
+        while (t_us < t_end - MS(500)) run_ms(10);
+        t_l = when('L', 0, t0);
+        CHECK(t_l && when('S', 'B', t0) && t_l >= when('S', 'B', t0) + MS(3000), "the inlet opened %.0f ms after the press, S2 after %.0f ms", DT_MS(t_l, t0), DT_MS(when('S', 'B', t0), t0));
+        CHECK(!pl.lock.locked && !nodes[SE_N]->hal->contactor[0] && when('K', 1, t0) == 0, "locked or charging before the 45 s are over");
+        if (what == 9U) { CHECK(asleep_se(), "the SE does not sleep: this shows nothing"); console_send(SE_N, ">EU:82:C#"); }
+        run_ms(what == 9U ? 15000 : 12000);
+    }
+    t_k = when('K', 1, t0);
+    if (what == 4U) {
+        CHECK(t_k == 0 && said(EV_N, "does not lock") == 1 && !nodes[SE_N]->hal->contactor[0], "charging with an inlet that does not lock");
+        run_ms(15000);
+        CHECK(when('K', 1, t0) == 0, "charging with an inlet that does not lock");
+    } else {
+        INFO("case %u, %lu s: charging again %.1f s after the last press", what, s, DT_MS(t_k, t_press) / 1e3);
+        CHECK(t_k >= t_end && t_k <= t_end + MS(what == 9U ? 12000 : 6000) && pl.lock.locked && both_charge(), "charging again %.1f s after the last press, not after 45 s", DT_MS(t_k, t_press) / 1e3);
+    }
+    CHECK(said(EV_N, "stop button\r") == (what == 1U ? 2U : 1U), "%u presses counted", said(EV_N, "stop button\r"));
+    CHECK(said(EV_N, "the stop button is stuck") == (what == 2U ? 1U : 0U), "a stuck button is %snamed", what == 2U ? "not " : "");
 }
 
 /* Anything at any time: forty events at random moments (the argument is the seed): the vehicle and the station change their minds, faults come and go, the connector goes out and in, CP falls to 0 V, S2 closes
@@ -3965,6 +4330,23 @@ static void sc_limits_fit_late(void) {
     CHECK(both_charge(), "the limits fit now, and the pair does not charge within 10 s");
 }
 
+/* An EV whose limits do not fit for the first so many ms (the argument) of every Initialization, and fit then: a limited number of control sequences, not one after the other for ever */
+/* REQ: J3068 10.4.2 */
+static void sc_limits_fit_late_every_time(void) {
+    static const unsigned BAD[8] = { 2770, 4800, 1200, 2080, 60, 60, 60, 2 }, GOOD[8] = { 2770, 4800, 1200, 2080, 6, 6, 6, 2 };
+    unsigned long k, starts = 0, last = 0, t_init = 0; int prev = 0, p;
+    bench_start(200);
+    for (k = 0; k < 9000000UL; k++) {
+        step(); p = nodes[SE_N]->schedule_picker(0);
+        if (p == PICKER_START_VER + 1 && prev != p) { starts++; last = t_us; }
+        if (p == PICKER_START_VER + 3 && prev != p) t_init = t_us;
+        prev = p;
+        nodes[EV_N]->poke_limits((!t_init || p < PICKER_START_VER + 3 || t_us < t_init + MS(g_param)) ? BAD : GOOD);
+    }
+    INFO("%lu control sequences in 90 s, the last from %.1f s on", starts, last / 1e6);
+    CHECK(starts >= 4UL && starts <= 7UL, "10.4.2: %lu control sequences in 90 s", starts);
+}
+
 /* Forty random events with this EV; the argument is the seed, and 1000 more for the older one: its session can stand still for good once the SE's one timed wake-up in a connection is used up, and then the
    next plug-in charges. From 2000 on: with the SE of version 1's behaviour */
 /* REQ: J3068 9.7.4.2 */
@@ -4173,7 +4555,7 @@ static void sc_pwm_session(void) {
     CHECK(wait_duty(26, 200) != 0, "a setting of 16 A does not reach the pilot while charging (%d %%)", pwm_duty());
     CHECK(both_charge(), "a change of the current ended the supply");
     /* the EV pauses: S2 opens, then the contactor; the pilot goes on */
-    t0 = t_us; console_send(EV_N, ">EU:82:S#"); run_ms(3000);
+    t0 = t_us; console_send(EV_N, ">EU:82:S#"); run_ms(7000);   /* up to 5 s for the current to fall (9.7.4.1) */
     t_s2 = when('S', 'B', t0); t_k = when('K', 0, t0);
     CHECK(t_s2 && t_k && t_k >= t_s2 && t_k <= t_s2 + MS(100), "the contactor opened %.0f ms after S2", DT_MS(t_k, t_s2));
     CHECK(pwm_duty() == 26, "the pilot changed although only the EV paused");
@@ -4206,6 +4588,20 @@ static void sc_pwm_session(void) {
     for (n = 0; n < 1200U && pwm_duty() < 0; n++) run_ms(1);
     CHECK(headers_in(t0, t_us, &first) > 10U && n >= 1200U, "5.3.1.4: after a new plug-in the SE did not try LIN first");
     CHECK(run_to_pwm_charging(6000), "no charging after a new plug-in");
+}
+
+/* Both sides built with PWM: a pair that charges on LIN loses the bus for so many ms (the argument) and stays on LIN afterwards: PWM is for an EV with which LIN has not worked in this connection (5.3.1.4) */
+/* REQ: J3068 5.3.1.4 */
+static void sc_pwm_not_after_lin(void) {
+    unsigned long t0;
+    bench_start(200);
+    CHECK(run_to_charging(8000) && pwm_duty() == -1, "no charging on LIN within 8 s");
+    run_ms(1000);
+    t0 = t_us;
+    vb_attach(1, 1); run_ms(g_param); vb_attach(1, 0);       /* neither hears the other */
+    run_ms(9000);
+    CHECK(when('M', HAL_PILOT_PWM, t0) == 0, "5.3.1.4: PWM %.1f s after the loss of the bus, although LIN had worked", DT_MS(when('M', HAL_PILOT_PWM, t0), t0) / 1e3);
+    CHECK(both_charge() && pwm_duty() == -1, "no charging on LIN after %lu ms without the EV's answers", g_param);
 }
 
 /* 0 V with a dead bus early in version selection, for so many ms (the argument), before the EV has answered: no PWM meanwhile and none before LIN has had its 1.3 s again after the return (5.3.1.4); the EV answers
@@ -5598,7 +5994,7 @@ static const scenario_t SCENARIOS[] = {
     { "se_restarts_on_ev_not_available", sc_se_restarts_on_ev_not_available }, { "se_init_restart_storm", sc_se_init_restart_storm }, { "ev_restarts_on_se_not_available", sc_ev_restarts_on_se_not_available },
     { "schedule_repetition", sc_schedule_repetition }, { "sleep_ev_wakes", sc_sleep_ev_wakes }, { "sleep_se_own_reason", sc_sleep_se_own_reason }, { "sleep_s2_toggle", sc_sleep_s2_toggle },
     { "sleep_power_loss", sc_sleep_power_loss }, { "sleep_stuck_request", sc_sleep_stuck_request }, { "sleep_vehicle_silent", sc_sleep_vehicle_silent }, { "sleep_on_pwm", sc_sleep_on_pwm },
-    { "sleep_battery_full", sc_sleep_battery_full }, { "sleep_user_unlocks", sc_sleep_user_unlocks }, { "sleep_random", sc_sleep_random }, { "sleep_se_wakes", sc_sleep_se_wakes }, { "sleep_command_lost", sc_sleep_command_lost }, { "sleep_without_consent", sc_sleep_without_consent },
+    { "sleep_battery_full", sc_sleep_battery_full }, { "sleep_user_unlocks", sc_sleep_user_unlocks }, { "lock_session", sc_lock_session }, { "lock_wanted_while_it_opens", sc_lock_wanted_while_it_opens }, { "lock_jammed", sc_lock_jammed }, { "lock_opened_by_hand", sc_lock_opened_by_hand }, { "stop_button", sc_stop_button }, { "sleep_random", sc_sleep_random }, { "sleep_se_wakes", sc_sleep_se_wakes }, { "sleep_command_lost", sc_sleep_command_lost }, { "sleep_without_consent", sc_sleep_without_consent },
     { "sleep_never_let", sc_sleep_never_let }, { "sleep_unasked", sc_sleep_unasked }, { "sleep_wish_crosses", sc_sleep_wish_crosses }, { "sleep_asked_while_supplying", sc_sleep_asked_while_supplying },
     { "sleep_unplugged", sc_sleep_unplugged }, { "sleep_after_failure", sc_sleep_after_failure }, { "sleep_early_signal", sc_sleep_early_signal }, { "sleep_supply_returns", sc_sleep_supply_returns },
     { "sleep_reset_ev", sc_sleep_reset_ev }, { "id_protocol", sc_id_protocol }, { "crc_pages", sc_crc_pages }, { "crc_faults", sc_crc_faults }, { "crc_data_stage", sc_crc_data_stage }, { "id_content", sc_id_content }, { "data_values", sc_data_values }, { "current_signals", sc_current_signals }, { "j3068_2_values", sc_j3068_2_values }, { "j3072_pages_on_wire", sc_j3072_pages_on_wire }, { "data_pages_on_wire", sc_data_pages_on_wire }, { "j3072_protocol", sc_j3072_protocol }, { "se_power_outage", sc_se_power_outage }, { "driver_counters", sc_driver_counters }, { "console_commands", sc_console_commands }, { "replug", sc_replug }, { "signal_values", sc_signal_values }, { "op_frames_by_version", sc_op_frames_by_version }, { "init_values_are_valid", sc_init_values_are_valid }, { "init_handshake", sc_init_handshake }, { "bus_fuzz", sc_bus_fuzz }, { "rti_pass_budget", sc_rti_pass_budget }, { "ev_follows_deny_v", sc_ev_follows_deny_v }, { "closing_times", sc_closing_times }, { "ev_stops_and_resumes", sc_ev_stops_and_resumes }, { "se_stops", sc_se_stops }, { "current_adaptation", sc_current_adaptation }, { "se_ramp_down", sc_se_ramp_down }, { "se_resumes_during_ramp_down", sc_se_resumes_during_ramp_down }, { "se_fault_stop", sc_se_fault_stop }, { "se_keeps_ev_minimum", sc_se_keeps_ev_minimum }, { "current_coding", sc_current_coding }, { "coding_tracks", sc_coding_tracks }, { "plug_codings", sc_plug_codings }, { "se_limits_below_ev_minimum", sc_se_limits_below_ev_minimum }, { "pwm_duty_cap", sc_pwm_duty_cap }, { "j1772_proximity", sc_j1772_proximity }, { "ev_init_failure_retries", sc_ev_init_failure_retries }, { "ev_waits_for_tver", sc_ev_waits_for_tver }, { "ev_ramp_down", sc_ev_ramp_down }, { "session_end_by_user", sc_session_end_by_user }, { "watchdog_reset_se", sc_watchdog_reset_se }, { "watchdog_reset_se_nothing_connected", sc_watchdog_reset_se_nothing_connected }, { "watchdog_reset_ev", sc_watchdog_reset_ev },
@@ -5606,13 +6002,15 @@ static const scenario_t SCENARIOS[] = {
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
     { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
-    { "unconfigured_ev", sc_unconfigured_ev }, { "pwm_session", sc_pwm_session }, { "pwm_stop", sc_pwm_stop }, { "pwm_not_after_a_dip", sc_pwm_not_after_a_dip }, { "pwm_diode_lost", sc_pwm_diode_lost }, { "pwm_cp_level_held", sc_pwm_cp_level_held }, { "pwm_and_an_ev_on_lin", sc_pwm_and_an_ev_on_lin },
+    { "unconfigured_ev", sc_unconfigured_ev }, { "pwm_session", sc_pwm_session }, { "pwm_stop", sc_pwm_stop }, { "pwm_not_after_a_dip", sc_pwm_not_after_a_dip }, { "pwm_not_after_lin", sc_pwm_not_after_lin }, { "pwm_diode_lost", sc_pwm_diode_lost }, { "pwm_cp_level_held", sc_pwm_cp_level_held }, { "pwm_and_an_ev_on_lin", sc_pwm_and_an_ev_on_lin },
     { "ev_chooses_pwm", sc_ev_chooses_pwm }, { "pwm_sleep", sc_pwm_sleep }, { "pwm_random", sc_pwm_random }, { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again },
     { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact },
     { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times },
     { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback }, { "cp_0_for_a_second", sc_cp_0_for_a_second },
     { "first_pages_after_a_restart", sc_first_pages_after_a_restart }, { "old_responses_after_a_restart", sc_old_responses_after_a_restart }, { "many_code_changes", sc_many_code_changes }, { "choice_without_complete", sc_choice_without_complete },
-    { "choice_at_tver", sc_choice_at_tver }, { "limits_fit_late", sc_limits_fit_late }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random },
+    { "choice_at_tver", sc_choice_at_tver }, { "limits_fit_late", sc_limits_fit_late }, { "limits_fit_late_every_time", sc_limits_fit_late_every_time },
+    { "lock_switch_fails", sc_lock_switch_fails }, { "lock_switch_says_locked", sc_lock_switch_says_locked }, { "lock_without_a_connector", sc_lock_without_a_connector }, { "stop_button_and_more", sc_stop_button_and_more }, { "stop_button_before_the_plug_in", sc_stop_button_before_the_plug_in },
+    { "ev_tells_its_current", sc_ev_tells_its_current }, { "ev_stop_taken_back", sc_ev_stop_taken_back }, { "ev_stops_after_the_se", sc_ev_stops_after_the_se }, { "ev_stops_by_itself", sc_ev_stops_by_itself }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random },
     { "v1_se_session", sc_v1_se_session },
     { "unconfigured_ev_pwm", sc_unconfigured_ev_pwm },
     { "pwm_noise", sc_pwm_noise }, { "pwm_duty_edges", sc_pwm_duty_edges }, { "pwm_drift", sc_pwm_drift }, { "pwm_pilot_lost", sc_pwm_pilot_lost },
@@ -5663,6 +6061,7 @@ int main(int argc, char **argv) {
         print_console("EV", nodes[EV_N]->hal);
     }
     if (strcmp(which, "list") != 0 && strcmp(which, "rti_pass_budget") != 0) {   /* an invariant of every scenario: the contactor is not closed long while S2 is open (the pass-length scenario breaks the session on purpose) */
+    CHECK(unsafe_unlock_ms == 0, "the EV drove the inlet open for %u ms while the contactor was closed", unsafe_unlock_ms);
         CHECK(max_exposed_us <= 3000000UL, "the SE's contactor stayed closed for %.3f s while the EV's S2 was open (TSEopen is 3 s)", max_exposed_us / 1e6);
         if (max_exposed_us > 100000UL) INFO("the contactor was closed with S2 open for up to %.3f s", max_exposed_us / 1e6);
     }

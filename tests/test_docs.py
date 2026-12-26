@@ -36,7 +36,7 @@ class Generated(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_the_generators_find_what_they_read(self):
-        self.assertEqual(len(gen_docs.hal_functions()), 23)
+        self.assertEqual(len(gen_docs.hal_functions()), 24)
         self.assertGreater(len(gen_docs.scenarios()), 60)
         self.assertGreater(len(gen_docs.timers()), 15)
         self.assertIn("| T | 2 |", gen_docs.gen_pins())

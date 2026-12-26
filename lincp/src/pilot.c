@@ -12,6 +12,8 @@
 #include "lock.h"
 #include "serialCmds.h"
 #include "adc_constants.h"
+#include "info_codes.h"
+#include "info_code_handler.h"
 
 #ifdef LIN_CHARGE_ENABLE
 #include "lin-cp.h"
@@ -68,7 +70,15 @@ static filter_t pilot_period_filter[2];
  * Initialization
  ********************************************************/
 
+#ifdef EV_CONFIG
+static uint8_t ev_present_a[2][4];  /* the load current: L1, L2, L3, N; 255: not known */
+#endif
+
 void pilot_init(void) {
+#ifdef EV_CONFIG
+  uint8_t i;
+  for (i = 0; i < 4U; i++) { ev_present_a[A][i] = 255U; ev_present_a[B][i] = 255U; }   /* not known */
+#endif
   inhibit_StateB2[A] = NOT_INHIBITED;
   inhibit_StateB2[B] = NOT_INHIBITED;
   //hold_StateB0 = NOT_HELD;
@@ -144,7 +154,7 @@ bool desire_to_charge_p(uint8_t ch) {
 }
 
 bool charging_wanted_p(uint8_t ch) {
-  return (bool)((charge_control[ch] & ~(CHARGING_DISABLED_START_DELY | CHARGING_DISABLED_UNLOCK_REQ | CHARGING_DISABLED_FIXED_LOAD)) == 0);
+  return (bool)((charge_control[ch] & ~(CHARGING_DISABLED_START_DELY | CHARGING_DISABLED_UNLOCK_REQ | CHARGING_DISABLED_BUTTON | CHARGING_DISABLED_FIXED_LOAD)) == 0);
 }
 
 bool se_contactor_closed_p(uint8_t ch) { return (bool)(Evse_State[ch] == EVSE_LR || Evse_State[ch] == EVSE_C2); }
@@ -427,6 +437,34 @@ static uint8_t _get_ev_ready_flags(uint8_t ch, uint8_t check_flags,
   return ready_flags;
 }
 
+#ifdef EV_CONFIG
+static uint32_t ev_stop_since[2];   /* 0: no ordinary stop */
+static uint32_t ev_deny_since[2];   /* 0: Deny_V does not go out yet */
+static uint32_t ev_s2_open_since[2];
+
+/* S2 is closed: is the wish to charge the only thing that is missing? Once Deny_V is out the stop goes on until S2 is open, also when the wish comes back or the SE has answered with its own stop: it has read
+   Deny_V, or will, and opens the contactor. On LIN it is the same stop when the SE has stopped before the EV: without it the SE, ready again, would close its contactor for an EV that has stopped */
+static bool ev_ordinary_stop_p(uint8_t ch, uint8_t ready) {
+  if (charging_fault_p(ch)) return FALSE;
+  if (Ev_State[ch] == EV_LR) ready |= EV_READY_FLAG_SE_READY | EV_READY_FLAG_SE_AVAILABLE;
+  return (bool)(ev_deny_since[ch] != 0U || ((uint8_t)(ready | EV_READY_FLAG_DESIRE_TO_CHARGE) == _EV_READY && (ready & EV_READY_FLAG_DESIRE_TO_CHARGE) == 0U));
+}
+bool ev_only_the_button_p(uint8_t ch) { return (bool)(charge_control[ch] == CHARGING_DISABLED_BUTTON); }
+uint8_t ev_present_current(uint8_t ch, uint8_t contact) { return ev_present_a[ch][contact]; }
+bool ev_lock_wanted_p(uint8_t ch) {
+  bool in_op;
+  if (ev_s2_closed_p(ch) || inlet_relocks_p(ch)) return TRUE;
+  in_op = (bool)((Ev_State[ch] == EV_LN && lin_cp_in_operation(ch)) ||          /* 5.4.3: once Initialization has succeeded, while somebody still holds the connector */
+                 (Ev_State[ch] == EV_B2 && PILOT_PRESENT(ch)));
+  return (bool)(in_op && desire_to_charge_p(ch) && prox_safe_to_energize[ch]);
+}
+#else
+static bool ev_ordinary_stop_p(uint8_t ch, uint8_t ready) { (void)ch; (void)ready; return FALSE; }
+static bool ev_stop_in_order(uint8_t ch, bool deny) { (void)ch; (void)deny; return TRUE; }
+static void ev_stop_over(uint8_t ch) { (void)ch; }
+bool inlet_locked_p(uint8_t ch) { (void)ch; return TRUE; }
+#endif
+
 #define STATE_A_TRANSITION_DELAY 100
 static uint8_t _transition_scheduled_pA = 0, _transition_scheduled_pB = 0;
 #define _transition_scheduled_p(x) (*((x) ? &_transition_scheduled_pB : &_transition_scheduled_pA))
@@ -456,12 +494,62 @@ static bool ev_cp0[2];             /* it has lasted for longer than Tglitch, and
 static uint32_t ev_out_since[2];   /* when the connector went out (0: it is in) */
 
 /* the proximity input shows no connector. A build that does not read it (DISABLE_PROX_CHECKING) has only CP level 0 to go by */
-static bool ev_connector_out_p(uint8_t ch) {
+bool ev_connector_out_p(uint8_t ch) {
 #ifdef DISABLE_PROX_CHECKING
   return pilot_check_below_level_6(ch, FILTER_HIGH_THRESH);
 #else
   return !evse_prox_present_p(ch);
 #endif
+}
+
+/* ---- the EV's ordinary stop (J3068 9.7.4.1), S2 and the inlet -----------------------------------------------------------------------------------
+   An ordinary stop: the limit for the load goes to 0 A at once; when every contact that the EV has wired carries at most 1 A, or after EV_RAMPDOWN_TIME, EvStatusOp = Deny_V goes out, and S2 opens
+   EV_DENY_TO_S2 later. The load current comes from the product (lincp_ev_present_current_set()); without it the whole time passes. A cause that goes away before Deny_V is out lets the charging go on; after
+   that S2 opens first. A stop for a
+   fault, for the proximity circuit or by the SE is not one of these. */
+
+void ev_present_current_set(uint8_t ch, const uint8_t amps[4]) {
+  uint8_t i;
+  for (i = 0; i < 4U; i++) ev_present_a[ch][i] = amps[i];
+}
+
+static bool ev_current_is_down_p(uint8_t ch) {
+  uint8_t i;
+  for (i = 0; i < 4U; i++) {
+#ifdef SINGLE_PHASE
+    if (i == 1U || i == 2U) continue;
+#endif
+    if (ev_present_a[ch][i] > 1U) return FALSE;
+  }
+  return TRUE;
+}
+
+static void ev_stop_over(uint8_t ch) {
+  if (ev_stop_since[ch]) clear_info_code_when_sent(ch, EVINFOENTRY_INTERRUPT_CLEAN);
+  ev_stop_since[ch] = 0;
+  ev_deny_since[ch] = 0;
+}
+
+/* TRUE when S2 may open. `deny`: there is an EvStatusOp to write first (LIN). An SE that has stopped has lowered its limits before, or opens its contactor: there is no current to wait for */
+static bool ev_stop_in_order(uint8_t ch, bool deny) {
+  uint32_t now = GetCurrentRTITime() | 1U;
+  if (!ev_stop_since[ch]) {
+    ev_stop_since[ch] = now;
+    (void)set_info_code(ch, EVINFOENTRY_INTERRUPT_CLEAN);
+  }
+  if (!ev_deny_since[ch]) {
+    if (!(deny && SeStatusOp[ch] != 1U) && !ev_current_is_down_p(ch) && (uint32_t)(now - ev_stop_since[ch]) < EV_RAMPDOWN_TIME) return FALSE;
+    ev_deny_since[ch] = now;
+  }
+  return (bool)(!deny || (uint32_t)(now - ev_deny_since[ch]) >= EV_DENY_TO_S2);
+}
+
+bool ev_s2_open_for_p(uint8_t ch, uint32_t ms) { return (bool)(!ev_s2_closed_p(ch) && (uint32_t)(GetCurrentRTITime() - ev_s2_open_since[ch]) >= ms); }
+
+bool ev_permit_p(uint8_t ch) {
+  if (ev_s2_closed_p(ch) && !charging_fault_p(ch)) return (bool)(ev_deny_since[ch] == 0U);   /* 9.7.4.1: with S2 closed only the ordinary stop takes it back, once it has got that far; a cause set since
+                                                                                                the last DetermineEvState() has not begun it yet */
+  return (bool)(desire_to_charge_p(ch) && inlet_locked_p(ch));   /* 9.7.2.1: the inlet is locked before Permit_V; when it opens later: 10.8.5 (lock.c) */
 }
 #endif
 
@@ -502,6 +590,7 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
   } else if ((uint32_t)((GetCurrentRTITime() | 1U) - ev_out_since[ch]) >= T_GLITCH) {
     lin_cp_ev_connection_ended(ch);
     enable_desire_to_charge(ch, CHARGING_DISABLED_UNLOCK_REQ);
+    inlet_connection_ended(ch);
   }
 #endif
 
@@ -564,19 +653,19 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
       else if ((Pilot_Voltage[ch] == STATE_B) &&
                (_get_ev_ready_flags(ch, _EV_READY,
                                     last_ready_flags_ptr, "B2") == _EV_READY)) {
-        if (getIsLocked(ch)) {
-          SetEvState(ch, EV_C2);
-        } else {
-          lock_if_unlocked(ch);
-        }
+        if (inlet_locked_p(ch)) SetEvState(ch, EV_C2);   /* ev_lock_wanted_p() asks for it */
       }
 #endif
       break;
     case EV_C2:
       update_ev_maxc_pwm(ch);
-      if ((_get_ev_ready_flags(ch, _EV_READY,
-                              last_ready_flags_ptr, "C2") != _EV_READY) ||
-                              !getIsLocked(ch)) {
+      if (ev_ordinary_stop_p(ch, _get_ev_ready_flags(ch, _EV_READY, last_ready_flags_ptr, "C2"))) {
+        if (_transition_scheduled_p(ch)) {
+          _transition_scheduled_p(ch) = 0;
+          unschedule(_transition_ev_state(ch));
+        }
+        if (ev_stop_in_order(ch, FALSE)) SetEvState(ch, EV_B2);
+      } else if (_get_ev_ready_flags(ch, _EV_READY, last_ready_flags_ptr, "C2") != _EV_READY) {   /* the SE has stopped, or a cause that does not wait */
         /* if (!PILOT_PRESENT) {  */
         /*     if (!PWM_present) { */
         /*     } */
@@ -598,6 +687,7 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
           _transition_scheduled_p(ch) = 1;
         }
       } else {
+        ev_stop_over(ch);                                /* the cause has gone away */
         if (_transition_scheduled_p(ch)) {
           _transition_scheduled_p(ch) = 0;
           unschedule(_transition_ev_state(ch));
@@ -627,11 +717,7 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
       } else if ((Pilot_Voltage[ch] == STATE_B) &&
                  (_get_ev_ready_flags(ch, _EV_READY,
                                       last_ready_flags_ptr, "LN") == _EV_READY)) {
-        if (getIsLocked(ch)) {
-          SetEvState(ch, EV_LR);
-        } else {
-          lock_if_unlocked(ch);
-        }
+        if (inlet_locked_p(ch)) SetEvState(ch, EV_LR);   /* ev_lock_wanted_p() asks for it */
       }
       break;
 
@@ -647,9 +733,13 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
 #endif
       if (code == BSC_TIMEOUT) {
         SetEvState(ch, EV_B1);
-      } else if ((_get_ev_ready_flags(ch, _EV_READY,
-                                     last_ready_flags_ptr, "LR") != _EV_READY) ||
-                                     !getIsLocked(ch)) {
+      } else if (ev_ordinary_stop_p(ch, _get_ev_ready_flags(ch, _EV_READY, last_ready_flags_ptr, "LR"))) {
+        if (_transition_scheduled_p(ch)) {
+          _transition_scheduled_p(ch) = 0;
+          unschedule(_transition_ev_state(ch));
+        }
+        if (ev_stop_in_order(ch, TRUE)) SetEvState(ch, EV_LN);
+      } else if (_get_ev_ready_flags(ch, _EV_READY, last_ready_flags_ptr, "LR") != _EV_READY) {   /* the SE has stopped, or a cause that does not wait */
         if (!_transition_scheduled_p(ch)) {
           next_state[ch] = EV_LN;
           schedule_if_unscheduled(RTI_TICKS_PER_SECOND,
@@ -657,6 +747,7 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
           _transition_scheduled_p(ch) = 1;
         }
       } else {
+        ev_stop_over(ch);                                /* the cause has gone away */
         if (_transition_scheduled_p(ch)) {
           _transition_scheduled_p(ch) = 0;
           unschedule(_transition_ev_state(ch));
@@ -678,6 +769,12 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
 }
 
 void SetEvState(uint8_t ch, EV_STATE state) {
+#ifdef EV_CONFIG
+  if ((Ev_State[ch] == EV_C2 || Ev_State[ch] == EV_LR) && state != EV_C2 && state != EV_LR) {
+    ev_s2_open_since[ch] = GetCurrentRTITime();
+    ev_stop_over(ch);
+  }
+#endif
   Ev_State[ch] = state;
 
   /*
@@ -687,10 +784,6 @@ void SetEvState(uint8_t ch, EV_STATE state) {
   PrintConsoleHex(state);
   PrintConsoleString("\r\n",0);
   */
-
-  if ((state != EV_C2) && (state != EV_LR)) {
-    unlock_if_locked(ch); //CHECK MEEEEE!!!!!
-  }
 
   switch (Ev_State[ch]) {
     case EV_A:
@@ -775,6 +868,7 @@ typedef struct {
 static uint32_t lr_away_since[2];     /* when CP left level 6 in the LIN-ready state (0: it has not) */
 static bool cp0_wait[2];              /* CP level 0 has interrupted the supply, or ended a control sequence with the contactor open: the SE waits for the pilot, then starts over */
 
+bool se_lin_on_trial_p(uint8_t ch) { return (bool)(Evse_State[ch] == EVSE_LT); }
 bool se_waits_for_pilot_p(uint8_t ch) { return cp0_wait[ch]; }
 /* it begins when 10 of 12 samples are under 4.5 V (Table 9) and is over when at most 2 are, as for the EV */
 bool se_cp_level_0_p(uint8_t ch) {
@@ -1265,6 +1359,10 @@ three_phase_currents_t DetermineEvMaxC(uint8_t ch, three_phase_currents_t evse_m
   uint8_t cordset_max_c = 255;
 
 #ifdef EV_CONFIG //only check cordset as an EV
+  if (ev_stop_since[ch] || (ev_s2_closed_p(ch) && !inlet_locked_p(ch))) {   /* 9.7.4.1: the EV stops; 10.8.5.1: the inlet has opened */
+    evse_max_c.pwm = 0; evse_max_c.C1_L1 = 0; evse_max_c.C2_L2 = 0; evse_max_c.C3_L3 = 0; evse_max_c.C4_N = 0;
+    return evse_max_c;
+  }
 #ifndef TYPE_I_COUPLER 
   cordset_max_c = 0;
   switch (IEC_Prox_Voltage[ch]) {

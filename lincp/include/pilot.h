@@ -55,6 +55,7 @@ typedef enum {
   CHARGING_DISABLED_J1939      = 0x40,
   CHARGING_DISABLED_SETTING_0  = 0x100,  /* SE: the energy management has set 0 A on every line contact: an ordinary stop (J3068 9.7.5.1), not an offer of 0 A */
   CHARGING_DISABLED_VEHICLE    = 0x200,  /* EV: the vehicle does not want to charge, or does not say (lincp_ev_set_vehicle) */
+  CHARGING_DISABLED_BUTTON     = 0x800,  /* EV: the user has pressed the stop button at the inlet, or opened the inlet by hand (lock.c) */
   CHARGING_DISABLED_FULL       = 0x400,  /* EV: the simulated battery is full (EV_BATTERY_SECONDS) */
   CHARGING_DISABLED_FIXED_LOAD = 0x80,   /* SE: a safety limit below EvMinCurrentX while the EV reports a fixed load (info code 0x25): stop as in J3068 9.7.5.1 */
 } CHARGE_CONTROL;
@@ -102,6 +103,13 @@ bool desire_to_charge_p(uint8_t);
 bool charging_wanted_p(uint8_t ch);         /* as desire_to_charge_p, but a start delay, a request to unlock and a fixed load at a safety limit do not count against it */
 bool charging_fault_p(uint8_t ch);          /* an internal fault has been reported (J3068 10.8.1, 10.8.2) */
 bool ev_cp_level_0_p(uint8_t ch);           /* EV: the state machine is at CP level 0 (or has not seen the pilot yet) */
+bool ev_connector_out_p(uint8_t ch);        /* EV: no connector in the inlet, as far as this build can tell */
+bool ev_only_the_button_p(uint8_t ch);      /* EV: nothing but the button's stop (lock.c) is against charging */
+uint8_t ev_present_current(uint8_t ch, uint8_t contact);   /* EV: what the product has told, 0 to 3 for L1, L2, L3 and N; 255 where it is not known */
+bool ev_lock_wanted_p(uint8_t ch);          /* EV: the inlet should be locked */
+bool ev_s2_open_for_p(uint8_t ch, uint32_t ms);   /* EV: S2 has been open for so long, or since the start */
+bool ev_permit_p(uint8_t ch);               /* EV: EvStatusOp = Permit_V as far as the EV's own side is concerned */
+void ev_present_current_set(uint8_t ch, const uint8_t amps[4]);
 bool ev_s2_closed_p(uint8_t ch);            /* EV: the state machine holds S2 closed */
 void disable_desire_to_charge (uint8_t ch, CHARGE_CONTROL cause);
 void enable_desire_to_charge (uint8_t ch, CHARGE_CONTROL cause);
@@ -192,6 +200,7 @@ bool pilot_check_below_level_6(uint8_t ch, uint8_t threshold);   /* CP level 0 a
 bool se_contactor_closed_p(uint8_t ch);     /* SE: the state machine holds the contactor closed */
 bool se_cp_level_0_p(uint8_t ch);           /* SE: CP is at level 0, or has been and is not back yet */
 void se_pwm_timer_start(uint8_t ch);        /* SE built with PWM: schedule Ver begins */
+bool se_lin_on_trial_p(uint8_t ch);         /* SE: LIN has not been established yet in this connection */
 bool se_waits_for_pilot_p(uint8_t ch);      /* SE: CP level 0 has interrupted the supply, and the pilot is not back yet (J3068 10.8.3.1) */
 
 /*******************************************************

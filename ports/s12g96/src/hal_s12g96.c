@@ -260,8 +260,13 @@ void hal_lock_drive(uint8_t ch, hal_lock_drive_t what) {
     }
 }
 
-bool hal_lock_sense_locked(uint8_t ch) {
-    return (S12G_PTIJ & BIT8(ch == CH_B ? BOARD_PTJ_SENSE_LOCK_B : BOARD_PTJ_SENSE_LOCK_A)) == 0;   /* the pin reads low when locked */
+hal_lock_state_t hal_lock_sense(uint8_t ch) {
+    return ((S12G_PTIJ & BIT8(ch == CH_B ? BOARD_PTJ_SENSE_LOCK_B : BOARD_PTJ_SENSE_LOCK_A)) == 0) ? HAL_LOCK_LOCKED : HAL_LOCK_UNLOCKED;   /* the pin reads low when locked */
+}
+
+bool hal_stop_button(uint8_t ch) {
+    (void)ch;         /* no button on this board */
+    return false;
 }
 
 /* ---- console on SCI2: a transmit queue drained by the transmit-empty interrupt ------------------------------------------------------------ */

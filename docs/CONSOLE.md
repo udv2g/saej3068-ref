@@ -48,10 +48,8 @@ Charge-disable causes for `>EU:`:
 On the EV, any cause makes it write EvStatusOp = Deny_V and open S2. Information codes are the values of J3068 Table 15 (EV) and Table 16 (SE);
 `lincp/include/info_codes.h` names them.
 
-**With a load on the bench:** stopping the EV from its console interrupts the supply under load. The EV writes Deny_V at once, and the SE opens its
-contactor within about 100 ms (74 ms on the pair bench), before the load has fallen to 1 A: J3068 9.7.4.1 asks the EV to bring it down first. This
-is the known deviation in [CONFORMANCE.md](CONFORMANCE.md#known-deviations). Bring the load down first, or stop from the SE: `>EU:82:S#` on the SE
-ramps the current to 0 for 6 s before Deny_V.
+**With a load on the bench:** `>EU:82:S#` on the EV sets the limit for the load to 0 A and waits for at most 1 A, or 5 s where nobody tells the layer the load current, before it writes Deny_V and opens S2 (J3068
+9.7.4.1). On the SE it ramps the current to 0 for 6 s before Deny_V. The causes that act at once do not wait for the load.
 
 **Replies.**
 * An accepted `>EU` or `>SI` prints nothing; watch its effect (on the SE, `>C:O` once the contactor opens).

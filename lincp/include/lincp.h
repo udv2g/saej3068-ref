@@ -58,6 +58,12 @@ bool lincp_se_set_connector_coding(uint8_t ch, uint8_t coded_amps);
 #define LINCP_SE_SAFETY_LIMIT 1
 bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps);
 
+/* EV: the load current now, in whole amperes rounded up, on L1, L2, L3 and N; 255 where it is not known or too old. The product gives it as it measures it, from the main loop. An ordinary stop of the EV
+   waits for at most 1 A on every contact that the EV has wired before it writes EvStatusOp = Deny_V and opens S2 (J3068 9.7.4.1), or for EV_RAMPDOWN_TIME (5 s) if it is not told; EvPresentCurrentX carries it. The SE, or a channel other
+   than 0 or 1: FALSE. */
+#define LINCP_EV_PRESENT_CURRENT 1
+bool lincp_ev_present_current_set(uint8_t ch, const uint8_t amps[4]);
+
 /* EV: whether it needs at least EvMinCurrentX now to supply a fixed load, such as a refrigerated trailer (J3068 8.3.9, Table 15 info code 0x25 in
    EvInfoList). The SE then stops rather than offer less (see above). The SE: FALSE. */
 #define LINCP_EV_FIXED_LOAD 1

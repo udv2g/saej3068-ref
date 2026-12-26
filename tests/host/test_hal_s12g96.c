@@ -243,11 +243,11 @@ static void test_lock_drive_and_sense(void) {
         s12g96_host_write_hook = 0;
         /* sense: the pin reads low when the lock's own switch says locked */
         R(PTIJ) = 0xFFU;
-        CHECK(!hal_lock_sense_locked(ch), "ch %u sense high reads locked", ch);
+        CHECK(hal_lock_sense(ch) == HAL_LOCK_UNLOCKED, "ch %u sense high reads locked", ch);
         R(PTIJ) = (uint8_t)~(ch ? BIT(6) : BIT(4));
-        CHECK(hal_lock_sense_locked(ch), "ch %u sense low reads unlocked", ch);
+        CHECK(hal_lock_sense(ch) == HAL_LOCK_LOCKED, "ch %u sense low reads unlocked", ch);
         R(PTIJ) = (uint8_t)(0xFFU & ~(ch ? BIT(4) : BIT(6)));   /* the other channel's pin low: no effect */
-        CHECK(!hal_lock_sense_locked(ch), "ch %u reads the other channel's pin", ch);
+        CHECK(hal_lock_sense(ch) == HAL_LOCK_UNLOCKED, "ch %u reads the other channel's pin", ch);
     }
     after_init();
     hal_vmu_wakeup_set(true);

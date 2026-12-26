@@ -14,7 +14,9 @@
 //#define J1939_SEND_SEINFO
 
 #define INLET_LOCK_TYPE NONE
-//#define INLET_LOCK_TYPE FOUR_WIRE
+//#define INLET_LOCK_TYPE FOUR_WIRE             /* EV: a lock with an H-bridge and a switch that tells locked from unlocked */
+//#define INLET_LOCK_TYPE BY_PORT               /* EV: any other lock: the port knows how to drive it, and answers locked, unlocked or not known yet (hal_lock_sense()) */
+//#define EV_INLET_STOP_BUTTON                  /* EV: a button at the inlet that ends the charging and opens the inlet (hal_stop_button()) */
 
 //#define DISABLE_PROX_CHECKING
 
@@ -40,12 +42,20 @@
 
 #define INITIALIZATION_DELAY 1
 #define RTI_TICKS_PER_SECOND 1000ul //scheduler time is true milliseconds here: the tick is LINCP_TICK_US (1 ms) and the scheduler keeps the remainder (the reference counted 926 ticks of 1.0833 ms per "second" and ran long)
-#define LOCK_CHECK_DELAY     250
+//EV: the inlet's lock and its button (lock.c), in ms
+#define LOCK_PULSE             500U              /* how long the lock is driven at a time */
+#define LOCK_PAUSE             1000U             /* at least so long between the end of a pulse and the next one, whichever way; the lock has this time to answer */
+#define LOCK_TRIES             5U                /* pulses in vain, then a lock that should close is a fault, and one that should open is tried more slowly */
+#define LOCK_SLOW              (10*RTI_TICKS_PER_SECOND)
+#define LOCK_CONNECTOR_STEADY  (1*RTI_TICKS_PER_SECOND)    /* after the stop button: the connector has been in for so long before the inlet is locked again */
+#define EV_STOP_RECOVERY       (45*RTI_TICKS_PER_SECOND)   /* after the last press of the stop button, still plugged in: charging may start again */
+#define EV_STOP_BUTTON_STUCK   (10*RTI_TICKS_PER_SECOND)   /* a button held down for so long is named on the console */
+#define EV_RAMPDOWN_TIME       (5*RTI_TICKS_PER_SECOND)    /* an ordinary stop of the EV waits so long for the load current to fall to 1 A (J3068 9.7.4.1): TEVadapt, the time that 9.7.3.6 gives the EV to follow a lower limit */
+#define EV_DENY_TO_S2          150U              /* and then so long between EvStatusOp = Deny_V and the opening of S2: a frame carries it within 131 ms, one pass (20 ms) and one period of EvStatus (8.5.1.3: at least 9 a second) */
 #define SLEEP_CHECK_DELAY     100
 
 //EV
 #define CONNECTION_CLEAR_TIME 2*60*RTI_TICKS_PER_SECOND   //Time between connections to assume a new connection is not a restart
-#define RAMPDOWN_TIME         2*RTI_TICKS_PER_SECOND      //Time to wait for inverter to stop drawing current before requesting disconnect in non-emergency situation
 #define VMU_WAKEUP_TIME       60*RTI_TICKS_PER_SECOND     //Time to wait for ECU to wake up and request charge before deasserting wakeup signal
 
 /*<Protocol Versions*/

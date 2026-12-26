@@ -19,7 +19,7 @@ same microcontroller keeps its `hal_core.h` half and writes the other again.
 half needs nothing of the other, and that no file of `lincp/` touches a register or includes a device header.
 
 <!-- BEGIN GENERATED hal (tools/gen_docs.py): do not edit by hand -->
-23 functions: 8 in `hal_core.h` (the machine), 15 in `hal_j3068.h` (the board's J3068 hardware and the product). A port implements every one.
+24 functions: 8 in `hal_core.h` (the machine), 16 in `hal_j3068.h` (the board's J3068 hardware and the product). A port implements every one.
 
 | Half | Declaration |
 |---|---|
@@ -43,7 +43,8 @@ half needs nothing of the other, and that no file of `lincp/` touches a register
 | J3068 | [`void hal_charge_led_set(uint8_t ch, bool on)`](#hal_charge_led_set) |
 | J3068 | [`void hal_vmu_wakeup_set(bool asserted)`](#hal_vmu_wakeup_set) |
 | J3068 | [`void hal_lock_drive(uint8_t ch, hal_lock_drive_t what)`](#hal_lock_drive) |
-| J3068 | [`bool hal_lock_sense_locked(uint8_t ch)`](#hal_lock_sense_locked) |
+| J3068 | [`hal_lock_state_t hal_lock_sense(uint8_t ch)`](#hal_lock_sense) |
+| J3068 | [`bool hal_stop_button(uint8_t ch)`](#hal_stop_button) |
 | J3068 | [`const char * hal_identity_string(hal_identity_t which)`](#hal_identity_string) |
 | J3068 | [`void hal_certification_time(hal_cert_time_t which, uint8_t seconds[HAL_CERT_TIME_BYTES])`](#hal_certification_time) |
 <!-- END GENERATED hal -->
@@ -191,12 +192,19 @@ Called from the SE's pilot state machine. S12G96: a port T pin, high = closed.
 ### hal_lock_drive
 
 `void hal_lock_drive(uint8_t ch, hal_lock_drive_t what)`: EV only. The inlet lock's H-bridge: `HAL_LOCK_COAST` (both sides off),
-`HAL_LOCK_LOCK` (forward), `HAL_LOCK_UNLOCK` (reverse). The application drives a pulse of 500 ms (`DRIVE_TIME`) and coasts. The port must
+`HAL_LOCK_LOCK` (forward), `HAL_LOCK_UNLOCK` (reverse). The application drives pulses (`LOCK_PULSE`, `LOCK_PAUSE`) and coasts between them. The port must
 switch **break before make** (what goes off goes off first) so the bridge never shorts. With `INLET_LOCK_TYPE NONE` (the default) it is not called.
 
-### hal_lock_sense_locked
+### hal_lock_sense
 
-`bool hal_lock_sense_locked(uint8_t ch)`: true while the lock's own switch says locked (the port applies the pin polarity).
+`hal_lock_state_t hal_lock_sense(uint8_t ch)`: what the lock's own monitoring says (J3068 5.5.2.8): `HAL_LOCK_LOCKED`, `HAL_LOCK_UNLOCKED`, or `HAL_LOCK_NOT_KNOWN` while it cannot tell,
+for example while the lock moves. The port applies the pin polarity. The application reads it every 10 ms, not while it drives the lock, and takes an answer that comes three times in a row; "not known" is no news for 1 s. The answer only
+confirms a pulse: "locked" counts after one that locks, and "unlocked" not after one, so a switch that has failed does not hold the connector. Not called with
+`INLET_LOCK_TYPE NONE`.
+
+### hal_stop_button
+
+`bool hal_stop_button(uint8_t ch)`: EV only. TRUE while the button at the inlet is pressed. The application debounces it. A board without one returns false. Called only with `EV_INLET_STOP_BUTTON`.
 
 ### hal_identity_string
 
@@ -218,7 +226,7 @@ Available (`identity_ref.c`); a product writes its own.
 ## What the port calls (`lincp.h`)
 
 <!-- BEGIN GENERATED entry-points (tools/gen_docs.py): do not edit by hand -->
-15 functions in `lincp/include/lincp.h`:
+16 functions in `lincp/include/lincp.h`:
 
 * `void lincp_init(void)`
 * `void lincp_data_init(void)`
@@ -232,6 +240,7 @@ Available (`identity_ref.c`); a product writes its own.
 * `uint8_t lincp_ev_current_limit(uint8_t ch, uint8_t contact)`
 * `bool lincp_se_set_connector_coding(uint8_t ch, uint8_t coded_amps)`
 * `bool lincp_se_set_safety_limit(uint8_t ch, uint8_t amps)`
+* `bool lincp_ev_present_current_set(uint8_t ch, const uint8_t amps[4])`
 * `bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min)`
 * `bool lincp_ev_set_vehicle(uint8_t ch, uint8_t says)`
 * `bool lincp_report_fault(uint8_t ch, bool fault)`
@@ -248,6 +257,7 @@ Available (`identity_ref.c`); a product writes its own.
 | `lincp_console_rx(c)` | the console's receive interrupt | one character; a line ends with CR LF, and nothing else ends it (a `#` alone does not). After a reset, send a bare CR LF before the first command ([CONSOLE.md](CONSOLE.md#command-format)) |
 | `lincp_reset_cause(cause)` | start-up, after `lincp_init`, before interrupts are unmasked | `LINCP_RESET_POWER_ON` (power-on or low voltage) or `LINCP_RESET_SYSTEM` (watchdog, clock monitor, illegal address, reset pin). An SE that restarts after a system reset reports it in schedule Ver of the session that spanned the reset (J3068 10.6.1, Table 16 value 0x15) |
 | `lincp_ev_current_limit(ch, contact)` | EV application, any time | the most load current (A) the vehicle may draw on contact 0 = L1, 1 = L2, 2 = L3, 3 = N now: SeAvailableCurrentX, capped by SeMaxCurrentX and by the coupler's current coding unless the connection types allow more (J3068 9.7.3.3, 9.7.3.4); 0 while the supply is not permitted. The SE returns 0 |
+| `lincp_ev_present_current_set(ch, amps)` | EV application, main loop | the load current now on L1, L2, L3 and N, in whole amperes rounded up, 255 where it is not known. An ordinary stop waits for at most 1 A on every wired contact (J3068 9.7.4.1) |
 | `lincp_se_set_connector_coding(ch, amps)` | SE application | a new reading of the current coding of its connector (13, 20, 32 or 63 A, J3068 Table 10), or for a socket-outlet SE of the plug in it (Table B1, also 48 A, and `LINCP_CODING_0_A` for 0 A). The PWM duty follows at once, SeAvailableCurrentX at its next write (J3068 9.7.3.5). Any other value, the EV, or a channel other than 0 or 1: false, nothing changed |
 | `lincp_se_set_safety_limit(ch, amps)` | SE application | a limit of the cable or connector for a reason other than its coding (for example heat); 255 removes it. Never exceeded, and offered even below EvMinCurrentX unless the EV reports a fixed load (info code 0x25): then the SE stops as in J3068 9.7.5.1 and resumes when the limit allows EvMinCurrentX. Not for a reduction of the SE's own, which follows 9.6.2.5 |
 | `lincp_report_fault(ch, fault)` | the application, both roles | the product's own tests say that charging is not possible or has to stop (J3068 10.8.1, 10.8.2), or, with false, that it is possible again. A supply that is on is interrupted first; then the status of the task in progress is Error for as long as the fault lasts. A channel other than 0 or 1: false |

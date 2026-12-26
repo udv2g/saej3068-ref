@@ -102,7 +102,8 @@ void hal_contactor_set(uint8_t ch, bool closed) { hal_host.contactor[ch] = close
 void hal_charge_led_set(uint8_t ch, bool on) { hal_host.led[ch] = on; }
 void hal_vmu_wakeup_set(bool asserted) { hal_host.vmu_wakeup = asserted; }
 void hal_lock_drive(uint8_t ch, hal_lock_drive_t what) { hal_host.lock_drive[ch] = what; hal_host.lock_drive_calls[ch]++; }
-bool hal_lock_sense_locked(uint8_t ch) { return hal_host.lock_locked[ch]; }
+hal_lock_state_t hal_lock_sense(uint8_t ch) { return hal_host.lock_state[ch]; }
+bool hal_stop_button(uint8_t ch) { return hal_host.stop_button[ch]; }
 
 bool hal_console_putc(char c) {
     if (hal_host.console_len + 1 >= sizeof hal_host.console) return false;

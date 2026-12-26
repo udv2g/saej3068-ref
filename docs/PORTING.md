@@ -16,7 +16,7 @@ contract of each function.
 |---|---|
 | the reset entry and the start-up | `lincp/` (the application, both roles) |
 | `main`: hardware set-up, `lincp_init()`, interrupts on, the loop | the generated LIN configuration (`lingen` from `lin/`) |
-| the 23 functions of `hal.h` | the open LIN core and its patches |
+| the 24 functions of `hal.h` | the open LIN core and its patches |
 | the interrupt routines that call `lincp.h` | a LIN driver for your UART: the open LIN stack's, if it has a port for your part, or your own |
 | the linker inputs and the vector table | |
 | the identity strings and certification times of the product | |

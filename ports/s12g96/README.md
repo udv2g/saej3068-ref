@@ -17,7 +17,7 @@ is described in [docs/BUILDING.md](../../docs/BUILDING.md); this page is what th
 |---|---|
 | `src/s12g96_reset.c` | the reset entry `lincp_reset`: loads the stack pointer, clears all of RAM, calls `main` |
 | `src/main.c` | reset cause, hardware set-up, `lincp_init()`, interrupts on, the loop that feeds the watchdog and calls `lincp_main_step()` |
-| `src/hal_s12g96.c` | 20 of the 23 functions of `hal.h` (two are in `src/identity_ref.c`, one in `src/lin_driver/hal_lin_diag.c`), and the services behind the interrupt routines |
+| `src/hal_s12g96.c` | 21 of the 24 functions of `hal.h` (two are in `src/identity_ref.c`, one in `src/lin_driver/hal_lin_diag.c`), and the services behind the interrupt routines |
 | `src/s12g96_isr.c` | the interrupt routines: thin wrappers placed in unpaged memory, each calling a service |
 | `src/identity_ref.c` | placeholder identity strings (`hal_identity_string`) and the certification times, all Not Available (`hal_certification_time`): **a product replaces this file** |
 | `src/lin_driver/` | five two-line units, each including the board's LIN configuration and then the open S12 SCI port's wrapper of the same name, and `hal_lin_diag.c` (the driver's counters for the seam) |

@@ -45,6 +45,7 @@ void ev_sleep_ask_after_failure(uint8_t ch);       /* ask now, without EV_SLEEP_
 void ev_sleep_withdraw(uint8_t ch);                /* the station has started over instead of letting the EV sleep: the EV takes part again */
 void ev_sleep_session_works(uint8_t ch);           /* both sides have completed Initialization */
 bool ev_sleep_no_headers(uint8_t ch);              /* TnoLIN has run out: TRUE when the EV had asked, so that it sleeps instead of restarting (10.7.1.2) */
+void ev_sleep_new_reason(uint8_t ch);              /* a reason to wake the station, if this EV sleeps */
 void ev_sleep_power_lost(uint8_t ch);              /* CP level 0 for longer than Tglitch, the connector in: asleep, without a request or a command */
 void ev_sleep_power_back(uint8_t ch);              /* CP level 0 is over */
 void ev_sleep_vehicle_silent(uint8_t ch, bool silent);

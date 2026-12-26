@@ -106,6 +106,10 @@ taken out again by a public variant of `tests/test_pair_bench.py`:
 | J3068 9.4.1.2, 10.7.2.2; J3068/1 7.2.2.1 | a frame of the old control sequence that comes in after a restart no longer counts in the new one: it could move the paged exchange past its control page, and start TnoLIN although the EV had not answered yet (2026-12-24) |
 | (no clause) | scheduled functions run in the tick, one at a time, and console commands and the product's calls change what the tick works on only with interrupts masked. Before, a change by either could be lost (2026-12-24) |
 | J3068 9.5.2.3 | the SE returns the EV's choice while EvStatusVer is still Incomplete, as `main` does. Version 2 had given that up on 2026-12-20, and then never charged version 1's EV, which writes Complete only after it has read its choice (2026-12-24) |
+| J3068 9.7.4.1 | an ordinary stop of the EV sets the limit for the load to 0 A and waits for at most 1 A, or 5 s, before Deny_V and S2; once Deny_V is out it is not taken back. Before, Deny_V went out at once, and the SE opened the contactor under load (2026-12-24) |
+| J3068 8.3.12.1 | EvPresentCurrentX carries the load current that the product tells the layer; it was always Not Available (2026-12-24) |
+| J3068 9.7.2.1, 9.8, 10.8.5 | the inlet lock is written anew: locked and confirmed before Permit_V, a fault with code 23h if it does not lock, a switch that has failed neither holds the connector nor lets S2 close with the pin out, opened 3 s after S2, the load at 0 A within 100 ms when somebody opens it by hand. Before, Permit_V went out first, and the inlet opened together with S2 (2026-12-24) |
+| (no clause) | a stop button at the inlet, a build option (2026-12-24) |
 | J3068 11.1, Table 15 | the EV's codes for a restart (0x13 to 0x18) stay until an EvInfoList has carried them. Before, the choice of a version could remove them unsent (2026-12-24) |
 | J3068 9.6.2.3, 8.3.3 | the SE compares EvFrequencies bit by bit. Before, an EV rated for 60 and 400 Hz, or for all three, was refused at 60 Hz (2026-12-24) |
 | J3068 9.8.2.1, 10.5.1.3 | the user's request to end the session stands until the connector is out. Before, a restart by the SE forgot it, and the EV charged again (2026-12-24) |
@@ -144,5 +148,4 @@ certification pages do not complete with version 2; charging itself is not affec
 
 ## What is still open
 
-* The EV's ramp-down before it interrupts the supply (J3068 9.7.4.1): see [CONFORMANCE.md](CONFORMANCE.md#known-deviations).
 * Everything that needs the part: [ports/s12g96/README.md](../ports/s12g96/README.md#what-is-still-to-be-shown-on-a-part).

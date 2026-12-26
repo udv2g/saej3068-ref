@@ -281,7 +281,7 @@ static void test_ev_state_contactor_led_lock(void) {
     hal_vmu_wakeup_set(true);
     hal_lock_drive(0, HAL_LOCK_LOCK);
     CHECK(memcmp(before, (const void *)s12xet256_regfile, sizeof before) == 0, "the wake line or the lock touched a register: the board has neither");
-    CHECK(!hal_lock_sense_locked(0), "no lock reads unlocked");
+    CHECK(hal_lock_sense(0) == HAL_LOCK_NOT_KNOWN && !hal_stop_button(0), "no lock and no button on this board");
     /* the charge indicator: none unless the build names an LED */
     R(PORTK) = BIT(5);
     hal_charge_led_set(0, true);

@@ -35,11 +35,6 @@ SCENARIO_TIMEOUT = 600
 
 # scenario -> the texts of the checks that fail today, and why it matters (one line each: the list of open findings)
 KNOWN_DEVIATIONS = {
-    "ev_ramp_down": {
-        "the supply was interrupted": "Asked to stop charging, the EV writes EvStatusOp = Deny_V at once (and hands its application a limit of 0); the SE, reading Deny_V, opens the contactor "
-                                      "74 ms later, while the bench's charger (20 A/s) still draws nearly 30 A. 9.7.4.1 has the EV bring the load to 1 A or less before it interrupts: "
-                                      "that needs a load-current reading the HAL does not have, or a fixed wait the standard does not give (still open).",
-    },
 }
 
 # the two scenarios whose result depends on where in the Op schedule's cycle the silence begins: swept over the cycle (offsets in ms)
@@ -120,7 +115,8 @@ SCENARIOS += [("sleep_wake_block_lost", "sleep_command_lost", (1,)), ("sleep_com
               ("sleep_unplugged_short", "sleep_unplugged", (700,))]
 # another EV's wake-up signal 0, 3 and 10 ms after the command, the command at three places against the SE's 20 ms pass; and the SE's own reason while its command is on the way
 SCENARIOS += [("unconfigured_ev_%d" % k, "unconfigured_ev", (k,)) for k in (0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 15, 18, 20, 27, 28, 29)]
-SCENARIOS += [("first_pages_after_a_restart_%d" % k, "first_pages_after_a_restart", (k,)) for k in range(4)] + [("old_responses_after_a_restart", "old_responses_after_a_restart", ()), ("many_code_changes", "many_code_changes", ()), ("choice_at_tver", "choice_at_tver", ())]
+SCENARIOS += [("first_pages_after_a_restart_%d" % k, "first_pages_after_a_restart", (k,)) for k in range(4)] + [("old_responses_after_a_restart", "old_responses_after_a_restart", ()), ("many_code_changes", "many_code_changes", ()), ("choice_at_tver", "choice_at_tver", ()),
+              ("ev_tells_its_current", "ev_tells_its_current", ()), ("ev_stop_taken_back", "ev_stop_taken_back", ()), ("ev_stops_after_the_se", "ev_stops_after_the_se", ())]
 SCENARIOS += [("cp_0_for_%d_ms_%s%s" % (d, ("charging", "s2_open", "in_init", "in_ver", "before_the_first_answer")[g], ("", "_unseen_by_the_ev")[e]), "cp_0_for_a_second", (d * 100 + g * 10 + e,))
               for d in (900, 1300) for g in range(5) for e in (0, 1)]
 SCENARIOS += [("ev_reads_level_0_%d_ms" % k, "ev_reads_level_0", (k,)) for k in (800, 1500)] + [("dead_bus_%d_ms_%s_then_%d_v" % (d, ("charging", "s2_open", "in_init", "early")[w], (9, 6, 12)[b]), "dead_bus_at_level_0", (d * 100 + w * 10 + b,))
@@ -129,7 +125,7 @@ SCENARIOS += [("sleep_se_own_fault", "sleep_se_own_reason", (0,)), ("sleep_se_no
 SCENARIOS += [("sleep_s2_toggle_%d" % k, "sleep_s2_toggle", (k,)) for k in (10, 300, 3500)] + [("sleep_power_loss_%d" % k, "sleep_power_loss", (k,)) for k in range(3)]
 SCENARIOS += [("sleep_random_%d" % k, "sleep_random", (k,)) for k in range(8)]
 SCENARIOS += [("sleep_early_signal_%d" % k, "sleep_early_signal", (k,)) for k in (0, 3, 10, 700, 703, 1400)]
-SCENARIOS += [("sleep_supply_returns_%d" % k, "sleep_supply_returns", (k,)) for k in (16, 24, 32, 60)]
+SCENARIOS += [("sleep_supply_returns_%d" % k, "sleep_supply_returns", (k,)) for k in (0, 8, 16, 45)]
 # the wish to charge at different moments around the go-to-sleep command (ms after the request; 10000 more: the command is lost)
 SCENARIOS += [("sleep_wish_crosses_%d" % k, "sleep_wish_crosses", (k,)) for k in (0, 5, 10, 15, 20, 30, 40, 100, 1100, 2100, 10000, 10010, 10020, 10040, 11100, 12100)]
 SCENARIOS += [("crc_wrong", "crc_faults", (1,)), ("crc_page_missing", "crc_faults", (2,)), ("crc_damaged_page", "crc_faults", (3,)), ("crc_never_sent", "crc_faults", (4,)),
@@ -241,6 +237,8 @@ EV_VER_ERROR_WITH_CHOICE = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;
 SE_COMPLETES_VER_LATE = [("src/lin-cp.c", "              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {\n", "              } else if (GetCurrentRTITime() < 4000U) {\n              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {\n"),
                          ("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 60")]
 STUCK_REQUEST = ("src/lin_sleep.c", "(ev_sleep[ch].state == EV_LIN_ASKING) ? 0 : 1", "(ev_sleep[ch].state == EV_LIN_ASKING) ? 0 : 0")
+STOP_BUTTON = ("include/config.h", "//#define EV_INLET_STOP_BUTTON", "#define EV_INLET_STOP_BUTTON")
+INLET_BY_PORT = ("include/config.h", "#define INLET_LOCK_TYPE NONE", "#define INLET_LOCK_TYPE BY_PORT")
 INLET_LOCK = ("include/config.h", "#define INLET_LOCK_TYPE NONE", "#define INLET_LOCK_TYPE FOUR_WIRE")
 SE_BLIND_TO_CP_0 = ("src/lin_sleep.c", "(p->cp0 && Pilot_Voltage[ch] == STATE_B)", "(FALSE)")
 EV_IGNORES_CP_0 = ("src/pilot.c", "  if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1) ||\n", "  if (TRUE ||\n")   # our EV starts over at CP level 0 and so makes the SE start over too
@@ -273,7 +271,8 @@ EV_NEVER_COMPLETES = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n    
 # the EV of version 1 as a partner, by its behaviour: that order; a stop without Deny_V; no LIN sleep and no CRC pages; after a time-out Error together with EvAwake = 0 for 2 s, then its start values, without a limit.
 # The older one keeps its status and EvAwake = 0 after headers have been missing in Ver or Init, until a go-to-sleep command
 V1_EV = [EV_V1_ORDER,
-         ("src/lin-cp.c", "(desire_to_charge_p(ch) ? Permit_V : Deny_V);   /* 9.7.4: Deny_V when", "Permit_V;   /* 9.7.4: Deny_V when"),
+         ("src/lin-cp.c", "(ev_permit_p(ch) ? Permit_V : Deny_V);   /* 9.7.2.1", "Permit_V;   /* 9.7.2.1"),
+         ("src/pilot.c", "  return (bool)(ev_deny_since[ch] != 0U || ((uint8_t)(ready | EV_READY_FLAG_DESIRE_TO_CHARGE) == _EV_READY && (ready & EV_READY_FLAG_DESIRE_TO_CHARGE) == 0U));", "  (void)ready; return FALSE;"),
          ("src/lin_sleep.c", "bool ev_sleep_service(uint8_t ch, uint16_t word) {\n", "bool ev_sleep_service(uint8_t ch, uint16_t word) {\n  if (v1_ev(ch, word)) return FALSE;\n"),
          ("src/lin_sleep.c", "/* up to EV_WAKE_BLOCKS blocks of three", "static bool v1_ev(uint8_t ch, uint16_t word) { (void)ch; (void)word; return TRUE; }\n/* up to EV_WAKE_BLOCKS blocks of three"),
          ("src/lin-cp.c", "  fail_holding[ch] = TRUE;\n  schedule_and_reset(EV_FAIL_HOLD", "  fail_holding[ch] = TRUE;\n  l_bool_wr_LI0_EvAwake(0);\n  schedule_and_reset(EV_FAIL_HOLD"),
@@ -499,6 +498,11 @@ VARIANTS = [
     ("pwm_stop_of_5_ms", PWM, "pwm_stop", (5,), ("pass", None)),
     ("pwm_stop_of_300_ms", PWM, "pwm_stop", (300,), ("pass", None)),
     ("pwm_stop_of_4000_ms", PWM, "pwm_stop", (4000,), ("pass", None)),
+    ("pwm_not_after_lin_gone_for_3000_ms", PWM, "pwm_not_after_lin", (3000,), ("pass", None)),
+    ("pwm_not_after_lin_gone_for_8000_ms", PWM, "pwm_not_after_lin", (8000,), ("pass", None)),
+    ("pwm_not_after_lin_gone_for_8500_ms", PWM, "pwm_not_after_lin", (8500,), ("pass", None)),
+    ("pwm_not_after_lin_gone_for_9000_ms", PWM, "pwm_not_after_lin", (9000,), ("pass", None)),
+    ("pwm_after_a_loss_of_lin", PWM + [("src/lin-cp.c", "return (bool)(se_lin_on_trial_p(ch) && ev_answered[ch]", "return (bool)(ev_answered[ch]")], "pwm_not_after_lin", (8500,), ("fail", "5.3.1.4")),
     ("pwm_not_after_900_ms_at_0_v", PWM, "pwm_not_after_a_dip", (900,), ("pass", None)),
     ("pwm_not_after_3000_ms_at_0_v", PWM, "pwm_not_after_a_dip", (3000,), ("pass", None)),
     ("pwm_time_runs_on_at_0_v", PWM + [("src/pilot.c", "        if (se_cp_level_0_p(ch)) {                 /* the time to PWM", "        if (FALSE) {                 /* the time to PWM")], "pwm_not_after_a_dip", (900,), ("fail", "5.3.1.4")),
@@ -717,13 +721,77 @@ VARIANTS = [
     ("se_misses_a_signal_right_after_its_command", [("src/lin_sleep.c", "if (!lin_node_asleep(ch) && !(lin_word(ch) & LIN_SLEEP_COMMAND)) {", "if (!lin_node_asleep(ch)) {")],
      "sleep_early_signal", (0,), ("fail", "10.1.2.2")),
     ("se_forgets_a_reason_while_it_goes_to_sleep", [("src/lin_sleep.c", "    case SE_LIN_ASLEEP:\n", "    case SE_LIN_ASLEEP:\n      { static bool seen[2]; if (!seen[ch]) { seen[ch] = TRUE; p->reason = FALSE; } }\n")],
-     "sleep_supply_returns", (16,), ("fail", "W3")),
+     "sleep_supply_returns", (0,), ("fail", "W3")),
     ("ev_never_sleeps_without_consent", [("src/lin_sleep.c", "since(p->asked_at, EV_SLEEP_GRACE)", "FALSE")], "sleep_without_consent", (), ("fail", "N1")),
     ("ev_wakes_on_headers_that_go_on", [("src/lin_sleep.c", "(was_silent && p->unconditional_n < EV_UNCONDITIONAL_MAX)", "(p->unconditional_n < EV_UNCONDITIONAL_MAX)")], "sleep_without_consent", (), ("fail", "N2")),
     # other peers and builds: an EV that never writes EvAwake = 1; a simulated battery; an inlet lock
     ("another_ev_always_asks_for_sleep", [STUCK_REQUEST], "sleep_stuck_request", (), ("pass", None)),
     ("se_obeys_a_request_left_over", [STUCK_REQUEST, ("src/lin_sleep.c", "if (p->asked && (p->seen_awake || idle))", "if (p->asked)")], "sleep_stuck_request", (), ("fail", "from its first answer on")),
+    ("ev_stops_by_itself", [("include/config.h", "//#define EV_BATTERY_SECONDS 3600 ", "#define EV_BATTERY_SECONDS 5 ")], "ev_stops_by_itself", (), ("pass", None)),
+    ("ev_says_stop_before_it_begins_to", [("include/config.h", "//#define EV_BATTERY_SECONDS 3600 ", "#define EV_BATTERY_SECONDS 5 "), ("src/pilot.c", "if (ev_s2_closed_p(ch) && !charging_fault_p(ch)) return", "if (ev_s2_closed_p(ch) && ev_stop_since[ch] && !charging_fault_p(ch)) return")], "ev_stops_by_itself", (), ("fail", "9.7.4.1")),
     ("ev_with_a_simulated_battery", [("include/config.h", "//#define EV_BATTERY_SECONDS 3600 ", "#define EV_BATTERY_SECONDS 5 ")], "sleep_battery_full", (), ("pass", None)),
+    # the inlet's lock and the stop button
+    ("lock_session_300_ms", [INLET_LOCK], "lock_session", (300,), ("pass", None)),
+    ("lock_session_450_ms_silent", [INLET_BY_PORT], "lock_session", (1450,), ("pass", None)),
+    ("lock_wanted_10_ms_after_it_opens", [INLET_LOCK], "lock_wanted_while_it_opens", (10,), ("pass", None)),
+    ("lock_wanted_250_ms_after_it_opens", [INLET_LOCK], "lock_wanted_while_it_opens", (250,), ("pass", None)),
+    ("lock_that_opens_counts_as_locked", [INLET_LOCK, ("src/lock.c", "  if (p->driving) { p->reads = 0; return; }", "  if (FALSE) { return; }"), ("src/lock.c", "  p->state = (uint8_t)HAL_LOCK_NOT_KNOWN;\n  p->reads = 0;\n  p->paused = TRUE;", "  p->paused = TRUE;"), ("src/lock.c", " && inlet[ch].last == (uint8_t)HAL_LOCK_LOCK);\n#endif\n}\n#if", ");\n#endif\n}\n#if")], "lock_wanted_while_it_opens", (10,), ("fail", "9.7.2.1")),
+    ("lock_that_never_locks", [INLET_LOCK], "lock_jammed", (0,), ("pass", None)),
+    ("lock_that_does_not_open", [INLET_LOCK], "lock_jammed", (1,), ("pass", None)),
+    ("lock_opened_by_hand_for_500_ms", [INLET_LOCK], "lock_opened_by_hand", (500,), ("pass", None)),
+    ("lock_opened_by_hand_for_1500_ms", [INLET_LOCK], "lock_opened_by_hand", (1500,), ("pass", None)),
+    ("stop_button_0", [INLET_LOCK, STOP_BUTTON], "stop_button", (0,), ("pass", None)),
+    ("stop_button_105", [INLET_LOCK, STOP_BUTTON], "stop_button", (105,), ("pass", None)),
+    ("stop_button_140", [INLET_LOCK, STOP_BUTTON], "stop_button", (140,), ("pass", None)),
+    ("stop_button_200", [INLET_LOCK, STOP_BUTTON], "stop_button", (200,), ("pass", None)),
+    ("stop_button_301", [INLET_LOCK, STOP_BUTTON], "stop_button", (301,), ("pass", None)),
+    ("stop_button_303", [INLET_LOCK, STOP_BUTTON], "stop_button", (303,), ("pass", None)),
+    ("stop_button_308", [INLET_LOCK, STOP_BUTTON], "stop_button", (308,), ("pass", None)),
+    ("stop_button_320", [INLET_LOCK, STOP_BUTTON], "stop_button", (320,), ("pass", None)),
+    ("stop_button_344", [INLET_LOCK, STOP_BUTTON], "stop_button", (344,), ("pass", None)),
+    ("stop_button_410", [INLET_LOCK, STOP_BUTTON], "stop_button", (410,), ("pass", None)),
+    ("stop_button_502", [INLET_LOCK, STOP_BUTTON], "stop_button", (502,), ("pass", None)),
+    ("stop_button_520", [INLET_LOCK, STOP_BUTTON], "stop_button", (520,), ("pass", None)),
+    ("stop_button_602", [INLET_LOCK, STOP_BUTTON], "stop_button", (602,), ("pass", None)),
+    ("stop_button_620", [INLET_LOCK, STOP_BUTTON], "stop_button", (620,), ("pass", None)),
+    ("stop_button_702", [INLET_LOCK, STOP_BUTTON], "stop_button", (702,), ("pass", None)),
+    ("stop_button_720", [INLET_LOCK, STOP_BUTTON], "stop_button", (720,), ("pass", None)),
+    ("stop_button_800", [INLET_LOCK, STOP_BUTTON], "stop_button", (800,), ("pass", None)),
+    ("stop_button_900", [INLET_LOCK, STOP_BUTTON], "stop_button", (900,), ("pass", None)),
+    # ... one rule at a time taken out
+    ("permit_before_the_inlet_is_locked", [INLET_LOCK, ("src/pilot.c", "desire_to_charge_p(ch) && inlet_locked_p(ch));   /* 9.7.2.1", "desire_to_charge_p(ch));   /* 9.7.2.1")], "lock_session", (300,), ("fail", "9.7.2.1")),
+    ("inlet_opens_with_s2", [INLET_LOCK, ("src/lock.c", "ev_s2_open_for_p(ch, T_SEOPEN) && (p->tries", "ev_s2_open_for_p(ch, 0) && (p->tries")], "lock_session", (300,), ("fail", "not after TSEopen")),
+    ("inlet_opened_by_hand_is_no_news", [INLET_LOCK, ("src/pilot.c", "(ev_s2_closed_p(ch) && !inlet_locked_p(ch))) {   /* 9.7.4.1", "FALSE) {   /* 9.7.4.1")], "lock_opened_by_hand", (1500,), ("fail", "10.8.5.1")),
+    ("stop_button_for_ever", [INLET_LOCK, STOP_BUTTON, ("include/config.h", "#define EV_STOP_RECOVERY       (45*", "#define EV_STOP_RECOVERY       (4500*")], "stop_button", (0,), ("fail", "not after 45 s")),
+    ("lock_switch_fails_10", [INLET_LOCK, STOP_BUTTON], "lock_switch_fails", (10,), ("pass", None)),
+    ("lock_switch_fails_11", [INLET_LOCK, STOP_BUTTON], "lock_switch_fails", (11,), ("pass", None)),
+    ("lock_switch_fails_12", [INLET_LOCK, STOP_BUTTON], "lock_switch_fails", (12,), ("pass", None)),
+    ("lock_switch_fails_20", [INLET_LOCK, STOP_BUTTON], "lock_switch_fails", (20,), ("pass", None)),
+    ("lock_switch_fails_21", [INLET_LOCK, STOP_BUTTON], "lock_switch_fails", (21,), ("pass", None)),
+    ("lock_switch_fails_22", [INLET_LOCK, STOP_BUTTON], "lock_switch_fails", (22,), ("pass", None)),
+    ("lock_switch_says_locked_4000_ms", [INLET_LOCK], "lock_switch_says_locked", (4000,), ("pass", None)),
+    ("lock_switch_says_locked_12000_ms", [INLET_LOCK], "lock_switch_says_locked", (12000,), ("pass", None)),
+    ("lock_switch_says_locked_20000_ms", [INLET_LOCK], "lock_switch_says_locked", (20000,), ("pass", None)),
+    ("lock_without_a_connector_1", [INLET_LOCK], "lock_without_a_connector", (1,), ("pass", None)),
+    ("lock_without_a_connector_2", [INLET_LOCK], "lock_without_a_connector", (2,), ("pass", None)),
+    ("lock_without_a_connector_3", [INLET_LOCK], "lock_without_a_connector", (3,), ("pass", None)),
+    ("stop_button_and_more_0", [INLET_LOCK, STOP_BUTTON], "stop_button_and_more", (0,), ("pass", None)),
+    ("stop_button_and_more_1", [INLET_LOCK, STOP_BUTTON], "stop_button_and_more", (1,), ("pass", None)),
+    ("stop_button_and_more_2", [INLET_LOCK, STOP_BUTTON], "stop_button_and_more", (2,), ("pass", None)),
+    ("stop_button_1_s_before_the_plug_in", [INLET_LOCK, STOP_BUTTON], "stop_button_before_the_plug_in", (1000,), ("pass", None)),
+    ("stop_button_without_a_lock_before_the_plug_in", [STOP_BUTTON], "stop_button_before_the_plug_in", (5000,), ("pass", None)),
+    ("stop_button_counts_without_a_connector", [INLET_LOCK, STOP_BUTTON, ("src/lock.c", "  stop_ends(ch);                                         /* in every tick", "  if (!inlet[ch].ended) stop_ends(ch);   /* in every tick")], "stop_button_before_the_plug_in", (1000,), ("fail", "of the plug-in")),
+    ("lock_switch_is_believed", [INLET_LOCK, ("src/lock.c", " && inlet[ch].last == (uint8_t)HAL_LOCK_LOCK);\n#endif\n}\n#if", ");\n#endif\n}\n#if")], "lock_switch_says_locked", (12000,), ("fail", "9.7.2.1")),
+    ("lock_that_does_not_let_go", [INLET_LOCK, STOP_BUTTON, ("src/lock.c", "        p->let_go = TRUE;\n", "")], "lock_switch_fails", (12,), ("fail", "holds the connector")),
+    ("lock_counts_afresh_in_every_tick", [INLET_LOCK, ("src/lock.c", "  if (inlet[ch].ended) return; ", "  ")], "lock_without_a_connector", (1,), ("fail", "without a connector")),
+    ("stop_button_locks_in_any_case", [INLET_LOCK, STOP_BUTTON, ("src/lock.c", "p->relock = ev_only_the_button_p(ch);", "p->relock = TRUE;")], "stop_button_and_more", (0,), ("fail", "the inlet moved")),
+    ("ev_waits_for_its_current_although_the_se_has_stopped", [("src/pilot.c", "if (!(deny && SeStatusOp[ch] != 1U) && !ev_current_is_down_p", "if (!ev_current_is_down_p")], "ev_stops_after_the_se", (), ("fail", "9.7.4: Deny_V came later")),
+    ("ev_forgets_its_stop_when_the_se_is_ready_again", [("src/pilot.c", "  if (Ev_State[ch] == EV_LR) ready |= EV_READY_FLAG_SE_READY | EV_READY_FLAG_SE_AVAILABLE;\n", "")], "ev_stops_after_the_se", (), ("fail", "closed its contactor again")),
+    ("ev_stop_can_be_taken_back_after_deny_v", [("src/pilot.c", "return (bool)(ev_deny_since[ch] != 0U || (", "return (bool)((")], "ev_stop_taken_back", (), ("fail", "9.7.4.1")),
+    ("ev_does_not_carry_its_current", [("src/lin-cp.c", "    LW(ch, l_u8, EvPresentCurrentL1, ev_present_current(ch, 0U)); ", "    ")], "ev_tells_its_current", (), ("fail", "8.3.12.1")),
+    ("limits_that_fit_after_100_ms", [EV_SURE_OF_ITSELF], "limits_fit_late_every_time", (100,), ("pass", None)),
+    ("limits_that_fit_after_3_s", [EV_SURE_OF_ITSELF], "limits_fit_late_every_time", (3000,), ("pass", None)),
+    ("limits_without_a_limit", [EV_SURE_OF_ITSELF, ("src/lin-cp.c", "(late_restarts[ch] < SE_RESTART_RETRIES) && ", "")], "limits_fit_late_every_time", (100,), ("fail", "10.4.2")),
     ("ev_with_a_lock_sleeping", [INLET_LOCK], "sleep_user_unlocks", (0,), ("pass", None)),
     ("ev_with_a_lock_in_a_power_loss", [INLET_LOCK], "sleep_user_unlocks", (1,), ("pass", None)),
     # ... one rule at a time taken out

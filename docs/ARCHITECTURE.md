@@ -37,7 +37,7 @@ flowchart TB
 * **`lincp/`** is the J3068 application. Both roles are the same source: `lincp/include/config.h` selects the role (`EV_CONFIG`, otherwise the
   SE) and the options ([CONFIGURATION.md](CONFIGURATION.md)). It includes no device or compiler header: `lincp_platform.h` gives it C90 with
   `<stdint.h>` and `<stdbool.h>`.
-* **The seam** is `lincp/include/hal.h`: 23 functions a port implements (what the application asks of the machine and of the board), and
+* **The seam** is `lincp/include/hal.h`: 24 functions a port implements (what the application asks of the machine and of the board), and
   `lincp/include/lincp.h`: the functions the port calls. Nothing else crosses between `lincp/` and a port. `tests/test_seam_structure.py` checks
   that no file of `lincp/` reaches past it.
 * **The LIN core** is the open LIN stack's patched copy of the BSD-3-Clause LIN 2.2A core of NXP's MCUXpresso SDK. The application uses its
@@ -129,7 +129,7 @@ sequenceDiagram
 | the CRC page that closes each cycle of the paged exchanges, sent and checked | `paged_crc.c` |
 | J3068/2 certification and SunSpec pages | `j3072_handler.c` |
 | information code lists (SeInfoList, EvInfoList) | `info_code_handler.c`, `info_codes.h`, `InfoCodeStrings.h` |
-| the inlet lock (EV) | `lock.c` |
+| the inlet lock and the stop button (EV) | `lock.c` |
 | console commands | `serialCmds.c`, [CONSOLE.md](CONSOLE.md) |
 
 Which frames each schedule carries, and which node publishes each frame, are the standard's tables; the generated configuration holds them, and
@@ -232,6 +232,38 @@ stateDiagram-v2
   pause, or leave S2 open after it (SAE J1772, Appendix E).
 * After 1 s at CP level 0 the contactor opens, and the SE offers no PWM until the pilot is back.
 
+### The EV's stop, the inlet lock and the stop button
+
+`pilot.c` and `lock.c`. An ordinary stop of the EV brings the current down before it opens S2; the inlet stays locked until the station has opened its contactor for certain.
+
+```mermaid
+stateDiagram-v2
+    state "charging: S2 closed, inlet locked" as On
+    state "ramp-down: limit 0 A, still Permit_V" as Down
+    state "Deny_V, S2 opens 0.15 s later" as Deny
+    state "S2 open, inlet still locked" as Open
+    state "inlet open" as Free
+    state "inlet closes: pulses until it is confirmed" as Lock
+    state "lock fault: code 23h, no charging" as Fault
+    [*] --> Free
+    Free --> Lock: Initialization complete and the vehicle wants to charge
+    Lock --> On: confirmed, then Permit_V from both sides
+    Lock --> Fault: 5 pulses in vain, then one that opens the inlet
+    On --> Down: the vehicle, the user or the stop button ends the charging
+    Down --> On: the cause goes away
+    Down --> Deny: at most 1 A on every contact, or 5 s
+    Deny --> Open
+    Open --> Free: 3 s after S2 has opened
+    Open --> On: the vehicle wants to charge again
+    Free --> Lock: 45 s after the last press of the stop button, connector in, nothing else against charging
+    Fault --> Free: the connector is out, or a press
+```
+
+* A fault, the proximity circuit and a stop by the station do not wait for the ramp-down.
+* An inlet that somebody opens by hand while charging: limit 0 A within 100 ms, and after 1 s a stop as by the button.
+* Once Deny_V is out, a wish to charge that comes back waits until S2 is open.
+* Without a lock (`INLET_LOCK_TYPE NONE`, the default) the inlet counts as locked.
+
 ### What ends what
 
 What an event does to the things a node remembers beyond one control sequence:
@@ -245,6 +277,8 @@ What an event does to the things a node remembers beyond one control sequence:
 | both sides complete Initialization | none running | 0 | stays | 0 | the EV's 10 s for a station that ignores its request start afresh |
 | the EV's own hold runs out | restart; after the third, stop | +1 | stays | stays | after the third the EV asks for sleep |
 | an internal fault ends | start values, unless the EV has stopped | stays | stays | stays | the node that had the fault wakes the other side |
+
+The stop button's 45 s end only by their time or when the connector is out: a restart, missing headers, CP level 0 and LIN sleep neither end them nor start them again.
 
 ### LIN sleep and wake-up
 
@@ -331,8 +365,7 @@ and compile, but the generated LIN configuration's second interface is inert (`i
 
 * The vehicle-side J1939 (CAN) interface of the reference is not carried over: its options remain in `config.h`, switched off.
 * PWM charging (`PWM_CHARGE_ENABLE`) is a build option and off by default ([below](#pwm-charging) is what it does when it is on).
-* No load-current measurement reaches the application (the seam has none), which is why one deviation stays open
-  ([CONFORMANCE.md](CONFORMANCE.md)).
+* The EV measures no load current. The product can tell it (`lincp_ev_present_current_set()`); without that an ordinary stop waits 5 s before S2 opens.
 * J3068/2 power control and grid codes, and the SunSpec tunnel are not implemented
   ([CONFORMANCE.md](CONFORMANCE.md#known-non-conformances)).
 * No product interface beyond the console and the few calls of `lincp.h` (`lincp_ev_current_limit`, `lincp_se_set_connector_coding`, ...).

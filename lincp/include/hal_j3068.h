@@ -57,7 +57,9 @@ void hal_vmu_wakeup_set(bool asserted);              /* EV: the line that wakes 
 
 typedef enum { HAL_LOCK_COAST = 0, HAL_LOCK_LOCK, HAL_LOCK_UNLOCK } hal_lock_drive_t;
 void hal_lock_drive(uint8_t ch, hal_lock_drive_t what);   /* the H-bridge: both off, forward, reverse */
-bool hal_lock_sense_locked(uint8_t ch);              /* true while the lock's own switch says locked (the port applies the pin polarity) */
+typedef enum { HAL_LOCK_NOT_KNOWN = 0, HAL_LOCK_LOCKED, HAL_LOCK_UNLOCKED } hal_lock_state_t;
+hal_lock_state_t hal_lock_sense(uint8_t ch);         /* what the lock's monitoring function says (J3068 5.5.2.8); NOT_KNOWN while it cannot tell, for example while the lock moves */
+bool hal_stop_button(uint8_t ch);                    /* EV: the button at the inlet is pressed (the layer debounces it); false on a board without one */
 
 /* ---- the product's identity ------------------------------------------------------------------------------------------ */
 

@@ -30,7 +30,7 @@ PP1 and the EV board reworked to PP2; what that run did and did not show is unde
 | `include/s12xet256_lin_config.h` | the open S12 SCI port's configuration: the part, 48 MHz, LIN on SCI2, every LIN vector at level 1, the 14-bit commander break |
 | `include/s12xet256_port.h` | what `main.c` and the interrupt wrappers call |
 | `include/s12xet256_device.h`, `s12xet256_regs.h`, `s12xet256_bits.h` | generated from the manual by `tools/gen_s12xet256_device.py`, `gen_s12xet256_regs.py`, `gen_s12xet256_bits.py` |
-| `src/hal_s12xet256.c` | 20 of the 23 functions of `hal.h` (two are in `src/identity_ref.c`, one in `src/lin_driver/hal_lin_diag.c`), the start-up (`s12xet256_hw_init`), the interrupt services, the trap |
+| `src/hal_s12xet256.c` | 21 of the 24 functions of `hal.h` (two are in `src/identity_ref.c`, one in `src/lin_driver/hal_lin_diag.c`), the start-up (`s12xet256_hw_init`), the interrupt services, the trap |
 | `src/s12xet256_reset.c` | the entry: masks interrupts, loads the stack, clears RAM around the start guard and the loader's handshake bytes, calls `main` |
 | `src/s12xet256_marker.c` | the loader's marker word, 0xABCD at 0xE7DE |
 | `src/s12xet256_isr.c` | thin interrupt wrappers |
@@ -69,7 +69,7 @@ What the board does not have, and what the port does instead:
 |---|---|
 | relay output | `hal_contactor_set` keeps the command in `s12xet256_contactor_closed` and drives nothing |
 | vehicle wake line | `hal_vmu_wakeup_set` does nothing |
-| inlet lock | `hal_lock_drive` does nothing; `hal_lock_sense_locked` returns false (`INLET_LOCK_TYPE NONE`) |
+| inlet lock, stop button | none: `hal_lock_drive` does nothing, `hal_lock_sense` says "not known", `hal_stop_button` false (`INLET_LOCK_TYPE NONE`) |
 | charge LED | none by default; a build option names one of the four green LEDs |
 
 ## The analog scale

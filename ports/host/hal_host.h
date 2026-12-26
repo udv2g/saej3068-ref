@@ -37,7 +37,8 @@ typedef struct {
     /* what the machine reports (set by the test) */
     uint8_t pilot_sample[2];
     uint8_t prox_sample[2];
-    bool lock_locked[2];
+    hal_lock_state_t lock_state[2];
+    bool stop_button[2];
     uint32_t tick_period_us;
     uint32_t counter_hz;
     uint32_t ticks;

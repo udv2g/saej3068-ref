@@ -76,7 +76,8 @@ bench checks six configurations of this (`current_coding`, `coding_tracks`, `plu
 |---|---|---|---|
 | `SINGLE_PHASE` | off | the unit is wired single-phase, two wires (contacts 1 and 4). An SE supplies contact 1 only (SeMaxCurrentL2 = L3 = 0, SeAvailableCurrentL2/L3 and SeNomVoltageLL Not Available); an EV draws single-phase only (EvMaxCurrentL2/L3 and the other L2/L3 values Not Available, EvPresentCurrentL2/L3 = 0). Sets the line-to-line voltages to Not Available | yes (pair bench variants) |
 | `TYPE_I_COUPLER` | off | as `SINGLE_PHASE`, and the proximity levels of a type 1 coupler | no |
-| `INLET_LOCK_TYPE` | `NONE` | `FOUR_WIRE`: an inlet lock with an H-bridge and a sense switch (`hal_lock_drive`, `hal_lock_sense_locked`) | no |
+| `INLET_LOCK_TYPE` | `NONE` | EV: `FOUR_WIRE`: an inlet lock with an H-bridge and a switch that tells locked from unlocked. `BY_PORT`: any other lock; the port drives it (`hal_lock_drive()`) and answers locked, unlocked or not known yet (`hal_lock_sense()`) | on the pair bench, with a model of a lock (`lock_session`, `lock_jammed`, `lock_opened_by_hand`). Not on a board |
+| `EV_INLET_STOP_BUTTON` | off | EV: a button at the inlet that ends the charging and opens the inlet (`hal_stop_button()`). Charging may start again 45 s after the last press if the connector is still in | on the pair bench (`stop_button`). Not on a board |
 | `DISABLE_PROX_CHECKING` | off | EV only, for a bench with nothing on the proximity pin: every proximity sample reads as a connector coded 63 A (70 A on two wires), or with `TYPE_I_COUPLER` as a J1772 connector with S3 closed. The cable's coding then no longer limits the current, and a removed connector is not seen (J3068 9.7.3.4, 9.8.1.2). The XET256's `--bench` sets it. **Never in a vehicle** | no host test; the XET256 bench run of 2026-12-22 ran with it |
 | `PRE_RELEASE_HARDWARE`, `WHITEBOARD_HARDWARE` | off | board variants of the reference implementation. **No effect in this version**: wiring belongs to the port | n/a |
 
@@ -100,9 +101,13 @@ Each is given on the command line (`tools/s12xet256_build.py prepare --pilot-det
 | `EV_FAIL_HOLD` | 2 s | how long the EV holds its Error after a failed version selection or Init, while communication goes on, before it restarts |
 | `EV_RESTART_RETRIES` | 3 | restarts per connection after such a failure; then the EV requests sleep and stops |
 | `SE_UNCONFIGURED_TIME` | 1 s | the EV has sent 0 for all its limits for this long: the SE takes its controller for one that has not been configured, and does not start over |
-| `SE_RESTART_RETRIES` | 3 | the SE's restarts per connection after a failed Init, each after holding its Error for `T_INIT_HOLD` ([TIMING.md](TIMING.md)); then the Error stays, until the EV's limits, which did not fit, do |
+| `SE_RESTART_RETRIES` | 3 | the SE's restarts per connection after a failed Init, each after holding its Error for `T_INIT_HOLD` ([TIMING.md](TIMING.md)); then the Error stays, until the EV's limits, which did not fit, do: once more for each such change, as often again at most |
+| `LOCK_PULSE`, `LOCK_PAUSE` | 500 ms, 1000 ms | EV, inlet lock: the length of a pulse, and the least time between the end of one and the start of the next, whichever way. Take both from the lock's data sheet |
+| `LOCK_TRIES`, `LOCK_SLOW` | 5, 10 s | pulses in vain before a lock that does not close is a fault (one pulse that opens the inlet, then information code 23h and no charging); a lock that does not open is then tried every `LOCK_SLOW` |
+| `LOCK_CONNECTOR_STEADY` | 1 s | after the stop button: the connector has been in for so long before the inlet is locked again, if nothing else is against charging |
+| `EV_STOP_RECOVERY`, `EV_STOP_BUTTON_STUCK` | 45 s, 10 s | after the last press of the stop button charging may start again; a button held down for so long is named on the console |
+| `EV_RAMPDOWN_TIME`, `EV_DENY_TO_S2` | 5 s, 150 ms | an ordinary stop of the EV waits so long for at most 1 A (TEVadapt, the time J3068 9.7.3.6 gives the EV to follow a lower limit); then so long between EvStatusOp = Deny_V and the opening of S2 |
 | `CONNECTION_CLEAR_TIME` | 2 min | between connections, after which a new connection is not treated as a restart |
-| `RAMPDOWN_TIME` | 2 s | from the reference: the EV's wait for its charger to stop drawing current before an ordinary stop. **Not used by this version** (see the known deviation in [CONFORMANCE.md](CONFORMANCE.md#known-deviations)) |
 | `VMU_WAKEUP_TIME` | 60 s | how long the EV asserts the vehicle wake line after a supply equipment is first seen |
 | `UART_BAUD` | 115 200 | from the reference; **not used by this version**: the port sets its console's rate (the S12G96: `BOARD_CONSOLE_BAUD`, also 115 200) |
 | `FILTER_SIZE` and the thresholds after it | 12 | the pilot and proximity filters ([TIMING.md](TIMING.md#pilot-measurement)); the EV's filter of the PWM duty is in `pilot.c` (`PWM_MEDIAN` and the values after it) |
