@@ -154,7 +154,7 @@ bool desire_to_charge_p(uint8_t ch) {
 }
 
 bool charging_wanted_p(uint8_t ch) {
-  return (bool)((charge_control[ch] & ~(CHARGING_DISABLED_START_DELY | CHARGING_DISABLED_UNLOCK_REQ | CHARGING_DISABLED_BUTTON | CHARGING_DISABLED_FIXED_LOAD)) == 0);
+  return (bool)((charge_control[ch] & ~(CHARGING_DISABLED_START_DELY | CHARGING_DISABLED_UNLOCK_REQ | CHARGING_DISABLED_BUTTON | CHARGING_DISABLED_FIXED_LOAD | CHARGING_DISABLED_VEHICLE | CHARGING_DISABLED_J1939)) == 0);
 }
 
 bool se_supplies_on_lin_p(uint8_t ch) { return (bool)(Evse_State[ch] == EVSE_LR); }
@@ -504,6 +504,7 @@ static uint32_t _transition_ev_stateB(void *param) {
 static uint32_t ev_cp0_since[2];   /* when CP level 0 began (0: it has not) */
 static bool ev_cp0[2];             /* it has lasted for longer than Tglitch, and CP is not back */
 static uint32_t ev_out_since[2];   /* when the connector went out (0: it is in) */
+static bool ev_pilot_stayed[2];   /* CP level 9 ever since the connector went out */
 
 /* the proximity input shows no connector. A build that does not read it (DISABLE_PROX_CHECKING) has only CP level 0 to go by */
 bool ev_connector_out_p(uint8_t ch) {
@@ -595,12 +596,14 @@ void DetermineEvState(uint8_t ch, DETERMINE_STATE_CODE code) {
     if (!ev_connector_out_p(ch)) ev_sleep_power_lost(ch);   /* 10.5.1.1 */
   }
   /* 9.8: the connector is out for longer than Tglitch: the connection session is over, and with it the user's request to end it and what was remembered of the station */
+  if (Pilot_Voltage[ch] != STATE_B) ev_pilot_stayed[ch] = FALSE;
   if (!ev_connector_out_p(ch)) {
     ev_out_since[ch] = 0;
   } else if (!ev_out_since[ch]) {
     ev_out_since[ch] = GetCurrentRTITime() | 1U;
+    ev_pilot_stayed[ch] = (bool)(Pilot_Voltage[ch] == STATE_B);
   } else if ((uint32_t)((GetCurrentRTITime() | 1U) - ev_out_since[ch]) >= T_GLITCH) {
-    lin_cp_ev_connection_ended(ch);
+    lin_cp_ev_connection_ended(ch, ev_pilot_stayed[ch]);
     enable_desire_to_charge(ch, CHARGING_DISABLED_UNLOCK_REQ);
     inlet_connection_ended(ch);
   }

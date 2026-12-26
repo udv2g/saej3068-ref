@@ -39,6 +39,7 @@ Choices of this implementation; the standard gives no values for them ([ARCHITEC
 
 | Symbol | Default | Meaning |
 |---|---|---|
+| `EV_WISH_STABLE` | 1000 ms | EV: how long the vehicle's "no" has to last to end its wish to charge, and its "yes" to begin a new one, which wakes a sleeping station (`lincp_ev_set_vehicle()`) |
 | `EV_SLEEP_DELAY` | 60 s | how long the vehicle has not wanted to charge before the EV asks for sleep. The pair bench is built with 6 s |
 | `EV_SLEEP_GRACE` | 10 s | how long headers may go on after the request before the EV sleeps anyway |
 | `EV_UNCONDITIONAL_MAX` | 3 | after this many such sleeps in one connection headers no longer wake the EV |
@@ -80,6 +81,8 @@ bench checks six configurations of this (`current_coding`, `coding_tracks`, `plu
 | `TYPE_I_COUPLER` | off | as `SINGLE_PHASE`, and the proximity levels of a type 1 coupler | no |
 | `INLET_LOCK_TYPE` | `NONE` | EV: `FOUR_WIRE`: an inlet lock with an H-bridge and a switch that tells locked from unlocked. `BY_PORT`: any other lock; the port drives it (`hal_lock_drive()`) and answers locked, unlocked or not known yet (`hal_lock_sense()`) | on the pair bench, with a model of a lock (`lock_session`, `lock_jammed`, `lock_opened_by_hand`). Not on a board |
 | `EV_INLET_STOP_BUTTON` | off | EV: a button at the inlet that ends the charging and opens the inlet (`hal_stop_button()`). Charging may start again 45 s after the last press if the connector is still in | on the pair bench (`stop_button`). Not on a board |
+| `EV_VEHICLE_CONSENT_REQD` | off | EV: no charging without the vehicle's consent (`lincp_ev_charge_consent_set()`, [HAL.md](HAL.md#what-the-evs-product-gives-and-asks-lincp_vehicleh)); withdrawn, the EV makes an ordinary stop. A vehicle that only does not want any more is then charged for `EV_SLEEP_DELAY` longer. `J1939_REQD_FOR_CHARGE` switches it on |
+| `EV_VIN_FROM_VEHICLE`; `EV_VIN_WAIT` | off; 6000 ms | EV: the VIN comes from the vehicle. The identification waits for it (`lincp_ev_vin_wanted()`), at most `EV_VIN_WAIT` in each connection, and then goes on with the VIN of the product's identity text |
 | `DISABLE_PROX_CHECKING` | off | EV only, for a bench with nothing on the proximity pin: every proximity sample reads as a connector coded 63 A (70 A on two wires), or with `TYPE_I_COUPLER` as a J1772 connector with S3 closed. The cable's coding then no longer limits the current, and a removed connector is not seen (J3068 9.7.3.4, 9.8.1.2). The XET256's `--bench` sets it. **Never in a vehicle** | no host test; the XET256 bench run of 2026-12-22 ran with it |
 | `PRE_RELEASE_HARDWARE`, `WHITEBOARD_HARDWARE` | off | board variants of the reference implementation. **No effect in this version**: wiring belongs to the port | n/a |
 

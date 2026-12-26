@@ -92,17 +92,17 @@ included; the real tick's length has to be measured on the part. **Keep the tick
 driver's counters show whether it is: overruns (`ovr`) and merged ticks (`mg`) that grow during a soak mean it is too long
 ([CONSOLE.md](CONSOLE.md)).
 
-**How long the tick is.** Counted in the machine code of the S12G96 build of 2026-12-25 (with the page buffers cleared in the next tick), with a model of the CPU's instructions and bus cycles, with the
+**How long the tick is.** Counted in the machine code of the S12G96 build of 2026-12-25 (with the vehicle data interface, which costs the EV about 25 µs in a pass at 24 MHz), with a model of the CPU's instructions and bus cycles, with the
 analog conversion taken as done at once. The passes are those of a session of the pair bench, its frames replayed into the machine code at seven positions of the pass; other sessions may hold longer ones:
 
 | Tick | Bus cycles: SE, EV | at 24 MHz (S12G96) | at 48 MHz (XET256, taken as half) |
 |---|---|---|---|
-| Operation, a pass of the LIN-CP state machine, median | 4 719, 3 760 | 197 µs, 157 µs | 98 µs, 78 µs |
-| Operation, the longest | 10 980, 8 747 | **458 µs**, 364 µs | 229 µs, 182 µs |
-| the longest before Operation, without a restart; at the SE after a reset of the EV | 16 147, 11 576 | **673 µs**, **482 µs** | 336 µs, 241 µs |
-| a restart of the control sequence because the other side was reset during charging; at the EV with the new version choice in the same pass, and the page buffers cleared in the next tick | 22 141, 20 954 | **923 µs**, **873 µs** | **461 µs**, **437 µs** |
-| a restart of the EV out of a session for another reason: the page buffers in the same tick | 24 020 | **1 001 µs** | **500 µs** |
-| a restart of the EV when no identity pages have come since the last one, as at a wake-up | 19 050 | **794 µs** | 397 µs |
+| Operation, a pass of the LIN-CP state machine, median | 4 720, 4 334 | 197 µs, 181 µs | 98 µs, 90 µs |
+| Operation, the longest | 11 084, 9 296 | **462 µs**, 387 µs | 231 µs, 194 µs |
+| the longest before Operation, without a restart; at the SE after a reset of the EV | 16 150, 12 150 | **673 µs**, **506 µs** | 336 µs, 253 µs |
+| a restart of the control sequence because the other side was reset during charging; at the EV with the new version choice in the same pass, and the page buffers cleared in the next tick | 22 177, 21 538 | **924 µs**, **897 µs** | **462 µs**, **449 µs** |
+| a restart of the EV out of a session for another reason: the page buffers in the same tick | 24 611 | **1 025 µs** | **513 µs** |
+| a restart of the EV when no identity pages have come since the last one, as at a wake-up | 19 582 | **816 µs** | **408 µs** |
 
 The bold numbers are over the budget. The LIN receiver holds one byte while it shifts in the next, so the driver has one byte time (0.52 ms at 19 200 bit/s) to fetch it. A tick that keeps the interrupts off for longer can lose a
 byte when it falls into a frame, and one of two byte times always does. A frame that is lost comes again within a cycle of the schedule, and at a restart the control sequence starts over anyway. The S12G96 has never run on a

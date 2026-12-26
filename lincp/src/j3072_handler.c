@@ -122,8 +122,8 @@ static uint8_t xmit_pgs_indx[2] = {0, 0};
 static uint8_t cert_pgs_to_read[2], cert_last_pg[2];
 
 /* The start-up clears RAM and has no copy-down (ports/s12g96/src/s12g96_reset.c): what the reference port gave these objects as
-   initialisers is set here, once, by lincp_data_init(). The inverter's text is the port's (hal_identity_string()), padded with zeros
-   as the reference's placeholders were; the times are the port's numbers (hal_certification_time()). */
+   initialisers is set here, once, by lincp_data_init(). The inverter's text is the port's (hal_identity_string()), followed by
+   zeros, or FF in every byte without one (J3068/2 7.3.6: all zeros would be an error); the times are the port's numbers (hal_certification_time()). */
 static bool cert_untouched[2];   /* nothing has touched the certification buffers and pages since they were cleared: a restart after a restart, as at a wake-up, has nothing to do here (docs/TIMING.md) */
 
 void j3072_data_init(void) {
@@ -134,7 +134,7 @@ void j3072_data_init(void) {
     cert_last_pg[ch]     = 255;
   }
 #ifdef EV_CONFIG
-  mem_fill_string(cert_xmit_buff_1_A.s.EvInverterSMN, (uint8_t)sizeof(cert_xmit_buff_1_A.s.EvInverterSMN), hal_identity_string(HAL_CERT_EV_INVERTER_SMN), 0x00);
+  mem_fill_string(cert_xmit_buff_1_A.s.EvInverterSMN, (uint8_t)sizeof(cert_xmit_buff_1_A.s.EvInverterSMN), hal_identity_string(HAL_CERT_EV_INVERTER_SMN), ids_rest_of_text(hal_identity_string(HAL_CERT_EV_INVERTER_SMN)));
   hal_certification_time(HAL_TIME_EV_CERTIFICATION, cert_xmit_buff_1_A.t.EvCertificationDate);
   hal_certification_time(HAL_TIME_EV_UPDATE, cert_xmit_buff_1_A.t.EvUpdateTime);
 #else
@@ -447,7 +447,6 @@ void cert_xmit(uint8_t ch, uint8_t page){
   uint8_t copy_size = 7;
   uint8_t * dest_ptr = buffer;
   uint8_t * source_ptr = NULL;
-  bool is_string = TRUE;
 
   ///>ev_cert_xmit
   switch(page) {
@@ -510,11 +509,9 @@ void cert_xmit(uint8_t ch, uint8_t page){
       break;
     case 13:
       source_ptr = (act_cert_xmit[ch]->t).EvCertificationDate;
-      is_string = FALSE;
       break;
     case 14:
       source_ptr = (act_cert_xmit[ch]->t).EvUpdateTime;
-      is_string = FALSE;
       break;
     case CRC_PAGE:
       paged_crc_fill_page(&cert_crc[ch], buffer);
@@ -524,7 +521,7 @@ void cert_xmit(uint8_t ch, uint8_t page){
 
 
   if (source_ptr != NULL) {
-    copy_buffer_data(source_ptr, dest_ptr, copy_size, is_string);
+    copy_buffer_data(source_ptr, dest_ptr, copy_size, FALSE);
   }
 
   invalidate_bytes_page(buffer, mask);

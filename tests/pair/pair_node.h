@@ -53,6 +53,9 @@ typedef struct {
     int (*report_fault)(int fault);           /* lincp_report_fault(0, fault): 1 if taken */
     int (*pwm_duty_for)(unsigned amps);       /* SE: the PWM duty (%) evse_set_c() gives a request of `amps` on a copy of channel 0's state (nothing of the node changes); EV: -1 */
     int (*vehicle_set)(unsigned group, const void *values);   /* EV: lincp_ev_vehicle_group_set(0, group, values), or _clear() with NULL; SE: 0 */
+    int (*consent)(int allowed);              /* EV: lincp_ev_charge_consent_set(0, allowed); SE: 0 */
+    int (*vin_wanted)(void);                  /* EV: lincp_ev_vin_wanted(0); SE: 0 */
+    int (*vin_answer)(const char *vin);       /* EV: lincp_ev_vin_set(0, vin), 1 if taken, or lincp_ev_vin_unavailable(0) with NULL; SE: 0 */
     int (*ev_status)(lincp_ev_status_t *out);  /* EV: lincp_ev_status_get(0, out); SE: 0 */
     int (*rx_field)(const char *std_name, unsigned long *v);   /* the value this node holds of the field that the standard calls std_name, from the peer's last complete cycle; 0: no such field */
 } pair_node_t;

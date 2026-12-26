@@ -103,9 +103,12 @@ void invalidate_bytes_page(uint8_t * buffer, uint8_t mask)  {
 static uint8_t id_pgs_to_read[2], id_last_pg[2], data_pgs_to_read[2], data_last_pg[2];
 
 /* The start-up clears RAM and has no copy-down (ports/s12g96/src/s12g96_reset.c): what the reference port gave these objects as
-   initialisers is set here, once, by lincp_data_init(). The identity strings are the port's (hal_identity_string()): padded with 0xFF
-   up to the terminating NUL, which is how the reference's placeholder strings were laid out. */
+   initialisers is set here, once, by lincp_data_init(). The identity strings are the port's (hal_identity_string()): followed by
+   zeros up to the end of the field. */
 static bool ids_untouched[2];   /* nothing has touched the identity buffers and pages since they were cleared: a restart after a restart, as at a wake-up, has nothing to do here (docs/TIMING.md) */
+
+/* J3068/1 6.1.58, 6.1.59, 6.1.77 and the other texts: a zero ends a text; without one every byte is FF, Not Available (all zeros would be an error) */
+uint8_t ids_rest_of_text(const char *text) { return (text == NULL || text[0] == '\0') ? 0xFFU : 0x00U; }
 
 void ids_data_init(void) {
   uint8_t ch;
@@ -116,7 +119,7 @@ void ids_data_init(void) {
     data_pgs_to_read[ch] = 255;
     data_last_pg[ch]     = 255;
   }
-#define ID_FIELD(member, which) mem_fill_string(ids_xmit_buff_1_A.s.member, (uint8_t)sizeof(ids_xmit_buff_1_A.s.member), hal_identity_string(which), 0xFF)
+#define ID_FIELD(member, which) mem_fill_string(ids_xmit_buff_1_A.s.member, (uint8_t)sizeof(ids_xmit_buff_1_A.s.member), hal_identity_string(which), ids_rest_of_text(hal_identity_string(which)))
 #ifdef EV_CONFIG
   ID_FIELD(EvVIN, HAL_ID_EV_VIN);
   ID_FIELD(EvSerialNum, HAL_ID_EV_SERIAL);
@@ -136,6 +139,15 @@ void ids_data_init(void) {
   mem_copy(&ids_xmit_buff_1_A, &ids_xmit_buff_1_B, (uint16_t)sizeof(ids_xmit_buff_1_A));
   mem_copy(&ids_xmit_buff_1_A, &ids_xmit_buff_2_B, (uint16_t)sizeof(ids_xmit_buff_1_A));
 }
+
+void ids_not_as_cleared(uint8_t ch) { ids_untouched[ch] = FALSE; }
+#ifdef EV_CONFIG
+void ids_set_vin(uint8_t ch, const char *vin) {
+  ev_ids_t *a = ch ? &ids_xmit_buff_1_B : &ids_xmit_buff_1_A, *b = ch ? &ids_xmit_buff_2_B : &ids_xmit_buff_2_A;
+  mem_fill_string(a->s.EvVIN, (uint8_t)sizeof(a->s.EvVIN), vin, ids_rest_of_text(vin));
+  mem_fill_string(b->s.EvVIN, (uint8_t)sizeof(b->s.EvVIN), vin, ids_rest_of_text(vin));
+}
+#endif
 
 ///>ids_init()
 
@@ -177,7 +189,11 @@ void ids_init(uint8_t ch) {
   ids_to_tell[ch][TELL_MAKER] = FALSE;
   ids_to_tell[ch][TELL_COMPLETE] = FALSE;
   se_id_status[ch] = ID_INCOMPLETE;
+#ifdef EV_CONFIG
+  ev_id_status[ch] = vehicle_vin_pending_p(ch) ? ID_NOT_READY : ID_INCOMPLETE;   /* J3068/1 7.2.2.2, 7.2.2.4 */
+#else
   ev_id_status[ch] = ID_INCOMPLETE;
+#endif
   first_data[ch]= FALSE;
   xmit_pgs_indx[ch] = 0;   /* the control page preloaded below is page index 0 */
 
@@ -334,6 +350,13 @@ void on_id_frame_xmit(uint8_t ch) {
   void * _FAR_ temp_ptr;
 
   ids_untouched[ch] = FALSE;
+#ifdef EV_CONFIG
+  if (LC_ID_STATUS(ch) == ID_NOT_READY) {      /* the control page again and again; once the VIN is settled, it announces the pages, and the first of them follows it */
+    if (!vehicle_vin_pending_p(ch)) LC_ID_STATUS(ch) = ID_INCOMPLETE;
+    id_xmit(ch, 0);
+    return;
+  }
+#endif
   if (LC_ID_STATUS(ch) == ID_INCOMPLETE || LC_ID_STATUS(ch) == ID_COMPLETE) {
     if (xmit_pgs_indx[ch] == NUM_ID_PGS2SND-1U+CRC_PGS2SND)  {
       xmit_pgs_indx[ch] = 0;
@@ -558,7 +581,7 @@ void id_xmit(uint8_t ch, uint8_t page){
       buffer[2] =  1; //first (non zero) page
       buffer[3] = 38; //last page
       buffer[4] = paged_crc_status(&id_crc[ch], buffer[0]);
-      mask = 0b0000011;
+      mask = (buffer[0] == ID_NOT_READY) ? 0b0111011 : 0b0000011;   /* 7.2.2.2: not ready, and the three counters Not Available */
       break;
     case 1:
       source_ptr = (uint8_t * _FAR_ ) (act_ids_xmit[ch]->s).EvVIN;
@@ -636,7 +659,7 @@ void id_xmit(uint8_t ch, uint8_t page){
 
 
   if (source_ptr != NULL) {
-    copy_buffer_data(source_ptr, dest_ptr, copy_size, TRUE);
+    copy_buffer_data(source_ptr, dest_ptr, copy_size, FALSE);
   }
 
   invalidate_bytes_page(buffer, mask);
@@ -1143,7 +1166,7 @@ void id_xmit(uint8_t ch, uint8_t page){
 
 
   if (source_ptr != NULL) {
-    copy_buffer_data(source_ptr, dest_ptr, copy_size, TRUE);
+    copy_buffer_data(source_ptr, dest_ptr, copy_size, FALSE);
   }
 
   invalidate_bytes_page(buffer, mask);

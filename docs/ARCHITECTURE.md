@@ -313,6 +313,8 @@ stateDiagram-v2
   every sleep and wake-up ([CONSOLE.md](CONSOLE.md)). There is one exception: after a negotiation that showed
   Error on either side the SE wakes the EV once, 60 s later, and only once in a connection.
 * An EV that slept because a negotiation had failed makes one attempt when headers wake it, not four.
+* The vehicle's wish to charge ends when it has said no for 1 s, or has not said yes for 60 s; a new one begins with a yes of 1 s after that (`vehicle_data.c`). Only a new wish wakes a station, so a vehicle bus that
+  drops out for some seconds, or a controller that changes its mind quickly, wakes nobody.
 * A vehicle that does not want to charge asks for sleep again at once when a station wakes it. One whose controllers do not answer
   (`lincp_ev_set_vehicle()`) is woken over its wake line and has 60 s to answer.
 * An SE that reads EvAwake = 0 from the EV's first answer on negotiates first, because an EV may have kept the value from its last sleep. It lets

@@ -12,6 +12,7 @@ Skipped where there is no C compiler, no `patch` or no export of the open LIN st
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -47,6 +48,8 @@ class InitialValues(unittest.TestCase):
 
     def check_role(self, role):
         gold, got = self.golden(role), self.dump(role, True)
+        for k in IDS_BUFFERS:      # the reference filled the rest of a text with FF and sent 00 for it; here zeros end the text, and FF means that there is none (2026-12-25)
+            gold[k] = re.sub(r"(?i)ff", "00", gold[k])
         self.assertEqual(sorted(got), sorted(gold), "the set of reported objects changed")
         wrong = [k for k in sorted(gold) if got[k] != gold[k]]
         self.assertEqual(wrong, [], "objects whose start value changed: %s" % wrong)
@@ -79,7 +82,7 @@ CERT_BUFFERS = ["j3072_handler.c:cert_xmit_buff_%s" % n for n in ("1_A", "2_A", 
 @unittest.skipUnless(READY, "needs a C compiler, patch and the open LIN stack (tools/open_stack.py fetch)")
 class IdentityStrings(unittest.TestCase):
     """The product's identity strings come from the port (hal_identity_string()); the layer lays them out in the transmit buffers:
-    the text cut to size-1, padded up to the last byte (0xFF for the identification strings, 0x00 for the certification ones), then NUL."""
+    the text cut to size-1, then zeros up to the end of the field. Without a text the field is FF up to its last byte (Not Available)."""
 
     @classmethod
     def setUpClass(cls):
@@ -113,15 +116,15 @@ class IdentityStrings(unittest.TestCase):
 
     def test_short_exact_long_and_missing(self):
         for role in ("se", "ev"):
-            for kind, table, pad in (("ids", IDS_FIELDS, b"\xff"), ("cert", CERT_FIELDS, b"\x00")):
+            for kind, table, none in (("ids", IDS_FIELDS, b"\xff"), ("cert", CERT_FIELDS, b"\xff")):
                 if not table[role]:
                     continue        # the SE's certification pages carry no text
                 name, n = table[role][0]
-                cases = {"short": ("X", b"X" + pad * (n - 2) + b"\x00"),
+                cases = {"short": ("X", b"X" + b"\x00" * (n - 1)),
                          "exact fit": ("A" * (n - 1), b"A" * (n - 1) + b"\x00"),
                          "too long": ("B" * (n + 9), b"B" * (n - 1) + b"\x00"),
-                         "none": ("@null", pad * (n - 1) + b"\x00"),
-                         "empty text": ("", pad * (n - 1) + b"\x00")}
+                         "none": ("@null", none * (n - 1) + b"\x00"),
+                         "empty text": ("", none * (n - 1) + b"\x00")}
                 for label, (text, want) in cases.items():
                     got = self.run_case(role, {name: text})[0 if kind == "ids" else 1][name]
                     self.assertEqual(got, want, "%s %s %s" % (role, kind, label))

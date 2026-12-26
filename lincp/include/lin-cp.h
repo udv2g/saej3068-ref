@@ -23,7 +23,7 @@ void lin_cp_note_mcu_reset(void);       /* SE: lincp_reset_cause() saw a reset o
 uint8_t lin_cp_se_connection_type(uint8_t ch);   /* EV: SeConnectionType read in Init (Not Available before) */
 uint8_t lin_cp_ev_connection_type(uint8_t ch);   /* SE: EvConnectionType read in Init (Not Available before) */
 bool lin_cp_two_wire(uint8_t ch);                /* the session runs on two wires, as Init says (the 63 A coding is then 70 A) */
-void lin_cp_ev_connection_ended(uint8_t ch);     /* EV: the connector is out, the restart retries start again */
+void lin_cp_ev_connection_ended(uint8_t ch, bool pilot_stayed);     /* EV: the connector is out, the restart retries start again */
 bool lin_cp_in_operation(uint8_t ch);            /* schedule Op, as this side knows it */
 bool lin_cp_se_asleep_p(uint8_t ch);             /* SE: it goes to LIN sleep, or sleeps */
 bool lin_cp_se_may_use_pwm(uint8_t ch);          /* SE built with PWM: the EV has not answered on LIN in this control sequence */

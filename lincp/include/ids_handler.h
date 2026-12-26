@@ -17,6 +17,11 @@ void data_xmit(uint8_t ch, uint8_t page);
 void ids_init(uint8_t ch);
 void ids_data_init(void); /* the objects the reference port initialised statically; called by lincp_data_init() */
 void on_id_frame_receipt(uint8_t ch);
+void ids_not_as_cleared(uint8_t ch);                  /* the next ids_init() has something to do */
+#ifdef EV_CONFIG
+uint8_t ids_rest_of_text(const char *text);           /* what follows a text up to the end of its field: 0, or FF in the whole field when there is no text */
+void ids_set_vin(uint8_t ch, const char *vin);        /* only while EvIDStatus is ID_NOT_READY (J3068/1 7.2.2.5); interrupts are masked */
+#endif
 void tell_identity(void);        /* from the main loop: prints the other side's identity, a line in each pass */
 void on_id_frame_xmit(uint8_t ch);
 

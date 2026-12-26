@@ -120,6 +120,8 @@ SCENARIOS += [("sleep_wake_block_lost", "sleep_command_lost", (1,)), ("sleep_com
               ("sleep_unplugged_short", "sleep_unplugged", (700,))]
 # another EV's wake-up signal 0, 3 and 10 ms after the command, the command at three places against the SE's 20 ms pass; and the SE's own reason while its command is on the way
 SCENARIOS += [("unconfigured_ev_%d" % k, "unconfigured_ev", (k,)) for k in (0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 15, 18, 20, 27, 28, 29)]
+SCENARIOS += [("vehicle_wish_blip_%d" % k, "vehicle_wish_blip", (k,)) for k in (900, 1100, 15500, 16500, 20500, 21500)] + [("vehicle_wish_crosses", "vehicle_wish_crosses", ()), ("vehicle_flickers_2_s", "vehicle_flickers", (2000,)), ("vehicle_flickers_12_s", "vehicle_flickers", (12000,)),
+              ("identity_missing", "identity_missing", ()), ("sleep_prox_opens", "sleep_prox_opens", (0,)), ("sleep_prox_opens_longer", "sleep_prox_opens", (3000,)), ("vehicle_short_yes_after_a_wake_up", "vehicle_short_yes_after_a_wake_up", ()), ("sleep_prox_opens_wish_at_once", "sleep_prox_opens", (10100,)), ("sleep_prox_opens_wish_later", "sleep_prox_opens", (12500,)), ("a_silent_station", "no_signal_at_a_silent_station", (0,)), ("a_silent_station_after_lin", "no_signal_at_a_silent_station", (1,)), ("a_silent_station_after_a_sleeper", "no_signal_at_a_silent_station", (2,)), ("a_silent_station_and_the_proximity_opens", "no_signal_at_a_silent_station", (3,)), ("vehicle_yes_before_the_request", "vehicle_yes_counts_at_once", (0,)), ("vehicle_yes_before_the_station_wakes", "vehicle_yes_counts_at_once", (1,))]
 SCENARIOS += [("first_pages_after_a_restart_%d" % k, "first_pages_after_a_restart", (k,)) for k in range(4)] + [("old_responses_after_a_restart", "old_responses_after_a_restart", ()), ("many_code_changes", "many_code_changes", ()), ("choice_at_tver", "choice_at_tver", ()),
               ("ev_tells_its_current", "ev_tells_its_current", ()), ("ev_stop_taken_back", "ev_stop_taken_back", ()), ("ev_stops_after_the_se", "ev_stops_after_the_se", ())]
 SCENARIOS += [("cp_0_for_%d_ms_%s%s" % (d, ("charging", "s2_open", "in_init", "in_ver", "before_the_first_answer")[g], ("", "_unseen_by_the_ev")[e]), "cp_0_for_a_second", (d * 100 + g * 10 + e,))
@@ -209,7 +211,7 @@ class PairBenchSweeps(unittest.TestCase):
     def test_scenario_list_is_complete(self):
         r = subprocess.run([EXE, "list"], capture_output=True, text=True)
         listed = set(r.stdout.split()) - {"bringup"}
-        tested = {name for _l, name, _a in SCENARIOS} | {v[2] for v in VARIANTS} | set(WATCHDOG_SCENARIOS)
+        tested = {name for _l, name, _a in SCENARIOS} | {v[2] for v in VARIANTS} | set(WATCHDOG_SCENARIOS) | {w[0] for w in WATCHDOG_BUILDS}
         self.assertEqual(listed, tested, "a scenario of pair_main.c has no test, or a test names none")
 
     def test_session_completes_at_every_tick_phase(self):
@@ -256,6 +258,10 @@ EV_VER_ERROR_WITH_CHOICE = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;
 SE_COMPLETES_VER_LATE = [("src/lin-cp.c", "              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {\n", "              } else if (GetCurrentRTITime() < 4000U) {\n              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {\n"),
                          ("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 60")]
 STUCK_REQUEST = ("src/lin_sleep.c", "(ev_sleep[ch].state == EV_LIN_ASKING) ? 0 : 1", "(ev_sleep[ch].state == EV_LIN_ASKING) ? 0 : 0")
+CONSENT = ("include/config.h", "//#define EV_VEHICLE_CONSENT_REQD ", "#define EV_VEHICLE_CONSENT_REQD ")
+TYPE_1 = ("include/config.h", "//#define TYPE_I_COUPLER ", "#define TYPE_I_COUPLER ")
+SE_IGNORES_THE_REQUEST = ("src/lin_sleep.c", "  if (p->asked && (p->seen_awake || idle)) p->cause", "  if (FALSE) p->cause")
+VIN = ("include/config.h", "//#define EV_VIN_FROM_VEHICLE ", "#define EV_VIN_FROM_VEHICLE ")
 STOP_BUTTON = ("include/config.h", "//#define EV_INLET_STOP_BUTTON", "#define EV_INLET_STOP_BUTTON")
 INLET_BY_PORT = ("include/config.h", "#define INLET_LOCK_TYPE NONE", "#define INLET_LOCK_TYPE BY_PORT")
 INLET_LOCK = ("include/config.h", "#define INLET_LOCK_TYPE NONE", "#define INLET_LOCK_TYPE FOUR_WIRE")
@@ -847,6 +853,58 @@ VARIANTS = [
     ("ev_with_a_simulated_battery", [("include/config.h", "//#define EV_BATTERY_SECONDS 3600 ", "#define EV_BATTERY_SECONDS 5 ")], "sleep_battery_full", (), ("pass", None)),
     # the inlet's lock and the stop button
     ("vehicle_lock_state", [INLET_LOCK], "vehicle_lock_state", (), ("pass", None)),
+    ("vehicle_consent", [CONSENT], "vehicle_consent", (), ("pass", None)),
+    ("consent_never_asked_for", [CONSENT, ("src/vehicle_data.c", "  ev_sleep_vehicle_silent(ch, TRUE);\n  disable_desire_to_charge(ch, CHARGING_DISABLED_J1939);", "  ev_sleep_vehicle_silent(ch, TRUE);")], "vehicle_consent", (), ("fail", "without consent")),
+    ("every_yes_is_a_new_wish", [("src/vehicle_data.c", "bool vehicle_wish_p(uint8_t ch) { return (bool)!wish[ch].ended; }", "bool vehicle_wish_p(uint8_t ch) { return vehicle_wants_p(ch); }")], "vehicle_wish_blip", (900,), ("fail", "not 0")),
+    ("a_silence_never_ends_the_wish", [("src/vehicle_data.c", "  if (no || long_ago) wish[ch].ended = TRUE;", "  if (no) wish[ch].ended = TRUE;")], "vehicle_wish_blip", (16500,), ("fail", "not 1")),
+    ("vin_from_vehicle_300_ms", [VIN], "vin_from_vehicle", (300,), ("pass", None)),
+    ("vin_from_vehicle_4_s", [VIN], "vin_from_vehicle", (4000,), ("pass", None)),
+    ("vin_from_vehicle_never", [VIN], "vin_from_vehicle", (0,), ("pass", None)),
+    ("vin_from_vehicle_none", [VIN], "vin_from_vehicle", (9999,), ("pass", None)),
+    ("vin_not_waited_for", [VIN, ("src/ids_handler.c", "vehicle_vin_pending_p(ch) ? ID_NOT_READY : ID_INCOMPLETE;", "ID_INCOMPLETE;")], "vin_from_vehicle", (4000,), ("fail", "7.2.2.5")),
+    ("vin_never_given_up", [VIN, ("include/config.h", "#define EV_VIN_WAIT 6000U", "#define EV_VIN_WAIT 60000U")], "vin_from_vehicle", (0,), ("fail", "the identification went on")),
+    ("not_ready_with_page_counts", [VIN, ("src/ids_handler.c", "(buffer[0] == ID_NOT_READY) ? 0b0111011 : 0b0000011;", "0b0000011;")], "vin_from_vehicle", (300,), ("fail", "7.2.2.2")),
+    ("vin_asked_for_in_every_control_sequence", [VIN, ("src/vehicle_data.c", "  if (st != EV_A && st != EV_E && st != EV_F1) return;\n", "  (void)st;\n"), ("src/lin-cp.c", "  init_signals(ch);\n  pages_wait[ch] = TRUE;", "  vehicle_connection_ended(ch);\n  init_signals(ch);\n  pages_wait[ch] = TRUE;")], "vin_from_vehicle", (300,), ("fail", "asks for the VIN again")),
+    ("station_forgotten_while_lin_sleeps", [("src/vehicle_data.c", "  else if (st != EV_B1) station_seen[ch] = FALSE;\n  else if (ev_sleep_station_known_p(ch)) station_seen[ch] = TRUE; ", "  else station_seen[ch] = FALSE; ")], "vehicle_status", (), ("fail", "must still hear of the station")),
+    ("ev_stops_when_the_wish_ends", [CONSENT], "ev_stops_by_itself", (1,), ("pass", None)),
+    ("vehicle_yes_at_a_station_that_ignores_the_request", [SE_IGNORES_THE_REQUEST], "vehicle_yes_counts_at_once", (2,), ("pass", None)),
+    ("a_yes_counts_after_a_second", [("src/lin_sleep.c", "yes = (bool)(nothing_else && vehicle_wants_p(ch))", "yes = (bool)(nothing_else && vehicle_wants_p(ch) && vehicle_wish_p(ch))")], "vehicle_yes_counts_at_once", (0,), ("fail", "8.3.1.1")),
+    ("a_yes_of_any_length_is_a_wish", [("src/vehicle_data.c", "(wish[ch].says == LINCP_VEHICLE_WANTS), EV_WISH_STABLE);", "(wish[ch].says == LINCP_VEHICLE_WANTS), 0U);"), ("src/lin_sleep.c", "      if (yes && want && p->reason) {", "      if (want && p->reason) {")], "vehicle_wish_blip", (20500,), ("fail", "said yes for 500 ms")),
+    ("a_no_counts_in_the_next_pass", [CONSENT, ("src/vehicle_data.c", "    if (!ev_s2_closed_p(ch))      ", "    if (FALSE)      ")], "vehicle_consent", (), ("fail", "does not want it")),
+    ("consent_without_a_wish_is_enough", [CONSENT, ("src/vehicle_data.c", "(long_ago || !ev_s2_closed_p(ch))", "long_ago"), ("src/vehicle_data.c", "  disable_desire_to_charge(ch, CHARGING_DISABLED_J1939);\n  disable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);\n", "  disable_desire_to_charge(ch, CHARGING_DISABLED_J1939);\n")], "vehicle_consent", (1,), ("fail", "consent alone")),
+    ("vehicle_consent_and_a_fault_of_the_station", [CONSENT], "vehicle_consent", (2,), ("pass", None)),
+    ("vehicle_consent_and_a_restart_by_the_station", [CONSENT], "vehicle_consent", (3,), ("pass", None)),
+    ("s2_closes_again_on_the_consent_alone", [CONSENT, ("src/vehicle_data.c", "(long_ago || !ev_s2_closed_p(ch))", "long_ago"), ("src/vehicle_data.c", "    if (!ev_s2_closed_p(ch))      ", "    if (FALSE)      ")], "vehicle_consent", (2,), ("fail", "on the consent alone")),
+    ("vehicle_consent_before_the_first_word", [CONSENT], "vehicle_consent", (1,), ("pass", None)),
+    ("vin_after_the_pilot_contact_60_ms", [VIN], "vin_after_a_slow_unplug", (60,), ("pass", None)),
+    ("vin_after_the_pilot_contact_300_ms", [VIN], "vin_after_a_slow_unplug", (300,), ("pass", None)),
+    ("vin_after_the_pilot_contact_900_ms", [VIN], "vin_after_a_slow_unplug", (900,), ("pass", None)),
+    ("vin_after_the_pilot_contact_after_a_power_loss", [VIN], "vin_after_a_slow_unplug", (9999,), ("pass", None)),
+    ("vin_after_a_slow_unplug_without_proximity", [VIN, NO_PROX], "vin_after_a_slow_unplug", (300,), ("pass", None)),
+    ("vin_from_vehicle_without_proximity", [VIN, NO_PROX], "vin_from_vehicle", (300,), ("pass", None)),
+    ("vin_then_none", [VIN], "vin_from_vehicle", (9998,), ("pass", None)),
+    ("vin_of_the_connection_before", [VIN, ("src/vehicle_data.c", "    ids_set_vin(ch, hal_identity_string(HAL_ID_EV_VIN));", "    ")], "vin_from_vehicle", (9998,), ("fail", "7.2.2.5")),
+    ("vin_with_control_characters", [VIN, ("src/vehicle_data.c", " || text[n] < 0x20 || text[n] > 0x7E) return FALSE;", ") return FALSE;")], "vin_from_vehicle", (300,), ("fail", "with a control character")),
+    ("identification_not_started_afresh", [VIN, ("src/vehicle_data.c", "  ids_init(ch);  ", "  ")], "vin_after_a_slow_unplug", (300,), ("fail", "7.2.2.2")),
+    ("vehicle_prox_fails", [VIN], "vehicle_prox_fails", (), ("pass", None)),
+    ("a_failed_proximity_circuit_ends_the_connection", [VIN, ("src/vehicle_data.c", "  if (st != EV_A && st != EV_E && st != EV_F1) return;\n", "  (void)st;\n")], "vehicle_prox_fails", (), ("fail", "supply_present changed")),
+    ("the_station_stays_without_a_pilot", [VIN, ("src/vehicle_data.c", "  else if (st != EV_B1) station_seen[ch] = FALSE;", "  else if (st == EV_A) station_seen[ch] = FALSE;")], "vehicle_prox_fails", (), ("fail", "still counts as present")),
+    ("vehicle_status_pwm", PWM, "vehicle_status_pwm", (), ("pass", None)),
+    ("vehicle_never_hears_of_pwm", PWM + [("src/vehicle_data.c", "  out->supply_pwm = (bool)(st == EV_B2 || st == EV_C2);", "  out->supply_pwm = FALSE;")], "vehicle_status_pwm", (), ("fail", "PWM 0")),
+    ("a_pwm_station_is_not_seen", PWM + [("src/vehicle_data.c", "  if (st == EV_LN || st == EV_LR || st == EV_B2 || st == EV_C2) station_seen", "  if (st == EV_LN || st == EV_LR) station_seen")], "vehicle_status_pwm", (), ("fail", "present 0")),
+    ("no_limit_on_pwm", PWM + [("src/vehicle_data.c", "(st == EV_C2 || st == EV_LR) ? lincp_ev", "(st == EV_LR) ? lincp_ev")], "vehicle_status_pwm", (), ("fail", "permitted 0")),
+    ("a_limit_with_s2_open", PWM + [("src/vehicle_data.c", "(st == EV_C2 || st == EV_LR) ? lincp_ev_current_limit(ch, i) : 0;", "lincp_ev_current_limit(ch, i);")], "vehicle_status_pwm", (), ("fail", "S2 open")),
+    ("vehicle_latch", [TYPE_1], "vehicle_latch", (), ("pass", None)),
+    ("latch_codes_exchanged", [TYPE_1, ("src/vehicle_data.c", "== IEC_J1772_PRESSED) return EVSTATUSINLETLATCH_RELEASED;", "== IEC_J1772_PRESSED) return EVSTATUSINLETLATCH_ENGAGED;"), ("src/vehicle_data.c", "== IEC_J1772_RELEASED) return EVSTATUSINLETLATCH_ENGAGED;", "== IEC_J1772_RELEASED) return EVSTATUSINLETLATCH_RELEASED;")], "vehicle_latch", (), ("fail", "6.1.50")),
+    ("vehicle_override", [INLET_LOCK, STOP_BUTTON], "vehicle_override", (), ("pass", None)),
+    ("override_never_active", [INLET_LOCK, STOP_BUTTON, ("src/lock.c", "  return inlet[ch].stopped ? 1U : 0U;", "  return 0U;")], "vehicle_override", (), ("fail", "6.1.52")),
+    ("a_sleeping_station_is_forgotten", [("src/lin_sleep.c", "  if (!pilot_stayed) ev_sleep_init(ch);", "  (void)pilot_stayed; ev_sleep_init(ch);")], "sleep_prox_opens", (0,), ("fail", "forgotten the station")),
+    ("a_wish_while_the_circuit_is_open_is_lost", [("src/lin_sleep.c", "  if (!pilot_stayed) ev_sleep_init(ch);", "  bool known = ev_sleep[ch].may_signal;\n  ev_sleep_init(ch);\n  if (pilot_stayed) ev_sleep[ch].may_signal = known;")], "sleep_prox_opens", (12500,), ("fail", "began while the proximity circuit was open")),
+    ("the_next_station_counts_as_a_sleeper", [("src/lin_sleep.c", "  if (!pilot_stayed) ev_sleep_init(ch);", "  (void)ch; (void)pilot_stayed;")], "no_signal_at_a_silent_station", (2,), ("fail", "neither LIN nor PWM")),
+    ("every_silent_station_may_sleep", [("src/lin_sleep.c", "  if (!pilot_stayed) ev_sleep_init(ch);", "  if (!pilot_stayed) ev_sleep_init(ch); else ev_sleep[ch].may_signal = TRUE;")], "no_signal_at_a_silent_station", (3,), ("fail", "neither LIN nor PWM")),
+    ("a_short_yes_after_a_wake_up_does_not_count", [("src/lin_sleep.c", "      if (yes) p->ask_at_once = FALSE; ", "      ")], "vehicle_short_yes_after_a_wake_up", (), ("fail", "too early")),
+    ("no_inverter_text_goes_out_as_zeros", [("src/j3072_handler.c", "ids_rest_of_text(hal_identity_string(HAL_CERT_EV_INVERTER_SMN))", "0x00")], "identity_missing", (), ("fail", "J3068/2 7.3.6")),
+    ("no_text_goes_out_as_zeros", [("src/ids_handler.c", "(text == NULL || text[0] == '\\0') ? 0xFFU : 0x00U", "0x00U")], "identity_missing", (), ("fail", "6.1.59")),
     ("vehicle_values_written_in_every_pass", [("src/ids_handler.c", "    if (xmit_pgs_indx[ch] == 0) vehicle_data_fill(", "    vehicle_data_fill(")], "vehicle_values", (), ("fail", "on pages 108 and 110")),
     ("vehicle_values_never_go_away", [("src/vehicle_data.c", "  known[ch] &= (uint16_t)~(uint16_t)(1U << (uint8_t)group);", "")], "vehicle_values", (), ("fail", "the cleared values are still sent")),
     ("ev_fuel_range_not_sent", [("src/ids_handler.c", "      mask = 0b0000001;\n      break;\n    case 102:\n      buffer[0] = ((act_data_xmit[ch]->v).EvDurMin)", "      mask = 0b0011001;\n      break;\n    case 102:\n      buffer[0] = ((act_data_xmit[ch]->v).EvDurMin)")], "vehicle_values", (), ("fail", "EvFuelRange")),
@@ -958,7 +1016,7 @@ VARIANTS = [
     ("ev_offers_power_modes", [("src/lin-cp.c", "  LW(ch, l_u16, EvPwrCtrlModesAvail, 0x0000); ", "  LW(ch, l_u16, EvPwrCtrlModesAvail, 0x0008); ")],
      "no_power_control_offered", (), ("fail", "offer a mode or a unit scheme")),
     # J3068/2 7.3.2, 7.3.16, 7.3.49: the certification times are numbers; copied as text on the way out or on the way in, a byte FF becomes 00
-    ("ev_update_time_sent_as_text", [("src/j3072_handler.c", "      source_ptr = (act_cert_xmit[ch]->t).EvUpdateTime;\n      is_string = FALSE;\n", "      source_ptr = (act_cert_xmit[ch]->t).EvUpdateTime;\n")],
+    ("ev_update_time_sent_as_text", [("src/j3072_handler.c", "copy_buffer_data(source_ptr, dest_ptr, copy_size, FALSE);", "copy_buffer_data(source_ptr, dest_ptr, copy_size, TRUE);")],
      "j3072_times", (), ("fail", "do not carry the port's time")),
     ("se_update_time_received_as_text", [("src/j3072_handler.c", "      dest_ptr = (act_cert_rcv[ch]->t).SeUpdateTimeEVSE;\n      is_string = FALSE;\n", "      dest_ptr = (act_cert_rcv[ch]->t).SeUpdateTimeEVSE;\n")],
      "j3072_times", (), ("fail", "SeUpdateTimeEVSE: the other side holds")),
@@ -976,7 +1034,7 @@ VARIANTS = [
 
 @unittest.skipUnless(os.environ.get("PAIR_BENCH_EXE") is None, "variants build their own bench")
 class PairBenchVariants(unittest.TestCase):
-    def build_variant(self, tmp, name, edits):
+    def build_variant(self, tmp, name, edits, ram=False):
         lincp = os.path.join(tmp, "lincp")
         shutil.copytree(os.path.join(ROOT, "lincp"), lincp)
         for rel, old, new in edits:
@@ -987,7 +1045,7 @@ class PairBenchVariants(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(text.replace(old, new))
         out = os.path.join(tmp, "build")
-        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "build_pair.py"), "--out", out, "--lincp", lincp, "--no-sanitize"], cwd=ROOT, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "build_pair.py"), "--out", out, "--lincp", lincp, "--no-sanitize"] + (["--ram-sections"] if ram else []), cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout[-1500:] + r.stderr[-3000:])
         return os.path.join(out, "pair_bench")
 
@@ -1136,6 +1194,12 @@ class PairBenchInitMatrix(unittest.TestCase):
 
 # 10.6: a watchdog reset of one node while the other runs needs a build whose roles keep their RAM in sections of their own (tools/build_pair.py --ram-sections, no sanitizers)
 WATCHDOG_SCENARIOS = ["watchdog_reset_se", "watchdog_reset_ev", "watchdog_reset_se_nothing_connected", "sleep_reset_ev"]
+# the same with a changed layer: (scenario, its arguments, the changes)
+WATCHDOG_BUILDS = [
+    ("vehicle_first_word_after_a_reset", (500, 5000, 0), [CONSENT]),       # the argument is the time of the vehicle's first yes in ms, 0: never
+    ("vehicle_reset_beside_a_sleeper", (0, 1), []),
+    ("vehicle_reset_beside_a_sleeper", (2,), [CONSENT]),
+]
 
 
 @unittest.skipUnless(sys.platform == "darwin" and os.environ.get("PAIR_BENCH_EXE") is None, "the RAM-sections build is macOS only")
@@ -1160,6 +1224,16 @@ class PairBenchWatchdog(unittest.TestCase):
                 if unexpected or missing or r.returncode not in (0, 1):
                     problems.append("%s (exit %d): unexpected %s, known deviations that did not show %s:\n%s" % (name, r.returncode, unexpected, missing, r.stdout[-1500:]))
         self.assertEqual(problems, [], "\n\n".join(problems))
+
+    def test_watchdog_resets_of_other_builds(self):
+        import tempfile
+        for name, arguments, edits in WATCHDOG_BUILDS:
+            with tempfile.TemporaryDirectory() as tmp:
+                exe = PairBenchVariants("test_variants").build_variant(tmp, name, edits, ram=True)
+                for arg in arguments:
+                    with self.subTest(scenario=name, argument=arg):
+                        r = subprocess.run([exe, name, str(arg)], cwd=ROOT, capture_output=True, text=True, timeout=SCENARIO_TIMEOUT)
+                        self.assertEqual((failures_of(r.stdout), r.returncode), ([], 0), r.stdout[-1500:])
 
 
 # The workspace's record of the changes made to the ported layer on the bench's findings (proposals/proposals.py; not part of the published tree, so these two

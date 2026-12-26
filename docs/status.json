@@ -21,7 +21,7 @@
   },
   "numbered_requirements": {
     "comment": "[numbered requirements in the standard, of them with a row in oracle/requirements.py], as tools/req_gaps.py counts them from the standards' text (std/, not distributed).",
-    "counts": {"J3068": [204, 122], "J3068/1": [50, 14], "J3068/2": [79, 13]},
+    "counts": {"J3068": [204, 122], "J3068/1": [50, 15], "J3068/2": [79, 13]},
     "note": "J3068/1's own index lists 47: it leaves out 5.1.2.1, 5.1.6.1 and 7.2.3.1, which its body numbers."
   },
   "non_conformances": [

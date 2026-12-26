@@ -69,9 +69,11 @@ bool lincp_ev_present_current_set(uint8_t ch, const uint8_t amps[4]);
 #define LINCP_EV_FIXED_LOAD 1
 bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min);
 
-/* EV: what the vehicle says about charging. LINCP_VEHICLE_WANTS (the start value): it wants to charge, as far as nothing else is against it. LINCP_VEHICLE_DOES_NOT: S2 opens, and
+/* EV: what the vehicle says about charging. LINCP_VEHICLE_WANTS (the start value): it wants to charge, as far as nothing else is against it. LINCP_VEHICLE_DOES_NOT: an ordinary stop, S2 opens, and
    EV_SLEEP_DELAY later the EV asks for LIN sleep; when a station wakes it, it asks again at once. LINCP_VEHICLE_SILENT: the vehicle's controllers do not answer; the same, but when a station
-   wakes the EV it asserts the vehicle's wake line (hal_vmu_wakeup_set) and waits up to EV_SLEEP_DELAY for an answer. The SE, another value, or a channel other than 0 or 1: FALSE. */
+   wakes the EV it asserts the vehicle's wake line (hal_vmu_wakeup_set) and waits up to EV_SLEEP_DELAY for an answer. While the EV is awake, WANTS counts at once. A sleeping station is woken by a new
+   wish only: WANTS for EV_WISH_STABLE (1 s), after DOES_NOT for as long, or after no WANTS for EV_SLEEP_DELAY. In a build with EV_VEHICLE_CONSENT_REQD nothing is wanted before the first WANTS, and it is the
+   consent (lincp_vehicle.h) that stops the charging; the wish stops it only after EV_SLEEP_DELAY without a WANTS. The SE, another value, or a channel other than 0 or 1: FALSE. */
 #define LINCP_EV_VEHICLE 1
 #define LINCP_VEHICLE_WANTS    0U
 #define LINCP_VEHICLE_DOES_NOT 1U

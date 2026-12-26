@@ -9,6 +9,7 @@
  * themselves left to the port, which calls these functions. What is not carried over: the J1939 transmit hook on the timebase
  * timer, the five-minute debug print, and the EV sleep check (the sleep path is re-derived from the standard in its own step).
  */
+#include "vehicle_data.h"
 #include "lincp.h"
 #include "lincp_defs.h"
 #include "globals.h"
@@ -104,10 +105,8 @@ void lincp_init(void) {
 #ifdef EV_CONFIG
   disable_desire_to_charge(A, CHARGING_DISABLED_START_DELY);
   disable_desire_to_charge(B, CHARGING_DISABLED_START_DELY);
-#ifdef J1939_REQD_FOR_CHARGE
-  disable_desire_to_charge(A, CHARGING_DISABLED_J1939);
-  disable_desire_to_charge(B, CHARGING_DISABLED_J1939);
-#endif
+  vehicle_init(A);
+  vehicle_init(B);
   schedule_and_reset(INITIALIZATION_DELAY, end_Init_Timeout, NULL);
 #endif
 
@@ -170,11 +169,7 @@ bool lincp_ev_set_vehicle(uint8_t ch, uint8_t says) {
   if (ch > 1U || says > LINCP_VEHICLE_SILENT) return FALSE;
   s = hal_irq_save();                   /* both together, as the tick sees them */
   ev_sleep_vehicle_silent(ch, (bool)(says == LINCP_VEHICLE_SILENT));
-  if (says == LINCP_VEHICLE_WANTS) {
-    enable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);
-  } else {
-    disable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);
-  }
+  vehicle_says(ch, says);
   hal_irq_restore(s);
   return TRUE;
 #else
@@ -294,6 +289,12 @@ void lincp_tick(void) {
   LINState++;
   LINState %= RTI_TICKS_PER_LINCP_LOOP;
   if (LINState == 0) {
+#ifdef EV_CONFIG
+    vehicle_pass(A);
+#ifndef CH_A_ONLY
+    vehicle_pass(B);
+#endif
+#endif
     DetermineLINCPState(A, continueOnLIN);
 #ifndef CH_A_ONLY
     DetermineLINCPState(B, continueOnLIN);

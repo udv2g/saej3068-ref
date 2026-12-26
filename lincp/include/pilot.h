@@ -53,7 +53,7 @@ typedef enum {
   CHARGING_DISABLED_RCD        = 0x08,
   CHARGING_DISABLED_UNLOCK_REQ = 0x10,
   CHARGING_DISABLED_START_DELY = 0x20,
-  CHARGING_DISABLED_J1939      = 0x40,
+  CHARGING_DISABLED_J1939      = 0x40,   /* EV built with EV_VEHICLE_CONSENT_REQD: the vehicle does not allow it (lincp_ev_charge_consent_set) */
   CHARGING_DISABLED_SETTING_0  = 0x100,  /* SE: the energy management has set 0 A on every line contact: an ordinary stop (J3068 9.7.5.1), not an offer of 0 A */
   CHARGING_DISABLED_LIMIT_0    = 0x1000, /* SE: a safety limit of 0 A (lincp_se_set_safety_limit()), or the 0 A plug coding: an ordinary stop at once, no pause */
   CHARGING_DISABLED_VEHICLE    = 0x200,  /* EV: the vehicle does not want to charge, or does not say (lincp_ev_set_vehicle) */
@@ -102,7 +102,7 @@ void init_communication_structs(void);
  ********************************************************/
 
 bool desire_to_charge_p(uint8_t);
-bool charging_wanted_p(uint8_t ch);         /* as desire_to_charge_p, but a start delay, a request to unlock and a fixed load at a safety limit do not count against it */
+bool charging_wanted_p(uint8_t ch);         /* as desire_to_charge_p, but a start delay, a request to unlock and a fixed load at a safety limit do not count against it, nor what the vehicle says (vehicle_data.h) */
 bool charging_fault_p(uint8_t ch);          /* an internal fault has been reported (J3068 10.8.1, 10.8.2) */
 bool ev_cp_level_0_p(uint8_t ch);           /* EV: the state machine is at CP level 0 (or has not seen the pilot yet) */
 bool ev_connector_out_p(uint8_t ch);        /* EV: no connector in the inlet, as far as this build can tell */

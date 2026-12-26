@@ -104,6 +104,7 @@ REQS = [
     ("J3068/1 6.2.5", "The SE's identification strings lie in the pages and bytes of Table 7 (ASCII7, terminated with 00 when shorter than the field).", "fact"),
     ("J3068/1 6.2.3", "The EV's data fields lie in the pages, bytes and bits of Table 5 (the table's byte F for the three status fields of page 109 is read as G: F is taken by the 16-bit field before them).", "fact"),
     ("J3068/1 6.2.6", "The SE's data fields lie in the pages, bytes and bits of Table 8.", "fact"),
+    ("J3068/1 7.2.2.2", "While identification data are not ready the device writes ID_NOT_READY and sends the control page again and again, with its page count, first page and last page Not Available.", "shall"),
     ("J3068/1 7.2.2.4", "A device's control page gives its ID status, the number of ID pages it will send, the first page and the last page.", "shall"),
     ("J3068/1 7.2.2.5", "The data of the ID pages does not change once the ID status is ID_INCOMPLETE.", "shall"),
     ("J3068/1 7.2.2.6", "ID pages are sent in order of page number within a cycle.", "shall"),

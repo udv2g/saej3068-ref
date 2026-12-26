@@ -10,6 +10,7 @@
 #define LINCP_VEHICLE_H
 
 #include "lincp_platform.h"
+#include "lincp.h"      /* the wish to charge, the load current, the current limit */
 
 /* ---- values for the data stage (J3068/1 6.2.3) -----------------------------------------------------------------------------------------------------------------------------------------------
    A group is set as a whole, so values that belong together change together (6.1.22, 6.1.29), and a cycle of pages carries one consistent set: a new value goes out with the next cycle. */
@@ -45,17 +46,29 @@ typedef enum {                      /* the type that `values` points to */
 void lincp_ev_vehicle_group_set(uint8_t ch, lincp_vehicle_group_t group, const void *values);
 void lincp_ev_vehicle_group_clear(uint8_t ch, lincp_vehicle_group_t group);   /* the values are too old, or their source is gone: Not Available */
 
+/* ---- the vehicle's consent -------------------------------------------------------------------------------------------------------------------------------------------------------------------
+   In a build with EV_VEHICLE_CONSENT_REQD there is no charging before the vehicle has allowed it, and when it no longer does, an ordinary stop follows (J3068 9.7.4.1). In any other build the call
+   has no effect. The consent only allows: whether the vehicle wants to charge is lincp_ev_set_vehicle() (lincp.h). Charging begins with both; it goes on for EV_SLEEP_DELAY after the last yes. */
+void lincp_ev_charge_consent_set(uint8_t ch, bool allowed);
+
+/* ---- the VIN -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+   In a build with EV_VIN_FROM_VEHICLE the EV asks for the VIN once in every connection, as soon as a supply equipment has shown itself on LIN, and holds its identification back until one of the two calls
+   comes, 6 s at most (EvIDStatus = ID_NOT_READY, J3068/1 7.2.2.2). Then it goes on, without an answer with the VIN of the product's identity text (hal_identity_string()). A VIN that comes later is not taken. */
+bool lincp_ev_vin_wanted(uint8_t ch);                  /* TRUE from then until one of the next two */
+bool lincp_ev_vin_set(uint8_t ch, const char *vin);    /* 8 to 17 characters 0x20 to 0x7E and a zero; characters not to be shown are left out at the end or are '*' (6.1.59.1). FALSE: not taken */
+void lincp_ev_vin_unavailable(uint8_t ch);             /* there is none */
+
 /* ---- what the vehicle may want to know ------------------------------------------------------------------------------------------------------------------------------------------------------- */
 #define LINCP_CONNECTOR_NONE        0
 #define LINCP_CONNECTOR_IN          1   /* the proximity circuit or the pilot shows one */
 #define LINCP_CONNECTOR_PROX_ERROR  2   /* the pilot shows none, and the proximity voltage is out of range */
 #define LINCP_CONNECTOR_UNKNOWN     3   /* a build without proximity checking, and no pilot */
 typedef struct {
-    bool     supply_present;     /* an SE is connected, on LIN or PWM */
-    bool     supply_pwm;         /* it is on PWM */
+    bool     supply_present;     /* an SE is connected: it has shown itself on LIN or PWM, and the pilot is there. Also while LIN sleeps */
+    bool     supply_pwm;         /* it is a PWM station, also while its pilot is steady for a pause */
     bool     supply_permitted;   /* the vehicle may draw current now */
     uint8_t  limit_a[4];         /* L1, L2, L3, N in A: 0 to 250; 0 while the vehicle may not draw current */
-    uint16_t nom_volt_ln;        /* as SeNomVoltageL1N on LIN; 0xFFFF = not available, always so on PWM */
+    uint16_t nom_volt_ln;        /* as SeNomVoltageL1N on LIN; 0xFFFF = not available, always so on PWM and while LIN sleeps */
     uint16_t nom_volt_ll;        /* as SeNomVoltageLL, the same */
     uint8_t  frequency;          /* as SeFrequency on LIN; 0xFF = not available, always so on PWM */
     uint8_t  inlet_latch;        /* 0 released (button pressed), 1 engaged, 2 unknown, 3 not available (J3068/1 6.1.50) */

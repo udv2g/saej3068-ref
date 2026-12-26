@@ -89,7 +89,7 @@ def _bench_plan():
         plan.setdefault(name, "all three builds")
     for v in tpb.VARIANTS:
         plan.setdefault(v[2], "layer variants")
-    for name in tpb.WATCHDOG_SCENARIOS:
+    for name in list(tpb.WATCHDOG_SCENARIOS) + [w[0] for w in tpb.WATCHDOG_BUILDS]:
         plan.setdefault(name, "watchdog resets (macOS)")
     plan.setdefault("tick_phases", "tick-phase sweep")
     return plan

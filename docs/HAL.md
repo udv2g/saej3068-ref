@@ -280,6 +280,8 @@ the main loop. The header is the authority.
 |---|---|
 | `lincp_ev_vehicle_group_set(ch, group, values)` | battery voltage and current, state of charge, energy, temperatures, cell voltages, odometer, fuel range: the fields of the data stage (J3068/1 6.2.3) that a vehicle bus usually carries, in twelve groups, in the units and codes of J3068/1. A group is taken as a whole. Its values go out with the next cycle of pages, so a cycle never mixes two moments |
 | `lincp_ev_vehicle_group_clear(ch, group)` | the values are too old or their source is gone: from the next cycle on they are Not Available |
+| `lincp_ev_charge_consent_set(ch, allowed)` | the vehicle allows charging, or no longer does. It counts only in a build with `EV_VEHICLE_CONSENT_REQD`: there nothing charges before the first "allowed", and a consent withdrawn is an ordinary stop. Whether the vehicle wants to charge is `lincp_ev_set_vehicle()`: give both |
+| `lincp_ev_vin_wanted(ch)`, `lincp_ev_vin_set(ch, vin)`, `lincp_ev_vin_unavailable(ch)` | in a build with `EV_VIN_FROM_VEHICLE`: the EV asks for the VIN once in every connection and holds its identification back until one of the two answers, 6 s at most (J3068/1 7.2.2.2). Characters that are not to be shown are left out or are `*` before the call (J3068/1 6.1.59.1) |
 | `lincp_ev_status_get(ch, out)` | is a supply connected, on LIN or PWM; may the vehicle draw current, and how much on each contact; the nominal voltages and the frequency; the inlet's latch, lock and stop button; is a connector in |
 
 The layer has no timeouts of its own for these values: whoever sets a group also clears it. The state of the inlet's latch, lock and override switch goes to the SE without the product's help (J3068/1 6.1.50 to 6.1.52).

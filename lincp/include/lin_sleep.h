@@ -40,7 +40,8 @@ typedef enum { EV_LIN_AWAKE = 0, EV_LIN_ASKING, EV_LIN_ASLEEP } EV_LIN_SLEEP;
 /* one pass; `word` is the LIN status word read since the last pass (l_ifc_read_status). TRUE: the node sleeps, the caller does nothing more with LIN in this pass */
 bool ev_sleep_service(uint8_t ch, uint16_t word);
 void ev_sleep_boot(uint8_t ch);                    /* power-up or a reset */
-void ev_sleep_init(uint8_t ch);                    /* the connection has ended */
+void ev_sleep_init(uint8_t ch);                    /* start values */
+void ev_sleep_connection_ended(uint8_t ch, bool pilot_stayed);   /* in every pass while the connector is out */
 void ev_sleep_ask_after_failure(uint8_t ch);       /* ask now, without EV_SLEEP_DELAY (10.1.1.1): the last restart of a failed negotiation is used up */
 void ev_sleep_withdraw(uint8_t ch);                /* the station has started over instead of letting the EV sleep: the EV takes part again */
 void ev_sleep_session_works(uint8_t ch);           /* both sides have completed Initialization */
@@ -49,6 +50,7 @@ void ev_sleep_new_reason(uint8_t ch);              /* a reason to wake the stati
 void ev_sleep_power_lost(uint8_t ch);              /* CP level 0 for longer than Tglitch, the connector in: asleep, without a request or a command */
 void ev_sleep_power_back(uint8_t ch);              /* CP level 0 is over */
 void ev_sleep_vehicle_silent(uint8_t ch, bool silent);
+bool ev_sleep_station_known_p(uint8_t ch);         /* there is a station that may be asleep: it has shown a header, or this node has started at CP level 9 and sees none */
 uint8_t ev_awake_signal(uint8_t ch);               /* the value of EvAwake: 0 while the EV asks for sleep */
 /* in lin-cp.c: every timer of the control sequence stopped, every signal at its start value, S2 open, the frames received before not counted */
 void lin_cp_ev_quiet(uint8_t ch);

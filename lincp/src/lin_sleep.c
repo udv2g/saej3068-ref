@@ -11,6 +11,7 @@
 #include "info_codes.h"
 #include "info_code_handler.h"
 #include "lin_sleep.h"
+#include "vehicle_data.h"
 
 #define LIN_FRAME_SEEN 0x0003U        /* status word: a frame was received or sent, with or without an error in the response (LIN 2.2A 7.2.5.8) */
 #define LIN_SLEEP_COMMAND 0x0008U     /* status word: the go-to-sleep command was received (EV) or sent (SE) */
@@ -40,7 +41,8 @@ typedef struct {
   bool     header_seen;        /* last_header is valid: the station has shown a header in this connection */
   bool     may_signal;         /* the station may be a sleeping LIN station: it has shown a header, or this node has started at CP level 9 and cannot know */
   bool     boot, boot_level9;  /* the first seconds after power-up or a reset; CP level 9 was there within EV_BOOT_LEVEL9 */
-  bool     want_last;
+  bool     want_last;          /* the wish to charge in the last pass: what wakes a station */
+  bool     yes_last, yes_new;  /* the vehicle's yes itself, in the last pass; one that has come since the last request for sleep */
   bool     unwanted;           /* unwanted_since is valid */
   bool     reason;             /* a wish to charge that began after the last request: it wakes the SE */
   bool     powerless;          /* asleep at CP level 0: only the pilot ends it */
@@ -77,6 +79,8 @@ void ev_sleep_init(uint8_t ch) {
   p->may_signal = FALSE;
   p->boot = FALSE;
   p->want_last = TRUE;          /* a wish that is already there at the start is no new reason */
+  p->yes_last = TRUE;
+  p->yes_new = FALSE;
   p->unwanted = FALSE;
   p->reason = FALSE;
   p->powerless = FALSE;
@@ -86,6 +90,13 @@ void ev_sleep_init(uint8_t ch) {
   p->charged_ms = 0;
   enable_desire_to_charge(ch, CHARGING_DISABLED_FULL);
 #endif
+}
+
+/* The connector is out; in every pass until it is in again. `pilot_stayed`: the pilot has been at CP level 9 for all of that time, so it was only the proximity circuit that opened. The station is the same
+   then, asleep or not, and nothing of this changes; a wish that begins meanwhile still wakes it. Otherwise the connection is over, and nothing is known of the next station: a PWM station that waits looks
+   like one that sleeps */
+void ev_sleep_connection_ended(uint8_t ch, bool pilot_stayed) {
+  if (!pilot_stayed) ev_sleep_init(ch);
 }
 
 /* power-up or a reset: the station may be asleep, and this node has forgotten it */
@@ -124,6 +135,7 @@ static void ask(uint8_t ch) {
   ev_sleep_t *p = &ev_sleep[ch];
   if (p->state != EV_LIN_AWAKE) return;
   p->state = EV_LIN_ASKING;
+  p->yes_new = FALSE;
   if (!p->asked_once) {         /* the grace time runs from the first request: a station that restarts does not start it again */
     p->asked_once = TRUE;
     p->asked_at = GetCurrentRTITime();
@@ -212,6 +224,7 @@ void ev_sleep_power_back(uint8_t ch) {
   p->reason = FALSE;
 }
 
+bool ev_sleep_station_known_p(uint8_t ch) { return ev_sleep[ch].may_signal; }
 void ev_sleep_vehicle_silent(uint8_t ch, bool silent) { ev_sleep[ch].vehicle_silent = silent; }
 
 /* a reason to wake the station that charging_wanted_p() does not show: the time after the stop button is over */
@@ -231,7 +244,7 @@ static void wake_up_signals(uint8_t ch, bool header) {
   ev_sleep_t *p = &ev_sleep[ch];
   if (p->blocks == 0) return;
   if (header || !p->want_last || PILOT_PRESENT(ch)) { p->blocks = 0; p->reason = FALSE; return; }   /* a PWM pilot: that station does not wait for a LIN signal */
-  if ((int32_t)(GetCurrentRTITime() - p->pulse_at) < 0) return;
+  if (!p->yes_last || (int32_t)(GetCurrentRTITime() - p->pulse_at) < 0) return;   /* no signal while the vehicle does not say yes; its wish may still stand */
   if (ch == 0) l_ifc_wake_up(LI0);
   p->pulse_at = GetCurrentRTITime() + EV_WAKE_REPEAT;
   if (--p->pulses == 0) {
@@ -244,7 +257,9 @@ static void wake_up_signals(uint8_t ch, bool header) {
 bool ev_sleep_service(uint8_t ch, uint16_t word) {
   ev_sleep_t *p = &ev_sleep[ch];
   bool header = (bool)((word & LIN_FRAME_SEEN) != 0), command = (bool)((word & LIN_SLEEP_COMMAND) != 0);
-  bool want = charging_wanted_p(ch), silent = (bool)(!p->header_seen || since(p->last_header, T_NOLIN + 1U)), was_silent = silent;
+  /* `yes`: the vehicle wants to charge now, and nothing else is against it. That decides everything while the EV is awake. `want`: its wish, which does not begin or end with a yes or a no of a moment
+     (vehicle_data.c). Only a wish that begins is a reason to wake a station */
+  bool nothing_else = charging_wanted_p(ch), yes = (bool)(nothing_else && vehicle_wants_p(ch)), want = (bool)(nothing_else && vehicle_wish_p(ch)), silent = (bool)(!p->header_seen || since(p->last_header, T_NOLIN + 1U)), was_silent = silent;
   bool pwm = (bool)(PILOT_PRESENT(ch) != 0), pwm_begins = (bool)(pwm && !p->pwm_last);
 
   p->pwm_last = pwm;
@@ -264,8 +279,15 @@ bool ev_sleep_service(uint8_t ch, uint16_t word) {
     p->reason = FALSE;
   }
   p->want_last = want;
+  if (!yes) p->yes_new = FALSE; else if (!p->yes_last) p->yes_new = TRUE;
+  p->yes_last = yes;
   if (p->boot) after_boot(ch, header);
-  if (want) { p->unwanted = FALSE; } else if (!p->unwanted) { p->unwanted = TRUE; p->unwanted_since = GetCurrentRTITime(); }
+  if (yes) {
+    p->unwanted = FALSE;
+  } else if (!p->unwanted || (header && was_silent && p->vehicle_silent)) {   /* W5: a vehicle that says nothing gets its time from the station's first header after a silence, also when the EV has not slept */
+    p->unwanted = TRUE;
+    p->unwanted_since = GetCurrentRTITime();
+  }
 
   switch (p->state) {
     case EV_LIN_AWAKE:
@@ -273,8 +295,9 @@ bool ev_sleep_service(uint8_t ch, uint16_t word) {
         fall_asleep(ch, SLEEP_UNASKED);
         break;
       }
-      if (want) {
-        if (p->reason && p->blocks == 0) {
+      if (yes) p->ask_at_once = FALSE;         /* the vehicle has wanted to charge since the wake-up: EV_SLEEP_DELAY counts from its last yes */
+      if (yes || want) {
+        if (yes && p->reason && p->blocks == 0) {
           if (!silent) {   /* only a header that comes later shows that the station has not gone to sleep meanwhile */
             if (header && since(p->reason_at, EV_REASON_KEPT)) { p->reason = FALSE; p->asked_once = FALSE; p->ask_at_once = FALSE; }   /* the station is there and goes on: nobody has to be woken */
           } else if (p->may_signal) {
@@ -299,13 +322,13 @@ bool ev_sleep_service(uint8_t ch, uint16_t word) {
     case EV_LIN_ASKING:
       if (command) {
         fall_asleep(ch, SLEEP_BY_COMMAND);
-      } else if (want && p->reason) {          /* 8.3.1.1: it wants to charge again before the SE has reacted */
+      } else if (yes && p->yes_new) {          /* 8.3.1.1: it wants to charge again before the SE has reacted */
         p->state = EV_LIN_AWAKE;
         write_awake(ch);
         lin_cp_ev_restarts_left(ch, EV_RESTART_RETRIES);
       } else if (silent && p->header_seen) {
         fall_asleep(ch, SLEEP_BY_SILENCE);
-      } else if (since(p->asked_at, EV_SLEEP_GRACE)) {
+      } else if (since(p->asked_at, EV_SLEEP_GRACE) && !ev_s2_closed_p(ch)) {
         set_mute(ch, TRUE);
         if (p->mute || ch) fall_asleep(ch, SLEEP_UNCONDITIONAL);
       }
@@ -317,7 +340,7 @@ bool ev_sleep_service(uint8_t ch, uint16_t word) {
         p->unconditional = FALSE;
         set_mute(ch, FALSE);
       }
-      if (want && p->reason) {
+      if (yes && want && p->reason) {
         set_mute(ch, FALSE);
         wake(ch, WAKE_WANTS_CHARGE);
       } else if (header && (!p->unconditional || (was_silent && p->unconditional_n < EV_UNCONDITIONAL_MAX))) {

@@ -446,6 +446,32 @@ static int n_vehicle_set(unsigned group, const void *values) {
     return 0;
 #endif
 }
+static int n_consent(int allowed) {
+#ifdef ROLE_EV
+    lincp_ev_charge_consent_set(0, (bool)(allowed != 0));
+    return 1;
+#else
+    (void)allowed;
+    return 0;
+#endif
+}
+static int n_vin_wanted(void) {
+#ifdef ROLE_EV
+    return lincp_ev_vin_wanted(0) ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+static int n_vin_answer(const char *vin) {
+#ifdef ROLE_EV
+    if (vin) return lincp_ev_vin_set(0, vin) ? 1 : 0;
+    lincp_ev_vin_unavailable(0);
+    return 1;
+#else
+    (void)vin;
+    return 0;
+#endif
+}
 static int n_ev_status(lincp_ev_status_t *out) {
 #ifdef ROLE_EV
     lincp_ev_status_get(0, out);
@@ -476,6 +502,6 @@ static int n_rx_field(const char *std_name, unsigned long *v) {
 #endif
 
 const pair_node_t *PAIR_NODE_GETTER(void) {
-    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_poke_max_volts, n_poke_limits, n_own_status, n_state_pass, n_clock_step, n_restart, n_start_mark, n_set_vehicle, n_present_current, n_report_fault, n_pwm_duty_for, n_vehicle_set, n_ev_status, n_rx_field };
+    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_poke_max_volts, n_poke_limits, n_own_status, n_state_pass, n_clock_step, n_restart, n_start_mark, n_set_vehicle, n_present_current, n_report_fault, n_pwm_duty_for, n_vehicle_set, n_consent, n_vin_wanted, n_vin_answer, n_ev_status, n_rx_field };
     return &node;
 }

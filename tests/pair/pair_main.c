@@ -4026,7 +4026,8 @@ static void sc_ev_tells_its_current(void) {
     CHECK(last_wire_value("EvPresentCurrentL1") <= 1U, "8.3.12.1: EvPresentCurrentL1 = %u after the stop", last_wire_value("EvPresentCurrentL1"));
 }
 
-/* The EV ends the charging by itself, here because its simulated battery is full (a variant: after 5 s with S2 closed), at 40 moments of the schedule and with 30 A flowing. A stop that begins inside the tick
+/* The EV ends the charging by itself, here because its simulated battery is full (a variant: after 5 s with S2 closed) or, with the argument 1 and a build that asks for consent, because the vehicle has not said
+   yes for EV_SLEEP_DELAY, at 40 moments of the schedule and with 30 A flowing. A stop that begins inside the tick
    is as ordinary as one from the console: Deny_V goes out, and the contactor opens, at 1 A at most */
 /* REQ: J3068 9.7.4.1 */
 static void sc_ev_stops_by_itself(void) {
@@ -4034,8 +4035,11 @@ static void sc_ev_stops_by_itself(void) {
     for (k = 0; k < 40U; k++) {
         unsigned long t0, i; double at_deny = -1.0;
         bench_start(200); charge_with_load(30.0, 20.0); pl.tell = 1;
+        if (g_param) { run_ms(400); (void)nodes[EV_N]->consent(1); (void)nodes[EV_N]->set_vehicle(0); }
         if (!run_to_charging(8000)) { none++; continue; }
-        run_ms(1000); console_send(EV_N, ">EU:82:S#"); run_ms(3000UL + 7UL * k); console_send(EV_N, ">EU:82:C#");   /* moves the end against the schedule */
+        run_ms(1000);
+        if (g_param) { run_ms(3000UL + 7UL * k); (void)nodes[EV_N]->set_vehicle(1); }
+        else { console_send(EV_N, ">EU:82:S#"); run_ms(3000UL + 7UL * k); console_send(EV_N, ">EU:82:C#"); }   /* moves the end against the schedule */
         run_ms(1000); t0 = t_us;
         for (i = 0; i < 9000UL && !(pl.contactor_open_us >= t0); i++) { run_ms(1); if (at_deny < 0 && wire_value_since("EvStatusOp", 0, t0)) at_deny = load_max(); }
         if (!(pl.contactor_open_us >= t0) || at_deny < 0) { none++; continue; }
@@ -5840,6 +5844,11 @@ static void sc_vehicle_status(void) {
     (void)nodes[EV_N]->ev_status(&s);
     CHECK(s.supply_present && !s.supply_permitted && s.limit_a[0] == 0 && s.connector == LINCP_CONNECTOR_IN, "stopped: supply %d, permitted %d, %u A, connector %u", s.supply_present, s.supply_permitted,
           s.limit_a[0], s.connector);
+    run_ms(6000);
+    CHECK(asleep_se(), "the pair does not sleep: this shows nothing");
+    (void)nodes[EV_N]->ev_status(&s);
+    CHECK(s.supply_present && !s.supply_permitted && s.limit_a[0] == 0 && s.connector == LINCP_CONNECTOR_IN && s.nom_volt_ln == 0xFFFFU, "asleep: supply %d, permitted %d, %u A, connector %u, %u: the vehicle must still hear of the station",
+          s.supply_present, s.supply_permitted, s.limit_a[0], s.connector, s.nom_volt_ln);
     unplug(); run_ms(3000);
     (void)nodes[EV_N]->ev_status(&s);
     CHECK(!s.supply_present && !s.supply_permitted && s.connector == LINCP_CONNECTOR_NONE && s.nom_volt_ln == 0xFFFFU, "unplugged: supply %d, permitted %d, connector %u, %u", s.supply_present,
@@ -5847,6 +5856,427 @@ static void sc_vehicle_status(void) {
     nodes[EV_N]->hal->prox_sample[0] = 0xFF; run_ms(500);
     (void)nodes[EV_N]->ev_status(&s);
     CHECK(s.connector == LINCP_CONNECTOR_PROX_ERROR, "the proximity circuit is open: connector %u, not 2", s.connector);
+}
+
+/* The station has sent the EV to sleep, and the vehicle goes on wanting to charge. Then it says no (argument ms) or nothing (10000 + ms) for so long, and yes again: only what ends the wish makes the yes
+   a new one, which wakes the station, once. 20000 + ms: it says no for 3 s, yes for so long, and no again. "No" ends it after 1 s, silence after EV_SLEEP_DELAY (60 s, 6 s on the bench) */
+/* REQ: J3068 10.1.2.1 */
+static void sc_vehicle_wish_blip(void) {
+    int says = (int)(g_param / 10000UL) + 1;
+    unsigned long ms = g_param % 10000UL, woke;
+    int new_wish = says == 2 ? ms >= 6000UL : ms >= 1000UL;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    console_send(SE_N, ">EU:82:S#");            /* the station has nothing to offer: it sleeps after 10 s here */
+    run_ms(25000);
+    CHECK(asleep_se() && said(EV_N, "LIN sleep") == 1, "the station did not put the EV to sleep: this shows nothing");
+    woke = said(EV_N, "LIN wake ch A: 03");
+    CHECK(woke == 0, "L2: the EV woke the station with a wish that had only gone on");
+    if (says == 3) { (void)nodes[EV_N]->set_vehicle(1); run_ms(3000); (void)nodes[EV_N]->set_vehicle(0); run_ms(ms); (void)nodes[EV_N]->set_vehicle(1); }
+    else { (void)nodes[EV_N]->set_vehicle(says); run_ms(ms); (void)nodes[EV_N]->set_vehicle(0); }
+    run_ms(15000);
+    woke = said(EV_N, "LIN wake ch A: 03");
+    CHECK(woke == (new_wish ? 1UL : 0UL), "the vehicle said %s for %lu ms: %lu wake-ups by the EV, not %d", says == 1 ? "no" : (says == 2 ? "nothing" : "yes"), ms, woke, new_wish);
+}
+
+/* The vehicle's yes comes at swept moments around the go-to-sleep command: it is never lost */
+static void sc_vehicle_wish_crosses(void) {
+    unsigned k;
+    for (k = 0; k < 30U; k++) {
+        bench_start(200);
+        CHECK(run_to_charging(8000), "no charging within 8 s");
+        (void)nodes[EV_N]->set_vehicle(1);
+        run_ms(4900UL + 50UL * k);              /* with the second in which the yes has to last: up to 0.9 s before and 0.5 s after the EV asks */
+        (void)nodes[EV_N]->set_vehicle(0);
+        run_ms(12000);
+        CHECK(charging(), "8.3.1.1: a yes %lu ms after the no is lost: no charging", 4900UL + 50UL * k);
+    }
+}
+
+/* A vehicle that changes its mind every so many ms (the argument), for ten minutes. Faster than EV_SLEEP_DELAY (6 s here) the link stays awake; slower, every sleep and every wake-up belongs to one change */
+static void sc_vehicle_flickers(void) {
+    unsigned k, n = (unsigned)(600000UL / (2UL * g_param)), sleeps = 0, wakes = 0;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    for (k = 0; k < n; k++) { (void)nodes[EV_N]->set_vehicle(1); run_ms(g_param); (void)nodes[EV_N]->set_vehicle(0); run_ms(g_param);
+        sleeps += said(EV_N, "LIN sleep"); wakes += said(EV_N, "LIN wake"); nodes[EV_N]->hal->console_len = 0; nodes[EV_N]->hal->console[0] = 0; }   /* it holds a few rounds only */
+    INFO("%u changes of mind: %u sleeps, %u wake-ups", n, sleeps, wakes);
+    CHECK(sleeps == (g_param < 5000UL ? 0U : n) && wakes == sleeps, "%u changes of mind: %u sleeps and %u wake-ups", n, sleeps, wakes);
+}
+
+/* A build that asks for the vehicle's consent. Without it nothing charges; withdrawn, the EV stops in order; a vehicle that only does not want any more is charged for EV_SLEEP_DELAY more, so that a short change
+   of its mind does no harm, and then the stop is in order, too, and the link sleeps. Argument 1: a vehicle that allows it before it has said whether it wants it. 2, 3: the vehicle does not
+   want any more, the consent stays, and S2 opens meanwhile for another reason (2 a short fault of the station, 3 its restart): S2 does not close again before the vehicle says yes */
+/* REQ: J3068 9.7.4.1 */
+static void sc_vehicle_consent(void) {
+    unsigned long t0, t_deny, t_s2;
+    unsigned round;
+    bench_start(200);
+    pl.tell = 1;
+    run_ms(4000);
+    CHECK(!when('S', 'C', 0) && !charging(), "the EV charges before the vehicle has said anything");
+    if (g_param == 1UL) {
+        (void)nodes[EV_N]->consent(1); run_ms(4000);
+        CHECK(!when('S', 'C', 0) && !charging(), "the EV charges with consent alone: the vehicle has never said that it wants it");
+        (void)nodes[EV_N]->set_vehicle(0); run_ms(5000);
+        CHECK(charging(), "no charging with consent and the first wish");
+        return;
+    }
+    if (g_param >= 2UL) {
+        (void)nodes[EV_N]->consent(1); (void)nodes[EV_N]->set_vehicle(0); run_ms(5000);
+        CHECK(charging(), "no charging with consent and wish"); t0 = t_us;
+        (void)nodes[EV_N]->set_vehicle(1); run_ms(300);
+        if (g_param == 2UL) { (void)nodes[SE_N]->report_fault(1); run_ms(1300); (void)nodes[SE_N]->report_fault(0); } else nodes[SE_N]->poke_selected_version(0xFF);
+        run_ms(4000); t_s2 = when('S', 'B', t0);
+        INFO("S2 opened %.0f ms after the vehicle's no", DT_MS(t_s2, t0));
+        CHECK(t_s2 && t_s2 < t0 + MS(5000), "S2 did not open for the other reason: this shows nothing");
+        CHECK(!when('S', 'C', t_s2), "S2 closed again %.0f ms after it had opened, on the consent alone", DT_MS(when('S', 'C', t_s2), t_s2));
+        (void)nodes[EV_N]->set_vehicle(0); run_ms(8000);
+        CHECK(charging(), "no charging after the next yes");
+        return;
+    }
+    (void)nodes[EV_N]->set_vehicle(0); run_ms(1500);
+    CHECK(!when('S', 'C', 0), "the EV charges without consent: the vehicle wants it, and has never allowed it");
+    (void)nodes[EV_N]->set_vehicle(1); (void)nodes[EV_N]->consent(1); run_ms(1500);
+    CHECK(!when('S', 'C', 0), "the EV charges a vehicle that allows it and does not want it");
+    (void)nodes[EV_N]->consent(0); (void)nodes[EV_N]->set_vehicle(0); run_ms(1000);
+    CHECK(!when('S', 'C', 0), "the EV charges without consent");
+    (void)nodes[EV_N]->consent(1); run_ms(4000);
+    CHECK(charging(), "no charging with consent and wish");
+    for (round = 0; round < 2U; round++) {
+        t0 = t_us;
+        if (round == 0) (void)nodes[EV_N]->consent(0); else (void)nodes[EV_N]->set_vehicle(1);
+        run_ms(round == 0 ? 4000UL : 8000UL);
+        t_deny = wire_value_since("EvStatusOp", 0, t0); t_s2 = when('S', 'B', t0);
+        INFO("%s: Deny_V after %.0f ms, S2 open after %.0f ms", round == 0 ? "the consent is withdrawn" : "the vehicle does not want any more", DT_MS(t_deny, t0), DT_MS(t_s2, t0));
+        CHECK(t_deny && t_s2 >= t_deny, "9.7.4: S2 opened %.0f ms before Deny_V went out", DT_MS(t_deny, t_s2));
+        if (round == 0) {
+            CHECK(t_s2 <= t0 + MS(2500), "the consent was withdrawn, and S2 opened after %.0f ms", DT_MS(t_s2, t0));
+            (void)nodes[EV_N]->consent(1); run_ms(4000);
+            CHECK(charging() && said(EV_N, "LIN sleep") == 0, "no charging after the consent has come back");
+            t0 = t_us; (void)nodes[EV_N]->set_vehicle(1); run_ms(5000); (void)nodes[EV_N]->set_vehicle(0); run_ms(3000);
+            CHECK(!when('S', 'B', t0) && charging(), "a no of 5 s interrupted the charging, although the consent stood");
+        } else {
+            CHECK(t_s2 >= t0 + MS(6000), "the vehicle's no opened S2 after %.0f ms, not after EV_SLEEP_DELAY", DT_MS(t_s2, t0));
+        }
+    }
+    run_ms(3000);
+    CHECK(asleep_se(), "E1: the pair does not sleep although the vehicle does not want to charge");
+    (void)nodes[EV_N]->set_vehicle(0); run_ms(6000);
+    CHECK(charging() && said(EV_N, "LIN wake") == 1, "W1: no charging after a new wish, or %u wake-ups", said(EV_N, "LIN wake"));
+}
+
+/* A build that asks for consent, restarted while the pair sleeps. The vehicle says yes so many ms after the start (the argument), or never (0): one wake-up, or none */
+/* REQ: J3068 10.1.2.1 */
+static void sc_vehicle_first_word_after_a_reset(void) {
+    unsigned before;
+    bench_start(200);
+    pl.tell = 1;
+    (void)nodes[EV_N]->set_vehicle(0); run_ms(300); (void)nodes[EV_N]->consent(1); (void)nodes[EV_N]->set_vehicle(0);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    (void)nodes[EV_N]->set_vehicle(1); (void)nodes[EV_N]->consent(0); run_ms(12000);
+    CHECK(asleep_se(), "the pair does not sleep: this shows nothing");
+    CHECK(watchdog_reset(EV_N) > 0, "this build cannot clear a node's RAM");
+    before = said(EV_N, "LIN wake") + said(SE_N, "LIN wake");
+    if (g_param) { run_ms(g_param); (void)nodes[EV_N]->consent(1); (void)nodes[EV_N]->set_vehicle(0); }
+    run_ms(15000);
+    if (g_param) CHECK(charging() && said(SE_N, "LIN wake") == before + 1U, "a yes %lu ms after the start: charging %d, %u wake-ups of the SE", g_param, charging(), said(SE_N, "LIN wake") - before);
+    else CHECK(asleep_se() && said(SE_N, "LIN wake") + said(EV_N, "LIN wake") == before, "L3: the vehicle has said nothing, and somebody woke the station");
+}
+
+/* A build that asks the vehicle for its VIN. The answer comes so many ms after the question (the argument; 0: none, 9999: "there is none", at once; 9998: 300 ms in the first connection, "none" in the second). Until then the control page says not ready with its three
+   counters Not Available, and no other page goes out; then every ID page, with the vehicle's VIN or else the product's, and it never changes again. A restart of the control sequence does not ask again,
+   a new connection does */
+static unsigned vin_bytes_on_wire(unsigned long from_us, char out[18], unsigned *changes) {
+    unsigned long n = vb_frame_count(0), i;
+    unsigned k, pages = 0;
+    char now[18];
+    memset(now, 0, sizeof now); *changes = 0;
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f || f->id != 15U || f->nbytes != 9U || frame_start_us(f) < from_us || f->bytes[0] < 1U || f->bytes[0] > 3U) continue;
+        for (k = 0; k < (f->bytes[0] == 3U ? 3U : 7U); k++) {
+            unsigned at = (f->bytes[0] - 1U) * 7U + k;
+            if ((pages >> (f->bytes[0] - 1U)) & 1U) { if (now[at] != (char)f->bytes[1U + k]) (*changes)++; }
+            now[at] = (char)f->bytes[1U + k];
+        }
+        pages |= 1U << (f->bytes[0] - 1U);
+    }
+    memcpy(out, now, sizeof now); out[17] = 0;
+    return pages;
+}
+/* REQ: J3068/1 7.2.2.2, J3068/1 7.2.2.4, J3068/1 7.2.2.5 */
+static void sc_vin_from_vehicle(void) {
+    unsigned round, changes, bad_not_ready, not_ready, other;
+    unsigned long i, n, t0, t_ready, asked;
+    char vin[18];
+    const char *want;
+    unsigned long answer;
+    bench_start_with(200, set_identity);
+    for (round = 0; round < 2U; round++) {
+        const char *mine = round ? "WF0NXXGBBNWT49221" : "JS3MS37A";
+        if (round) { unplug(); run_ms(4000); CHECK(!nodes[EV_N]->vin_wanted(), "the EV asks for a VIN with nothing plugged in"); plug_in(0x66); }
+        answer = g_param == 9998UL ? (round ? 9999UL : 300UL) : g_param;
+        t0 = t_us;
+        for (asked = 0; asked < 5000UL && !nodes[EV_N]->vin_wanted(); asked++) run_ms(1);
+        CHECK(nodes[EV_N]->vin_wanted(), "connection %u: the EV does not ask for the VIN", round + 1U);
+        asked = t_us;
+        if (answer && answer != 9999UL) {
+            run_ms(answer);
+            CHECK(!nodes[EV_N]->vin_answer("SHORT") && !nodes[EV_N]->vin_answer("EIGHTEEN-CHARACTER") && !nodes[EV_N]->vin_answer("JS3MS37\x1f") && !nodes[EV_N]->vin_answer("JS3MS37\x7f") && nodes[EV_N]->vin_wanted(), "a VIN of 5 or of 18 characters, or with a control character, was taken");
+            CHECK(nodes[EV_N]->vin_answer(mine), "the VIN was not taken");
+        } else if (answer) (void)nodes[EV_N]->vin_answer(NULL);
+        CHECK(!answer || !nodes[EV_N]->vin_wanted(), "the EV goes on asking after the answer");
+        run_ms(12000);
+        CHECK(charging(), "connection %u: no charging", round + 1U);
+        CHECK(!nodes[EV_N]->vin_wanted() && !nodes[EV_N]->vin_answer("LATEVIN0123456789"), "a VIN that came too late was taken");
+        n = vb_frame_count(0); t_ready = 0; bad_not_ready = not_ready = other = 0;
+        for (i = 0; i < n; i++) {
+            const vb_frame_t *f = vb_frame(0, i);
+            if (!f || f->id != 15U || f->nbytes != 9U || frame_start_us(f) < t0) continue;
+            if (f->bytes[0] == 0U && f->bytes[1] == 0U) { not_ready++; if (t_ready || f->bytes[2] != 0xFFU || f->bytes[3] != 0xFFU || f->bytes[4] != 0xFFU) bad_not_ready++; }
+            else if (!t_ready) { t_ready = frame_start_us(f); if (f->bytes[0] != 0U || f->bytes[1] != 1U) other++; }
+        }
+        INFO("connection %u: %u control pages \"not ready\", ready %.0f ms after the question", round + 1U, not_ready, DT_MS(t_ready, asked));
+        CHECK(bad_not_ready == 0 && other == 0, "7.2.2.2, 7.2.2.4: %u pages \"not ready\" with counters or after the first ready one, %u other pages before the control page that announces them", bad_not_ready, other);
+        CHECK(t_ready && t_ready <= asked + MS(answer ? (answer == 9999UL ? 600UL : answer + 400UL) : 6400UL), "the identification went on %.0f ms after the question", DT_MS(t_ready, asked));
+        want = (answer && answer != 9999UL) ? mine : "1EVVINNUMBER00001";
+        CHECK(vin_bytes_on_wire(t0, vin, &changes) == 7U && strcmp(vin, want) == 0 && changes == 0, "7.2.2.5: the VIN on the wire is '%s' (%u changes), not '%s'", vin, changes, want);
+        CHECK(strstr(nodes[SE_N]->hal->console, want) != NULL, "the SE did not read %s", want);
+        nodes[SE_N]->restart(); run_ms(300);
+        CHECK(!nodes[EV_N]->vin_wanted(), "a restart of the control sequence asks for the VIN again");
+        nodes[SE_N]->hal->console_len = 0; nodes[SE_N]->hal->console[0] = 0;
+        run_ms(9000);
+        CHECK(strstr(nodes[SE_N]->hal->console, want) != NULL, "after a restart the SE did not read %s", want);
+    }
+}
+
+/* The station wakes the EV, and the vehicle says yes for a moment before the EV asks for sleep again: while the EV is awake every yes counts, so it waits EV_SLEEP_DELAY from the end of that yes */
+/* REQ: J3068 10.1.1.1 */
+static void sc_vehicle_short_yes_after_a_wake_up(void) {
+    static const unsigned YES_MS[] = { 200, 500, 900, 1100, 1500 };
+    unsigned k, early = 0, late = 0, lost = 0;
+    for (k = 0; k < 10U; k++) {
+        unsigned long t_no, t_ask;
+        bench_start(200);
+        if (!run_to_charging(8000)) { lost++; continue; }
+        (void)nodes[EV_N]->set_vehicle(1); run_ms(9000); console_send(SE_N, ">EU:82:S#"); run_ms(3000);
+        if (!asleep_se()) { lost++; continue; }
+        console_send(SE_N, ">EU:82:C#"); run_ms(60);          /* the station wakes the EV; the yes comes before the EV asks for sleep again */
+        (void)nodes[EV_N]->set_vehicle(0); run_ms(YES_MS[k % 5U]); (void)nodes[EV_N]->set_vehicle(k < 5U ? 1 : 2); t_no = t_us;
+        run_ms(9000); t_ask = wire_value_since("EvAwake", 0, t_no);
+        INFO("a yes of %u ms, then %s: the EV asks for sleep %.0f ms after it", YES_MS[k % 5U], k < 5U ? "no" : "silence", DT_MS(t_ask, t_no));
+        if (t_ask && t_ask < t_no + MS(5900)) early++;
+        if (!t_ask || t_ask > t_no + MS(7500)) late++;
+    }
+    CHECK(lost == 0, "%u rounds show nothing", lost);
+    CHECK(early == 0 && late == 0, "10.1.1.1: not EV_SLEEP_DELAY (6 s) after the last yes: %u of 10 too early, %u too late", early, late);
+}
+
+/* The vehicle's yes counts at once while the EV is awake. It comes (the argument)
+   0: in the last second before the EV would ask for sleep, while the station pauses, so that S2 cannot close: the EV does not ask
+   1: 300 ms before the station, which can supply again, wakes the sleeping EV: the EV does not ask again
+   2: in the last second in which a station that does not let the EV sleep (a variant) has its headers answered: S2 closes, and stays closed under load */
+/* REQ: J3068 8.3.1.1, J3068 10.1.1.1 */
+static void sc_vehicle_yes_counts_at_once(void) {
+    unsigned k, asked = 0, slept = 0, opened = 0, lost = 0;
+    for (k = 0; k < 10U; k++) {
+        unsigned long t_yes, sleeps;
+        bench_start(200); charge_with_load(30.0, 60.0);
+        if (!run_to_charging(8000)) { lost++; continue; }
+        if (g_param == 0UL) { console_send(SE_N, ">EU:82:S#"); (void)nodes[EV_N]->set_vehicle(1); run_ms(5050UL + 90UL * k); }
+        else if (g_param == 1UL) { (void)nodes[EV_N]->set_vehicle(1); run_ms(9000); console_send(SE_N, ">EU:82:S#"); run_ms(3000UL + 11UL * k); if (!asleep_se()) { lost++; continue; } }
+        else { (void)nodes[EV_N]->set_vehicle(1); run_ms(6200UL + 9000UL + 90UL * k); }
+        sleeps = said(EV_N, "LIN sleep"); t_yes = t_us;
+        (void)nodes[EV_N]->set_vehicle(0);
+        if (g_param == 1UL) { run_ms(300); console_send(SE_N, ">EU:82:C#"); }
+        run_ms(4000);
+        if (g_param != 2UL && wire_value_since("EvAwake", 0, t_yes + MS(150))) asked++;
+        if (said(EV_N, "LIN sleep") != sleeps) slept++;
+        if (when('S', 'C', t_yes) && when('S', 'B', when('S', 'C', t_yes))) opened++;
+        if (g_param == 0UL) { console_send(SE_N, ">EU:82:C#"); run_ms(3000); }
+        if (!charging()) lost++;
+    }
+    CHECK(asked == 0 && slept == 0, "8.3.1.1: after the vehicle's yes the EV asked for sleep in %u of 10 rounds and slept in %u", asked, slept);
+    CHECK(opened == 0, "9.7.4.1: S2 closed and opened again in %u of 10 rounds", opened);
+    CHECK(lost == 0, "%u rounds without charging", lost);
+}
+
+/* The ways in which a connection ends (a build that asks for the VIN). The argument: so many ms between the pilot contact and the proximity contact; 9999: the station loses its power for 3 s, and the connector
+   comes out afterwards. In the next connection no ID page goes out before the vehicle has answered, and then its new VIN does */
+/* REQ: J3068/1 7.2.2.2, J3068/1 7.2.2.5 */
+static void sc_vin_after_a_slow_unplug(void) {
+    unsigned long t0, i, n, early = 0;
+    unsigned changes; char vin[18];
+    bench_start_with(200, set_identity);
+    for (i = 0; i < 5000UL && !nodes[EV_N]->vin_wanted(); i++) run_ms(1);
+    CHECK(nodes[EV_N]->vin_answer("JS3MS37A") && run_to_charging(8000), "no first connection");
+    run_ms(6000);
+    if (g_param == 9999UL) { pl.cp_short = 1; vb_set_mute(SE_N, 1); run_ms(3000); }
+    else { pl.unplugged = 1; vb_attach(1, 1); run_ms(g_param); }
+    unplug(); pl.cp_short = 0; run_ms(4000); vb_set_mute(SE_N, 0);
+    plug_in(0x66); t0 = t_us;
+    for (i = 0; i < 5000UL && !nodes[EV_N]->vin_wanted(); i++) run_ms(1);
+    CHECK(nodes[EV_N]->vin_wanted(), "the EV does not ask for the VIN in the next connection");
+    run_ms(2500);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f && f->id == 15U && f->nbytes == 9U && frame_start_us(f) >= t0 && !(f->bytes[0] == 0U && f->bytes[1] == 0U)) early++; }
+    CHECK(early == 0, "7.2.2.2: %lu pages went out before the vehicle had answered", early);
+    CHECK(nodes[EV_N]->vin_answer("WF0NXXGBBNWT49221"), "the answer was not taken");
+    run_ms(8000);
+    CHECK(vin_bytes_on_wire(t0, vin, &changes) == 7U && strcmp(vin, "WF0NXXGBBNWT49221") == 0 && changes == 0, "7.2.2.5: the VIN on the wire is '%s' (%u changes)", vin, changes);
+}
+
+/* The proximity circuit is open for 3 s while the pilot and LIN go on: the station does not come and go for the vehicle, and nobody is asked for the VIN again */
+static void sc_vehicle_prox_fails(void) {
+    unsigned k, edges = 0, asked = 0; int last = 1;
+    lincp_ev_status_t s;
+    bench_start(200);
+    for (k = 0; k < 5000U && !nodes[EV_N]->vin_wanted(); k++) run_ms(1);
+    (void)nodes[EV_N]->vin_answer("JS3MS37A");
+    CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(2000);
+    nodes[EV_N]->hal->prox_sample[0] = 0xE5;
+    for (k = 0; k < 6000U; k++) {
+        if (k == 3000U) nodes[EV_N]->hal->prox_sample[0] = 0x66;
+        run_ms(1); (void)nodes[EV_N]->ev_status(&s);
+        if (s.supply_present != last) { edges++; last = s.supply_present; }
+        if (nodes[EV_N]->vin_wanted()) asked++;
+    }
+    CHECK(edges == 0 && asked == 0, "supply_present changed %u times, and the VIN was asked for during %u ms", edges, asked);
+    pl.cp_short = 1; run_ms(3000); (void)nodes[EV_N]->ev_status(&s);
+    CHECK(!s.supply_present, "the pilot is at 0 V for 3 s, and the station still counts as present");
+}
+
+/* The EV restarts while the pair sleeps. The argument: 0 the vehicle says nothing from 0.5 s after the start, 1 it says no from 1.5 s after it: nobody wakes the station. 2: a build that asks for consent, and the
+   vehicle says nothing at all; 8 s later the station wakes the EV, which gives the vehicle EV_SLEEP_DELAY (6 s here) from then on. In all three the station is still there for the vehicle */
+/* REQ: J3068 10.1.2.1, J3068 10.1.3.2 */
+static void sc_vehicle_reset_beside_a_sleeper(void) {
+    lincp_ev_status_t s;
+    unsigned before; unsigned long t0;
+    bench_start(200);
+    if (g_param == 2UL) { run_ms(400); (void)nodes[EV_N]->consent(1); (void)nodes[EV_N]->set_vehicle(0); }
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    (void)nodes[EV_N]->set_vehicle(1); (void)nodes[EV_N]->consent(0);
+    run_ms(g_param == 2UL ? 13000UL : 9000UL);
+    CHECK(asleep_se(), "the pair does not sleep: this shows nothing");
+    CHECK(watchdog_reset(EV_N) > 0, "this build cannot clear a node's RAM");
+    before = said(SE_N, "LIN wake");
+    if (g_param == 0UL) { run_ms(500); (void)nodes[EV_N]->set_vehicle(2); } else if (g_param == 1UL) { run_ms(1500); (void)nodes[EV_N]->set_vehicle(1); }
+    run_ms(8000);
+    CHECK(asleep_se() && said(SE_N, "LIN wake") == before, "L3: the EV woke the station after its restart, although the vehicle does not say that it wants to charge");
+    (void)nodes[EV_N]->ev_status(&s);
+    CHECK(s.supply_present && s.connector == LINCP_CONNECTOR_IN, "the vehicle does not hear of the sleeping station after the EV's restart: %d, %u", s.supply_present, s.connector);
+    if (g_param != 2UL) return;
+    console_send(SE_N, ">EU:82:S#"); run_ms(300); t0 = t_us; console_send(SE_N, ">EU:82:C#");
+    run_ms(5000);
+    CHECK(!asleep_se() && !wire_value_since("EvAwake", 0, t0) && nodes[EV_N]->hal->vmu_wakeup, "W5: the EV did not give the silent vehicle its time after the station had woken it (SE asleep %d, EvAwake = 0 after %.0f ms, wake line %d)", asleep_se(),
+          DT_MS(wire_value_since("EvAwake", 0, t0), t0), nodes[EV_N]->hal->vmu_wakeup);
+    run_ms(4000);
+    CHECK(asleep_se(), "W5: no sleep although the vehicle did not answer");
+}
+
+/* What the vehicle hears from a PWM station (a build with PWM): present, on PWM, what it may draw; 0 A while S2 is open; still present after the pilot has gone steady */
+static void sc_vehicle_status_pwm(void) {
+    lincp_ev_status_t s;
+    bench_start(200);
+    CHECK(run_to_pwm_charging(8000), "no PWM charging within 8 s");
+    run_ms(1000); (void)nodes[EV_N]->ev_status(&s);
+    CHECK(s.supply_present && s.supply_pwm && s.supply_permitted && s.limit_a[0] >= 30U && s.limit_a[0] <= 32U, "PWM at 53 %%: present %d, PWM %d, permitted %d, %u A", s.supply_present, s.supply_pwm, s.supply_permitted, s.limit_a[0]);
+    CHECK(s.nom_volt_ln == 0xFFFFU && s.nom_volt_ll == 0xFFFFU && s.frequency == 0xFFU, "PWM: voltages %u, %u, frequency %u: nobody has said them", s.nom_volt_ln, s.nom_volt_ll, s.frequency);
+    (void)nodes[EV_N]->set_vehicle(1); run_ms(5600); (void)nodes[EV_N]->ev_status(&s);
+    CHECK(s.supply_present && s.supply_pwm && !s.supply_permitted && s.limit_a[0] == 0, "PWM, S2 open: present %d, PWM %d, permitted %d, %u A", s.supply_present, s.supply_pwm, s.supply_permitted, s.limit_a[0]);
+}
+
+/* A J1772 inlet tells its latch (a variant): engaged, released with the button pressed, unknown with nothing plugged in */
+static void sc_vehicle_latch(void) {
+    static const struct { uint8_t sample; unsigned code; } AT[] = { { 0x4E, 1 }, { 0x86, 0 }, { 0xE5, 2 }, { 0x4E, 1 } };
+    unsigned k; lincp_ev_status_t s;
+    bench_start(0); unplug();
+    for (k = 0; k < 4U; k++) {
+        nodes[EV_N]->hal->prox_sample[0] = AT[k].sample; run_ms(1000); (void)nodes[EV_N]->ev_status(&s);
+        CHECK(s.inlet_latch == AT[k].code, "6.1.50: proximity code %02X: latch %u, not %u", AT[k].sample, s.inlet_latch, AT[k].code);
+    }
+}
+
+/* The stop button at the inlet is the override switch of 6.1.52: active until the stop ends, for the vehicle and for the SE */
+static void sc_vehicle_override(void) {
+    lincp_ev_status_t s; unsigned long v = 9; unsigned k;
+    bench_start(200); fit_the_lock(300); pl.tell = 1;
+    CHECK(run_to_charging(10000), "no charging within 10 s"); run_ms(8000);
+    (void)nodes[EV_N]->ev_status(&s);
+    CHECK(s.inlet_override == 0U && nodes[SE_N]->rx_field("EvStatusInletOverride", &v) && v == 0UL, "nobody has pressed the button: override %u, the SE reads %lu", s.inlet_override, v);
+    press(200); run_ms(500); (void)nodes[EV_N]->ev_status(&s);
+    CHECK(s.inlet_override == 1U, "6.1.52: the button is pressed, and the override reads %u", s.inlet_override);
+    for (k = 0; k < 5500U && v != 1UL; k++) { run_ms(1); (void)nodes[SE_N]->rx_field("EvStatusInletOverride", &v); }
+    CHECK(v == 1UL, "6.1.52: the SE does not hear of the override: %lu", v);
+}
+
+/* The proximity circuit is open for a moment while the pair sleeps, the pilot at CP level 9 all the time. The EV takes that for an unplug, but the station still sleeps: a new wish of the vehicle wakes it */
+/* The argument: so many ms longer than 1.5 s; from 10000 on: open for 4 s, and the wish begins so many ms less 10000 after the opening */
+/* REQ: J3068 10.1.2.1 */
+static void sc_sleep_prox_opens(void) {
+    unsigned wakes;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(1000);
+    (void)to_sleep(); run_ms(2000);
+    if (g_param >= 10000UL) {
+        nodes[EV_N]->hal->prox_sample[0] = 0xE5; run_ms(g_param - 10000UL); console_send(EV_N, ">EU:82:C#"); run_ms(14000UL - g_param); nodes[EV_N]->hal->prox_sample[0] = 0x66;
+        run_ms(8000);
+        CHECK(charging(), "10.1.2.1: no charging after a wish that began while the proximity circuit was open");
+        return;
+    }
+    nodes[EV_N]->hal->prox_sample[0] = 0xE5; run_ms(1500UL + g_param); nodes[EV_N]->hal->prox_sample[0] = 0x66;
+    run_ms(6000); wakes = said(SE_N, "LIN wake");
+    CHECK(asleep_se() && wakes == 0, "nobody wanted anything, and the station woke %u times", wakes);
+    console_send(EV_N, ">EU:82:C#"); run_ms(8000);
+    CHECK(charging() && said(SE_N, "LIN wake") == 1, "10.1.2.1: no charging after a new wish, or %u wake-ups: the EV has forgotten the station", said(SE_N, "LIN wake"));
+}
+
+/* A station with a steady pilot and no LIN, as a PWM station that waits: the EV has never been asleep beside it, and does not know whether it speaks LIN. A wish that ends and begins again puts no edge on
+   the line, and the station does not count as present. The argument: 0 the first plug-in, 1 after a connection with LIN, 2 after one that slept, 3 the proximity circuit opens for 3 s at that station.
+   The bus model shows a wake-up signal only to a node that sleeps, so the signals are seen in 2 alone; in the others supply_present shows whether the EV takes the station for a sleeper */
+/* REQ: J3068 10.1.2.1 */
+static void sc_no_signal_at_a_silent_station(void) {
+    lincp_ev_status_t s; unsigned k, present = 0; unsigned long signals;
+    bench_start(200);
+    if (g_param == 1UL || g_param == 2UL) {
+        CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(1000);
+        if (g_param == 2UL) { (void)to_sleep(); run_ms(2000); }
+    } else vb_set_mute(SE_N, 1);                /* no header from the start; the EV starts with nothing plugged in, else it looks for a station that sleeps (after_boot()) */
+    unplug(); run_ms(3000); vb_set_mute(SE_N, 1); console_send(EV_N, ">EU:82:C#"); plug_in(0x66);
+    run_ms(200); signals = vb_events(SE_N)->count[LIN_WAKEUP_SIGNAL];
+    if (g_param == 3UL) { run_ms(3000); nodes[EV_N]->hal->prox_sample[0] = 0xE5; run_ms(3000); nodes[EV_N]->hal->prox_sample[0] = 0x66; }
+    for (k = 0; k < 20000U; k++) {
+        if (k == 6000U) console_send(EV_N, ">EU:82:S#");
+        if (k == 9000U) console_send(EV_N, ">EU:82:C#");
+        run_ms(1); (void)nodes[EV_N]->ev_status(&s); if (s.supply_present) present++;
+    }
+    CHECK(vb_events(SE_N)->count[LIN_WAKEUP_SIGNAL] == signals, "10.1.2.1: %lu wake-up signals at a station that has never slept beside this EV", (unsigned long)vb_events(SE_N)->count[LIN_WAKEUP_SIGNAL] - signals);
+    CHECK(present == 0, "the station counts as present for %u ms, and has shown neither LIN nor PWM", present);
+}
+
+/* A product without identity texts: every byte of them goes out as FF, Not Available, not as 00, which would be an error (J3068/1 6.1.58, 6.1.59, 6.1.77, J3068/2 7.3.6) */
+/* REQ: J3068/1 6.2.3 */
+static void no_identity(void) { unsigned i; for (i = 0; i < HAL_IDENTITY_COUNT; i++) { nodes[SE_N]->hal->identity[i] = NULL; nodes[EV_N]->hal->identity[i] = NULL; } }
+static void sc_identity_missing(void) {
+    unsigned long n, i; unsigned k, pages[2] = { 0, 0 }, wrong[2] = { 0, 0 }, inverter = 0, zeros = 0;
+    bench_start_with(200, no_identity);
+    CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(9000);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        unsigned who = f && f->id == 15U;
+        if (f && f->nbytes == 9U && f->id == 23U && f->bytes[0] >= 8U && f->bytes[0] <= 12U) {
+            inverter++;
+            for (k = 1; k < 8U; k++) if (f->bytes[k] != 0xFFU) { zeros++; break; }
+        }
+        if (!f || f->nbytes != 9U || (f->id != 15U && f->id != 16U) || f->bytes[0] < 1U || f->bytes[0] > 38U) continue;
+        pages[who]++;
+        for (k = 1; k < 8U; k++) if (f->bytes[k] != 0xFFU) { wrong[who]++; break; }
+    }
+    CHECK(inverter >= 5U && zeros == 0, "J3068/2 7.3.6: %u of %u pages of the inverter's text are not Not Available although there is none", zeros, inverter);
+    CHECK(pages[0] > 30U && pages[1] > 20U, "only %u and %u ID pages: this shows nothing", pages[0], pages[1]);
+    CHECK(wrong[0] == 0 && wrong[1] == 0, "6.1.59, 6.1.77: %u of %u pages of the SE and %u of %u of the EV are not Not Available although there is no text", wrong[0], pages[0], wrong[1], pages[1]);
 }
 
 /* An inlet with a lock tells the SE its state: locked while it charges, unlocked after the stop */
@@ -6645,7 +7075,10 @@ static const scenario_t SCENARIOS[] = {
     { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times },
     { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback }, { "cp_0_for_a_second", sc_cp_0_for_a_second },
     { "first_pages_after_a_restart", sc_first_pages_after_a_restart }, { "old_responses_after_a_restart", sc_old_responses_after_a_restart }, { "many_code_changes", sc_many_code_changes }, { "vehicle_values", sc_vehicle_values }, { "vehicle_status", sc_vehicle_status },
-    { "vehicle_lock_state", sc_vehicle_lock_state }, { "choice_without_complete", sc_choice_without_complete },
+    { "vehicle_lock_state", sc_vehicle_lock_state }, { "vehicle_wish_blip", sc_vehicle_wish_blip }, { "vehicle_wish_crosses", sc_vehicle_wish_crosses },
+    { "vehicle_flickers", sc_vehicle_flickers }, { "vin_from_vehicle", sc_vin_from_vehicle },
+    { "vehicle_yes_counts_at_once", sc_vehicle_yes_counts_at_once }, { "vehicle_short_yes_after_a_wake_up", sc_vehicle_short_yes_after_a_wake_up }, { "vin_after_a_slow_unplug", sc_vin_after_a_slow_unplug }, { "vehicle_prox_fails", sc_vehicle_prox_fails },
+    { "vehicle_reset_beside_a_sleeper", sc_vehicle_reset_beside_a_sleeper }, { "vehicle_status_pwm", sc_vehicle_status_pwm }, { "vehicle_latch", sc_vehicle_latch }, { "vehicle_override", sc_vehicle_override }, { "identity_missing", sc_identity_missing }, { "sleep_prox_opens", sc_sleep_prox_opens }, { "no_signal_at_a_silent_station", sc_no_signal_at_a_silent_station }, { "vehicle_consent", sc_vehicle_consent }, { "vehicle_first_word_after_a_reset", sc_vehicle_first_word_after_a_reset }, { "choice_without_complete", sc_choice_without_complete },
     { "choice_at_tver", sc_choice_at_tver }, { "limits_fit_late", sc_limits_fit_late }, { "limits_fit_late_every_time", sc_limits_fit_late_every_time },
     { "lock_switch_fails", sc_lock_switch_fails }, { "lock_switch_says_locked", sc_lock_switch_says_locked }, { "lock_without_a_connector", sc_lock_without_a_connector }, { "stop_button_and_more", sc_stop_button_and_more }, { "stop_button_before_the_plug_in", sc_stop_button_before_the_plug_in },
     { "ev_tells_its_current", sc_ev_tells_its_current }, { "ev_stop_taken_back", sc_ev_stop_taken_back }, { "ev_stops_after_the_se", sc_ev_stops_after_the_se }, { "ev_stops_by_itself", sc_ev_stops_by_itself }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random },

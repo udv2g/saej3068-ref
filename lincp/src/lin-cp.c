@@ -2,6 +2,9 @@
 /* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
 /* Ported from the reference implementation (udv2g/saej3068-ref, commit 83b9ff0): Project/Sources/lin-cp.c, mechanically (rewrites R1-R6 of tools/port_slice.py), then edited by hand. */
 #include "lin-cp.h"
+#ifdef EV_CONFIG
+#include "vehicle_data.h"
+#endif
 #include "globals.h"
 #include "info_codes.h"
 #include "info_code_handler.h"
@@ -292,8 +295,9 @@ void lin_cp_ev_restarts_left(uint8_t ch, uint8_t n) {
 }
 
 /* CP level 0: the connection is over; the next one starts with a full count of retries */
-void lin_cp_ev_connection_ended(uint8_t ch) {
-  ev_sleep_init(ch);
+void lin_cp_ev_connection_ended(uint8_t ch, bool pilot_stayed) {
+  vehicle_connection_ended(ch);
+  ev_sleep_connection_ended(ch, pilot_stayed);
   if (fail_retries[ch] || fail_holding[ch] || fail_stopped[ch]) {
     unschedule(fail_hold_end(ch));
     fail_retries[ch] = 0;

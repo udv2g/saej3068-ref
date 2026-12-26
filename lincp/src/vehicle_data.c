@@ -2,11 +2,14 @@
 /* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
 /* EV: the vehicle data interface (lincp_vehicle.h). The start-up clears RAM, so no group is known then. */
 #include "vehicle_data.h"
+#include "ids_handler.h"
 #include "globals.h"
 #include "pilot.h"
 #include "lin-cp.h"
 #include "lock.h"
+#include "lin_sleep.h"
 #include "lincp.h"
+#include "scheduler.h"
 #include "hal.h"
 
 #ifdef EV_CONFIG
@@ -127,12 +130,21 @@ static uint8_t connector_code(uint8_t ch) {
 #endif
 }
 
+/* a station that has shown itself in this connection is there until the connector is out or the pilot is gone, also while LIN sleeps: a vehicle controller that wakes up then must not hear "no source" */
+static bool station_seen[2];
+static void station_pass(uint8_t ch) {
+  EV_STATE st = ev_state(ch);
+  if (st == EV_LN || st == EV_LR || st == EV_B2 || st == EV_C2) station_seen[ch] = TRUE;
+  else if (st != EV_B1) station_seen[ch] = FALSE;
+  else if (ev_sleep_station_known_p(ch)) station_seen[ch] = TRUE;   /* this unit has restarted beside a station that sleeps */
+}
+
 static void status_of(uint8_t ch, lincp_ev_status_t *out) {
   uint8_t i, amps;
   EV_STATE st = ev_state(ch);
   bool lin = lin_evse_present_p(ch);
   out->supply_pwm = (bool)(st == EV_B2 || st == EV_C2);
-  out->supply_present = (bool)(lin || out->supply_pwm);
+  out->supply_present = station_seen[ch];
   out->supply_permitted = FALSE;
   for (i = 0; i < 4U; i++) {
     amps = (st == EV_C2 || st == EV_LR) ? lincp_ev_current_limit(ch, i) : 0;
@@ -158,10 +170,145 @@ void lincp_ev_status_get(uint8_t ch, lincp_ev_status_t *out) {
   hal_irq_restore(s);
 }
 
+/* ---- consent and wish ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+   A wish to charge ends when the vehicle has said no for EV_WISH_STABLE, or has not said yes for EV_SLEEP_DELAY; one that is silent for less has not refused, its controllers may just start again. A new
+   wish begins when it has then said yes for EV_WISH_STABLE. Only that wakes a sleeping station (lin_sleep.c), so a vehicle bus that drops out for a moment does not. The supply follows the vehicle at
+   once: it stops when the vehicle no longer says yes, and in a build that asks for consent, where the consent does that, EV_SLEEP_DELAY later. It never begins without a yes. */
+typedef struct { bool on; uint32_t from; } lasting_t;
+static bool lasts(lasting_t *p, bool on, uint32_t ms) {
+  if (!on) { p->on = FALSE; return FALSE; }
+  if (!p->on) { p->on = TRUE; p->from = GetCurrentRTITime(); }
+  return (bool)((uint32_t)(GetCurrentRTITime() - p->from) >= ms);
+}
+static struct { uint8_t says; bool ended; lasting_t yes, no, not_yes; } wish[2];
+
+void vehicle_init(uint8_t ch) {
+#ifdef EV_VEHICLE_CONSENT_REQD
+  wish[ch].says = LINCP_VEHICLE_SILENT;            /* nobody has spoken yet: the first yes is a new wish */
+  wish[ch].ended = TRUE;
+  ev_sleep_vehicle_silent(ch, TRUE);
+  disable_desire_to_charge(ch, CHARGING_DISABLED_J1939);
+  disable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);
+#else
+  wish[ch].says = LINCP_VEHICLE_WANTS;
+  wish[ch].ended = FALSE;
+#endif
+  wish[ch].yes.on = wish[ch].no.on = wish[ch].not_yes.on = FALSE;
+}
+
+void vehicle_says(uint8_t ch, uint8_t says) {
+  wish[ch].says = says;
+  if (says == LINCP_VEHICLE_WANTS) {
+    enable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);
+  } else {
+#ifdef EV_VEHICLE_CONSENT_REQD
+    if (!ev_s2_closed_p(ch))                       /* at once, not in the next pass: a consent that comes with it must not close S2 on the yes before */
+#endif
+      disable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);
+  }
+}
+
+static void vehicle_wish_pass(uint8_t ch) {
+  bool yes = lasts(&wish[ch].yes, (bool)(wish[ch].says == LINCP_VEHICLE_WANTS), EV_WISH_STABLE);
+  bool no = lasts(&wish[ch].no, (bool)(wish[ch].says == LINCP_VEHICLE_DOES_NOT), EV_WISH_STABLE);
+  bool long_ago = lasts(&wish[ch].not_yes, (bool)(wish[ch].says != LINCP_VEHICLE_WANTS), EV_SLEEP_DELAY);
+#ifdef EV_VEHICLE_CONSENT_REQD
+  if (wish[ch].says != LINCP_VEHICLE_WANTS && (long_ago || !ev_s2_closed_p(ch))) disable_desire_to_charge(ch, CHARGING_DISABLED_VEHICLE);   /* a supply that is on goes on for that long, but none begins without a yes */
+#endif
+  if (no || long_ago) wish[ch].ended = TRUE;
+  else if (yes) wish[ch].ended = FALSE;
+}
+
+/* ---- the VIN --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- */
+#ifdef EV_VIN_FROM_VEHICLE
+enum { VIN_TO_ASK = 0, VIN_WANTED, VIN_SETTLED };
+static struct { uint8_t state; uint32_t since; } vin[2];
+
+bool vehicle_vin_pending_p(uint8_t ch) { return (bool)(vin[ch].state != VIN_SETTLED); }
+static void vin_connection_ended(uint8_t ch) {
+  if (vin[ch].state == VIN_TO_ASK) return;
+  vin[ch].state = VIN_TO_ASK;
+  ids_not_as_cleared(ch);
+  ids_init(ch);                            /* the control sequence may have ended before the connection, with the VIN still settled: the identification starts afresh, not ready */
+}
+static void vin_pass(uint8_t ch) {
+  if (vin[ch].state == VIN_TO_ASK && lin_evse_present_p(ch)) {
+    ids_set_vin(ch, hal_identity_string(HAL_ID_EV_VIN));   /* not the one of the connection before */
+    vin[ch].state = VIN_WANTED;
+    vin[ch].since = GetCurrentRTITime();
+  } else if (vin[ch].state == VIN_WANTED && (uint32_t)(GetCurrentRTITime() - vin[ch].since) >= EV_VIN_WAIT) {
+    vin[ch].state = VIN_SETTLED;
+  }
+}
+bool lincp_ev_vin_wanted(uint8_t ch) { return (bool)(ch <= 1U && vin[ch].state == VIN_WANTED); }
+void lincp_ev_vin_unavailable(uint8_t ch) {
+  hal_irq_state_t s = hal_irq_save();      /* the tick may settle it, or end the connection, at the same moment */
+  if (lincp_ev_vin_wanted(ch)) vin[ch].state = VIN_SETTLED;
+  hal_irq_restore(s);
+}
+bool lincp_ev_vin_set(uint8_t ch, const char *text) {
+  uint8_t n;
+  bool taken = FALSE;
+  hal_irq_state_t s;
+  if (text == NULL) return FALSE;
+  for (n = 0; text[n] != 0; n++) if (n >= 17U || text[n] < 0x20 || text[n] > 0x7E) return FALSE;
+  if (n < 8U) return FALSE;                /* 6.1.59.1 */
+  s = hal_irq_save();
+  if (lincp_ev_vin_wanted(ch)) {
+    ids_set_vin(ch, text);
+    vin[ch].state = VIN_SETTLED;
+    taken = TRUE;
+  }
+  hal_irq_restore(s);
+  return taken;
+}
+#else
+bool vehicle_vin_pending_p(uint8_t ch) { (void)ch; return FALSE; }
+bool lincp_ev_vin_wanted(uint8_t ch) { (void)ch; return FALSE; }
+bool lincp_ev_vin_set(uint8_t ch, const char *text) { (void)ch; (void)text; return FALSE; }
+void lincp_ev_vin_unavailable(uint8_t ch) { (void)ch; }
+#endif
+
+bool vehicle_wants_p(uint8_t ch) { return (bool)(wish[ch].says == LINCP_VEHICLE_WANTS); }
+bool vehicle_wish_p(uint8_t ch) { return (bool)!wish[ch].ended; }
+
+void lincp_ev_charge_consent_set(uint8_t ch, bool allowed) {
+  if (ch > 1U) return;
+#ifdef EV_VEHICLE_CONSENT_REQD
+  if (allowed) enable_desire_to_charge(ch, CHARGING_DISABLED_J1939); else disable_desire_to_charge(ch, CHARGING_DISABLED_J1939);
+#else
+  (void)allowed;
+#endif
+}
+
+/* ---- once in every pass, and at the unplug ------------------------------------------------------------------------------------------------------------------------------------------------- */
+void vehicle_pass(uint8_t ch) {
+  station_pass(ch);
+  vehicle_wish_pass(ch);
+#ifdef EV_VIN_FROM_VEHICLE
+  vin_pass(ch);
+#endif
+}
+
+/* comes in every pass while the proximity circuit shows no connector. As long as the pilot shows a station the circuit is at fault, and the connection goes on for the vehicle */
+void vehicle_connection_ended(uint8_t ch) {
+  EV_STATE st = ev_state(ch);
+  if (st != EV_A && st != EV_E && st != EV_F1) return;
+  station_seen[ch] = FALSE;
+#ifdef EV_VIN_FROM_VEHICLE
+  vin_connection_ended(ch);
+#endif
+}
+
 #else
 
 void lincp_ev_vehicle_group_set(uint8_t ch, lincp_vehicle_group_t group, const void *values) { (void)ch; (void)group; (void)values; }
 void lincp_ev_vehicle_group_clear(uint8_t ch, lincp_vehicle_group_t group) { (void)ch; (void)group; }
 void lincp_ev_status_get(uint8_t ch, lincp_ev_status_t *out) { (void)ch; (void)out; }
+void lincp_ev_charge_consent_set(uint8_t ch, bool allowed) { (void)ch; (void)allowed; }
+
+bool lincp_ev_vin_wanted(uint8_t ch) { (void)ch; return FALSE; }
+bool lincp_ev_vin_set(uint8_t ch, const char *text) { (void)ch; (void)text; return FALSE; }
+void lincp_ev_vin_unavailable(uint8_t ch) { (void)ch; }
 
 #endif

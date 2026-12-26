@@ -23,6 +23,12 @@
 //#define EV_INLET_STOP_BUTTON                  /* EV: a button at the inlet that ends the charging and opens the inlet (hal_stop_button()) */
 
 //#define DISABLE_PROX_CHECKING
+//#define EV_VEHICLE_CONSENT_REQD                /* EV: no charging without the vehicle's consent (lincp_ev_charge_consent_set()) */
+#ifdef J1939_REQD_FOR_CHARGE
+#define EV_VEHICLE_CONSENT_REQD
+#endif
+
+//#define EV_VIN_FROM_VEHICLE                    /* EV: the identification waits for the VIN from the vehicle, up to EV_VIN_WAIT (lincp_ev_vin_wanted()) */
 
 /* SINGLE_PHASE, a configuration option (project decision, 2026-12-02): the unit is wired for single-phase, two wires (contacts 1 and 4).
    - An SE supplies contact 1 only, for example a three-phase unit wired single-phase: SeMaxCurrentL2 = L3 = 0 (J3068 8.3.26.2), SeAvailableCurrentL2/L3
@@ -197,6 +203,8 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
 #ifndef EV_SLEEP_DELAY
 #define EV_SLEEP_DELAY (60*RTI_TICKS_PER_SECOND)        /* the vehicle has not wanted to charge for this long: the EV asks for sleep */
 #endif
+#define EV_VIN_WAIT 6000U                               /* the longest that the identification waits for the vehicle's VIN; its source gives up after 5 s */
+#define EV_WISH_STABLE 1000U                            /* the vehicle's "no" ends its wish to charge, and its "yes" begins a new one, when it has lasted so long */
 #define EV_SLEEP_GRACE (10*RTI_TICKS_PER_SECOND)        /* headers for this long after the first request: the EV sleeps anyway and answers no more */
 #define EV_UNCONDITIONAL_MAX 3                          /* after this many sleeps of that kind in one connection headers no longer wake the EV */
 #define EV_WAKE_REPEAT 200U                             /* between two wake-up signals of a block (ISO 17987-2 5.3.3: 150 to 250 ms) */
