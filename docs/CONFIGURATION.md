@@ -133,10 +133,12 @@ it. The options are in the J1939 section of `config.h`; each can be given on the
 | `J1939_BIT_RATE` | 250000 | bit/s: 250000 or 500000 |
 | `J1939_PREFERRED_SA_A`, `J1939_PREFERRED_SA_B` | 130, 131 | the address each inlet claims first, from 128 to 247 |
 | `J1939_WAKE_TIME` | 60 s | how long the address claim is offered while nobody on the bus answers |
-| `J1939_QUIET_TIME` | 60 s | how long no frame of another unit may have come before the inlet stops sending. Whether it suits a vehicle depends on how the vehicle goes to sleep |
+| `J1939_QUIET_TIME` | 60 s | how long no frame of another unit may have come before the inlet stops sending; while the supply is permitted, acknowledged frames count too. Whether it suits a vehicle depends on how the vehicle goes to sleep |
+| `J1939_CONTROLLER_SA` | 73 | the address of the vehicle's charging controller, which gets the energy source message |
+| `J1939_SEND_ENERGY_SOURCE` | 1 | 0 if a controller of the vehicle sends the energy source (SPN 7890) itself |
 
-The identity number in the NAME is the product's serial number (21 bits). It is not an option: the product gives it to `j1939_net_init()`, and it must
+The identity number in the NAME is the product's serial number (21 bits). It is not an option: the product gives it to `j1939_init()`, and it must
 differ in every unit made.
 
-`J1939_REQD_FOR_CHARGE`, `J1939_SEND_SEINFO`, the two message time-outs and the inverter and ECU addresses are still the reference's. Nothing here
+`J1939_REQD_FOR_CHARGE`, `J1939_SEND_SEINFO`, the two message time-outs and the inverter addresses are still the reference's. Nothing here
 serves them yet, so the first two must stay off: with `J1939_REQD_FOR_CHARGE` the EV would never charge.

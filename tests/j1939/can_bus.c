@@ -84,6 +84,12 @@ void can_bus_reset(void) {
 
 uint64_t can_bus_now_us(void) { return now_us; }
 
+void can_bus_log_clear(void) {
+  int i;
+  for (i = 0; i < CAN_BUSES; i++) wires[i].last_entry = -1;
+  can_bus_logged = 0;
+}
+
 /* ---- the controller of a node ---------------------------------------------------------------------------------------- */
 
 bool can_bus_open(int node, uint32_t bit_rate, const hal_can_filter_t *filters, uint8_t count) {
@@ -152,7 +158,9 @@ static void go_off(node_t *n) {
   n->off_until = now_us + bits_us(128U * 11U, n->bit_rate);
 }
 
-void can_bus_force_off(int node) { go_off(at(node)); }
+void can_bus_force_off(int node) {
+  if (at(node)->open) go_off(at(node));
+}
 
 void can_bus_counters(int node, uint16_t tx, uint16_t bus_off) {
   at(node)->st.tx = tx;
@@ -245,6 +253,7 @@ static void end_frame(wire_t *w, node_t *n) {
     else if (!same_frame(&n[first].tx[w->buffer[first]].f, &n[i].tx[w->buffer[i]].f)) collision = true;
   }
   f = n[first].tx[w->buffer[first]].f;
+  if (n[first].st.is_bus_off) collision = true;                /* forced off in the middle of its frame */
   if (w == &wires[0] && destroy != 0) {
     collision = true;
     if (destroy > 0) destroy--;

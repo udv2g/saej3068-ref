@@ -2,6 +2,7 @@
 /* Copyright (c) 2026, Systems and Standards Group, Institute of Energy Conversion, University of Delaware */
 /* One unit's table and hooks; see j1939_unit.h. UNIT_TABLE names the table, HAL_CAN_HOST_NODE is the unit's number. */
 #include "config.h"
+#include "j1939.h"
 #include "j1939_rx.h"
 #include "j1939_tx.h"
 #include "j1939_unit.h"
@@ -12,7 +13,12 @@ const j1939_unit_t UNIT_TABLE = {
 #else
   2,
 #endif
-  j1939_net_init, j1939_net_step, j1939_net_connector, j1939_net_start, j1939_net_send, j1939_net_request, j1939_net_request_state,
+#ifdef UNIT_NET_ONLY
+  j1939_net_init, j1939_net_step,
+#else
+  j1939_init, j1939_step,
+#endif
+  j1939_net_connector, j1939_net_start, j1939_net_send, j1939_net_request, j1939_net_request_state,
   j1939_net_sending, j1939_net_alone, j1939_net_address_state, j1939_net_address, j1939_net_frame,
   hal_can_open, hal_can_send, hal_can_receive, hal_can_abort, hal_can_status_get, hal_can_transceiver_set
 };
@@ -23,6 +29,10 @@ void j1939_rx_frame(uint8_t ch, uint32_t pgn, uint8_t source, uint8_t dest, cons
 }
 
 void j1939_rx_tick(uint8_t ch, uint32_t now) { test_rx_tick(HAL_CAN_HOST_NODE, ch, now); }
+#endif
 
-bool j1939_tx_requested(uint8_t ch, uint32_t pgn, uint8_t requester, uint32_t now) { return test_tx_requested(HAL_CAN_HOST_NODE, ch, pgn, requester, now); }
+#ifdef UNIT_NET_ONLY
+bool j1939_tx_requested(uint8_t ch, uint32_t pgn, uint8_t requester) { return test_tx_requested(HAL_CAN_HOST_NODE, ch, pgn, requester); }
+#else
+void lincp_ev_status_get(uint8_t ch, lincp_ev_status_t *out) { test_status_get(HAL_CAN_HOST_NODE, ch, out); }
 #endif

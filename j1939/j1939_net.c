@@ -17,11 +17,6 @@
 #error "j1939_net.c belongs to a build with J1939_ENABLE"
 #endif
 
-#ifdef CH_A_ONLY
-#define INLETS 1U
-#else
-#define INLETS 2U
-#endif
 #define NO_INLET 255U
 #define CAN ((uint8_t)J1939_CAN)
 
@@ -42,6 +37,7 @@
 #define CLAIM_OFFER      1000U  /* a claim that nobody acknowledges stays on the bus this long */
 #define RANDOM_WAITS     154U   /* a random wait is 0 to 153 ms (J1939-81) */
 #define ANSWER_TIME      200U   /* the longest time for an answer (J1939-21) */
+#define MESSAGE_WAIT     100U   /* messages that nobody acknowledges are taken back after this time */
 #define REQUEST_PERIOD   1250U  /* between two tries of our own request (J1939-21) */
 #define REQUEST_TRIES    3U
 
@@ -73,16 +69,18 @@ typedef struct {
   uint8_t   sa;
   bool      claim_due;          /* a claim, or without an address the message that says so, is still to be handed over */
   bool      connector;
+  bool      supply;             /* the vehicle may draw current */
   uint32_t  since;              /* HOLDING: when the claim was acknowledged. NO_ADDRESS: when the random wait began */
   uint8_t   wait;               /* NO_ADDRESS: that wait */
   request_t request[REQUEST_PLACES];
 } inlet_t;
 
+/* an answer to one unit's request */
 typedef struct {
   uint32_t pgn;
   uint32_t since;
   uint8_t  ch;
-  uint8_t  requester;
+  uint8_t  to;                  /* the other unit */
   bool     due;
 } refusal_t;
 
@@ -96,6 +94,11 @@ typedef struct {
   uint16_t tx_seen;             /* hal_can's counters at the last pass */
   uint16_t bus_off_seen;
   uint8_t  waiting;             /* frames handed over and not acknowledged */
+  bool     messages;            /* there are others than a claim among them */
+  uint32_t messages_since;
+  bool     room;                /* nothing waited when this pass began to send */
+  bool     lost;                /* messages were taken back */
+  uint32_t pass_at;             /* the time of this pass */
   uint8_t  claim_ch;            /* the inlet whose claim is among them, or NO_INLET */
   uint32_t claim_since;
   bool     backing_off;         /* no claim before a random wait is over */
@@ -105,7 +108,7 @@ typedef struct {
   uint8_t  taken[SA_COUNT / 8U];  /* one bit per address: another unit has claimed it */
 } bus_t;
 
-static inlet_t inlet[INLETS];
+static inlet_t inlet[J1939_INLETS];
 static refusal_t refusal[REFUSAL_PLACES];
 static bus_t bus;
 
@@ -116,7 +119,7 @@ static bool passed(uint32_t now, uint32_t since, uint32_t ms) { return (bool)((u
 static void seed_random(void) {
   uint8_t ch, i;
   bus.random = 2166136261UL;
-  for (ch = 0; ch < INLETS; ch++) {
+  for (ch = 0; ch < J1939_INLETS; ch++) {
     for (i = 0; i < J1939_NAME_BYTES; i++) bus.random = (bus.random ^ inlet[ch].name[i]) * 16777619UL;
   }
 }
@@ -140,9 +143,18 @@ static bool hand_over(uint32_t id, const uint8_t *data, uint8_t len) {
   return true;
 }
 
+static bool hand_over_message(uint32_t id, const uint8_t *data, uint8_t len) {
+  if (!bus.room || !hand_over(id, data, len)) return false;
+  bus.messages = true;
+  bus.messages_since = bus.pass_at;
+  return true;
+}
+
 /* take back everything that waits to be sent; a claim among it is due again */
 static void drop_waiting(void) {
   hal_can_abort(CAN);
+  if (bus.messages) bus.lost = true;
+  bus.messages = false;
   bus.waiting = 0;
   if (bus.claim_ch != NO_INLET) inlet[bus.claim_ch].claim_due = true;
   bus.claim_ch = NO_INLET;
@@ -166,7 +178,7 @@ static void mark_taken(uint8_t sa) {
 static bool is_free(uint8_t sa) {
   uint8_t n = (uint8_t)(sa - FIRST_SA), ch;
   if ((bus.taken[n >> 3] & (uint8_t)(1U << (n & 7U))) != 0U) return false;
-  for (ch = 0; ch < INLETS; ch++) {
+  for (ch = 0; ch < J1939_INLETS; ch++) {
     if (inlet[ch].state != J1939_NO_ADDRESS && inlet[ch].sa == sa) return false;
   }
   return true;
@@ -199,7 +211,7 @@ static uint8_t preferred_sa(uint8_t ch) { return (ch == 0U) ? (uint8_t)J1939_PRE
 static void claim_received(uint8_t source, const uint8_t *name, uint32_t now) {
   uint8_t ch;
   bool ours = false;
-  for (ch = 0; ch < INLETS && !ours; ch++) {
+  for (ch = 0; ch < J1939_INLETS && !ours; ch++) {
     inlet_t *p = &inlet[ch];
     int8_t order;
     if (p->state == J1939_NO_ADDRESS || p->sa != source) continue;
@@ -219,6 +231,14 @@ static void claim_received(uint8_t source, const uint8_t *name, uint32_t now) {
 
 /* ---- starting and stopping ------------------------------------------------------------------------------------------- */
 
+static bool supply_permitted(void) {
+  uint8_t ch;
+  for (ch = 0; ch < J1939_INLETS; ch++) {
+    if (inlet[ch].supply) return true;
+  }
+  return false;
+}
+
 static void start(bool by_frame, uint32_t now) {
   uint8_t ch, i;
   bool retry = false;
@@ -228,13 +248,13 @@ static void start(bool by_frame, uint32_t now) {
   if (bus.sending) return;
   bus.sending = true;
   bus.alone = (bool)!by_frame;
-  for (ch = 0; ch < INLETS; ch++) {
+  for (ch = 0; ch < J1939_INLETS; ch++) {
     if (inlet[ch].state == J1939_NO_ADDRESS && !by_frame) retry = true;
   }
   if (retry) {                           /* the units that had taken every address may be gone */
     for (i = 0; i < SA_COUNT / 8U; i++) bus.taken[i] = 0;
   }
-  for (ch = 0; ch < INLETS; ch++) claim_from(&inlet[ch], preferred_sa(ch), now);   /* the addresses lost before are still marked: it finds the last one again */
+  for (ch = 0; ch < J1939_INLETS; ch++) claim_from(&inlet[ch], preferred_sa(ch), now);   /* the addresses lost before are still marked: it finds the last one again */
 }
 
 static void stop(void) {
@@ -244,7 +264,7 @@ static void stop(void) {
   bus.alone = false;
   bus.backing_off = false;
   for (i = 0; i < REFUSAL_PLACES; i++) refusal[i].due = false;
-  for (ch = 0; ch < INLETS; ch++) {
+  for (ch = 0; ch < J1939_INLETS; ch++) {
     inlet[ch].claim_due = false;
     for (i = 0; i < REQUEST_PLACES; i++) {
       if (inlet[ch].request[i].state == J1939_REQUEST_WAITING) inlet[ch].request[i].state = J1939_REQUEST_NO_ANSWER;
@@ -265,7 +285,7 @@ static void heard(uint32_t now) {
   bus.limit_from = now;
   if (!bus.repeat_claims) return;
   bus.repeat_claims = false;
-  for (ch = 0; ch < INLETS; ch++) {
+  for (ch = 0; ch < J1939_INLETS; ch++) {
     if (inlet[ch].state != J1939_NO_ADDRESS) inlet[ch].claim_due = true;
   }
 }
@@ -274,7 +294,7 @@ static bool is_for(const inlet_t *p, uint8_t dest) {
   return (bool)(dest == J1939_TO_ALL || (dest == p->sa && (p->state == J1939_HOLDING || p->state == J1939_CLAIMED)));
 }
 
-static void refuse(uint8_t ch, uint32_t pgn, uint8_t requester, uint32_t now) {
+static void refuse(uint8_t ch, uint32_t pgn, uint8_t to, uint32_t now) {
   uint8_t i;
   for (i = 0; i < REFUSAL_PLACES; i++) {
     refusal_t *r = &refusal[i];
@@ -282,10 +302,10 @@ static void refuse(uint8_t ch, uint32_t pgn, uint8_t requester, uint32_t now) {
     r->pgn = pgn;
     r->since = now;
     r->ch = ch;
-    r->requester = requester;
+    r->to = to;
     r->due = true;
     return;
-  }                               /* no place: the requester gets no answer and asks again */
+  }                               /* no place: the other unit gets no answer and tries again */
 }
 
 static void request_received(uint8_t ch, uint32_t pgn, uint8_t requester, uint8_t dest, uint32_t now) {
@@ -294,7 +314,7 @@ static void request_received(uint8_t ch, uint32_t pgn, uint8_t requester, uint8_
     if (p->state != J1939_NO_ADDRESS) p->claim_due = true;
     else if (!p->claim_due) say_no_address(p, now);
   } else if (p->state == J1939_CLAIMED) {
-    if (!j1939_tx_requested(ch, pgn, requester, now) && dest != J1939_TO_ALL) refuse(ch, pgn, requester, now);
+    if (!j1939_tx_requested(ch, pgn, requester) && dest != J1939_TO_ALL) refuse(ch, pgn, requester, now);
   }
 }
 
@@ -328,7 +348,7 @@ void j1939_net_frame(const hal_can_frame_t *f, uint32_t now) {
     if (id.dest == J1939_TO_ALL && len == J1939_NAME_BYTES) claim_received(id.source, f->data, now);
     return;
   }
-  for (ch = 0; ch < INLETS; ch++) {
+  for (ch = 0; ch < J1939_INLETS; ch++) {
     if (!is_for(&inlet[ch], id.dest)) continue;
     switch (id.pgn) {
       case PGN_REQUEST:
@@ -353,11 +373,10 @@ static void note_acknowledged(const hal_can_status_t *st, uint32_t now) {
   uint16_t sent = (uint16_t)(st->tx - bus.tx_seen);
   bus.tx_seen = st->tx;
   if (sent == 0U || !bus.sending) return;
-  if (bus.alone) {
-    bus.alone = false;
-    bus.limit_from = now;
-  }
+  if (bus.alone || supply_permitted()) bus.limit_from = now;
+  bus.alone = false;
   bus.waiting = (sent >= bus.waiting) ? 0U : (uint8_t)(bus.waiting - sent);
+  if (bus.waiting == 0U) bus.messages = false;
   if (bus.waiting == 0U && bus.claim_ch != NO_INLET) {
     inlet_t *p = &inlet[bus.claim_ch];
     bus.claim_ch = NO_INLET;
@@ -376,7 +395,7 @@ static void note_bus_off(const hal_can_status_t *st, uint32_t now) {
   bus.bus_off_seen = st->bus_off;
   if (!bus.sending) return;
   back_off(now);
-  for (ch = 0; ch < INLETS; ch++) {
+  for (ch = 0; ch < J1939_INLETS; ch++) {
     if (inlet[ch].state == J1939_NO_ADDRESS) continue;
     inlet[ch].state = J1939_CLAIMING;
     inlet[ch].claim_due = true;
@@ -392,8 +411,9 @@ static void run_timers(uint32_t now) {
     return;
   }
   if (bus.claim_ch != NO_INLET && passed(now, bus.claim_since, CLAIM_OFFER)) back_off(now);
+  if (bus.messages && passed(now, bus.messages_since, MESSAGE_WAIT)) drop_waiting();
   if (bus.backing_off && passed(now, bus.back_off_since, (uint32_t)bus.back_off + 1U)) bus.backing_off = false;
-  for (ch = 0; ch < INLETS; ch++) {
+  for (ch = 0; ch < J1939_INLETS; ch++) {
     if (inlet[ch].state == J1939_HOLDING && passed(now, inlet[ch].since, CLAIM_HOLD)) inlet[ch].state = J1939_CLAIMED;
   }
 }
@@ -401,7 +421,7 @@ static void run_timers(uint32_t now) {
 static void send_claim(uint32_t now) {
   uint8_t ch;
   if (bus.claim_ch != NO_INLET || bus.backing_off) return;
-  for (ch = 0; ch < INLETS; ch++) {
+  for (ch = 0; ch < J1939_INLETS; ch++) {
     inlet_t *p = &inlet[ch];
     if (!p->claim_due || (p->state == J1939_NO_ADDRESS && !passed(now, p->since, p->wait))) continue;
     if (!hand_over(j1939_id_build(NET_PRIORITY, PGN_ADDRESS_CLAIM, J1939_TO_ALL, j1939_net_address(ch)), p->name, J1939_NAME_BYTES)) return;
@@ -412,15 +432,17 @@ static void send_claim(uint32_t now) {
   }
 }
 
+static bool send_refusal(const refusal_t *r) {
+  uint8_t data[8] = { REFUSED, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0 };
+  j1939_put24(data, 6, r->pgn);
+  data[4] = r->to;
+  return j1939_net_send(r->ch, NET_PRIORITY, PGN_ACKNOWLEDGMENT, J1939_TO_ALL, data);
+}
+
 static void send_refusals(uint32_t now) {
   uint8_t i;
   for (i = 0; i < REFUSAL_PLACES; i++) {
-    refusal_t *r = &refusal[i];
-    uint8_t data[8] = { REFUSED, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0 };
-    if (!r->due) continue;
-    data[4] = r->requester;
-    j1939_put24(data, 6, r->pgn);
-    if (passed(now, r->since, ANSWER_TIME) || j1939_net_send(r->ch, NET_PRIORITY, PGN_ACKNOWLEDGMENT, J1939_TO_ALL, data)) r->due = false;
+    if (refusal[i].due && (passed(now, refusal[i].since, ANSWER_TIME) || send_refusal(&refusal[i]))) refusal[i].due = false;
   }
 }
 
@@ -434,7 +456,7 @@ static void send_requests(uint8_t ch, uint32_t now) {
       r->state = J1939_REQUEST_NO_ANSWER;
     } else if (p->state == J1939_CLAIMED) {
       j1939_put24(data, 1, r->pgn);
-      if (!hand_over(j1939_id_build(NET_PRIORITY, PGN_REQUEST, r->dest, p->sa), data, 3)) return;
+      if (!hand_over_message(j1939_id_build(NET_PRIORITY, PGN_REQUEST, r->dest, p->sa), data, 3)) return;
       r->tries++;
       r->since = now;
     }
@@ -449,16 +471,20 @@ bool j1939_net_init(uint32_t identity, bool product_reads, uint32_t now) {
   bus.sending = false;
   bus.alone = false;
   bus.waiting = 0;
+  bus.messages = false;
+  bus.room = false;
+  bus.lost = false;
   bus.claim_ch = NO_INLET;
   bus.backing_off = false;
   for (i = 0; i < SA_COUNT / 8U; i++) bus.taken[i] = 0;
   for (i = 0; i < REFUSAL_PLACES; i++) refusal[i].due = false;
-  for (ch = 0; ch < INLETS; ch++) {
+  for (ch = 0; ch < J1939_INLETS; ch++) {
     j1939_name_build(inlet[ch].name, J1939_MANUFACTURER_CODE, identity, ch);
     inlet[ch].state = J1939_NO_ADDRESS;
     inlet[ch].sa = J1939_NO_SA;
     inlet[ch].claim_due = false;
     inlet[ch].connector = false;
+    inlet[ch].supply = false;
     for (i = 0; i < REQUEST_PLACES; i++) inlet[ch].request[i].state = J1939_REQUEST_NONE;
   }
   seed_random();
@@ -476,38 +502,49 @@ void j1939_net_step(uint32_t now) {
   hal_can_frame_t f;
   uint8_t ch, n;
   if (!bus.open) return;
+  bus.pass_at = now;
   hal_can_status_get(CAN, &st);
   note_acknowledged(&st, now);
   note_bus_off(&st, now);
   for (n = 0; n < FRAMES_PER_PASS && !bus.product_reads && hal_can_receive(CAN, &f); n++) j1939_net_frame(&f, now);
   if (bus.sending) run_timers(now);
   if (bus.sending) {                     /* also while the controller is bus-off: what it is given then waits for the recovery */
+    bus.room = (bool)(bus.waiting == 0U);
     send_claim(now);
     if (!bus.alone) {
       send_refusals(now);
-      for (ch = 0; ch < INLETS; ch++) send_requests(ch, now);
+      for (ch = 0; ch < J1939_INLETS; ch++) send_requests(ch, now);
     }
   }
-  for (ch = 0; ch < INLETS; ch++) j1939_rx_tick(ch, now);
+  for (ch = 0; ch < J1939_INLETS; ch++) j1939_rx_tick(ch, now);
 }
 
 void j1939_net_connector(uint8_t ch, bool present, uint32_t now) {
-  if (ch >= INLETS) return;
+  if (ch >= J1939_INLETS) return;
   if (present && !inlet[ch].connector) start(false, now);
   inlet[ch].connector = present;
+}
+
+void j1939_net_supply(uint8_t ch, bool permitted, uint32_t now) {
+  bool before;
+  if (ch >= J1939_INLETS) return;
+  before = inlet[ch].supply;
+  inlet[ch].supply = permitted;
+  if (permitted && !before) start(false, now);
+  if (before && !supply_permitted() && !bus.alone) bus.limit_from = now;   /* a limit of 0 A has to go out for a while yet */
 }
 
 void j1939_net_start(uint32_t now) { start(false, now); }
 
 bool j1939_net_send(uint8_t ch, uint8_t priority, uint32_t pgn, uint8_t dest, const uint8_t data[8]) {
-  if (ch >= INLETS || !bus.sending || bus.alone || inlet[ch].state != J1939_CLAIMED) return false;
-  return hand_over(j1939_id_build(priority, pgn, dest, inlet[ch].sa), data, 8);
+  if (!j1939_net_ready(ch)) return false;
+  return hand_over_message(j1939_id_build(priority, pgn, dest, inlet[ch].sa), data, 8);
 }
 
 bool j1939_net_request(uint8_t ch, uint32_t pgn, uint8_t dest) {
   uint8_t i;
   request_t *place = 0;
-  if (ch >= INLETS || !bus.sending) return false;
+  if (ch >= J1939_INLETS || !bus.sending) return false;
   for (i = 0; i < REQUEST_PLACES; i++) {
     request_t *r = &inlet[ch].request[i];
     if (r->state != J1939_REQUEST_NONE && r->pgn == pgn) {     /* the same request again: its own place, or no second one while it waits */
@@ -527,7 +564,7 @@ bool j1939_net_request(uint8_t ch, uint32_t pgn, uint8_t dest) {
 
 j1939_request_state_t j1939_net_request_state(uint8_t ch, uint32_t pgn) {
   uint8_t i;
-  if (ch >= INLETS) return J1939_REQUEST_NONE;
+  if (ch >= J1939_INLETS) return J1939_REQUEST_NONE;
   for (i = 0; i < REQUEST_PLACES; i++) {
     const request_t *r = &inlet[ch].request[i];
     if (r->state != J1939_REQUEST_NONE && r->pgn == pgn) return (j1939_request_state_t)r->state;
@@ -535,10 +572,32 @@ j1939_request_state_t j1939_net_request_state(uint8_t ch, uint32_t pgn) {
   return J1939_REQUEST_NONE;
 }
 
+void j1939_net_request_end(uint8_t ch, uint32_t pgn) {
+  uint8_t i;
+  if (ch >= J1939_INLETS) return;
+  for (i = 0; i < REQUEST_PLACES; i++) {
+    if (inlet[ch].request[i].pgn == pgn) inlet[ch].request[i].state = J1939_REQUEST_NONE;
+  }
+}
+
+void j1939_net_take_back(void) {
+  if (!bus.messages) return;
+  drop_waiting();
+  bus.room = true;
+}
+
+bool j1939_net_lost(void) {
+  bool lost = bus.lost;
+  bus.lost = false;
+  return lost;
+}
+
 bool j1939_net_sending(void) { return bus.sending; }
+
+bool j1939_net_ready(uint8_t ch) { return (bool)(ch < J1939_INLETS && bus.sending && !bus.alone && inlet[ch].state == J1939_CLAIMED); }
 
 bool j1939_net_alone(void) { return bus.alone; }
 
-j1939_address_state_t j1939_net_address_state(uint8_t ch) { return (ch < INLETS) ? (j1939_address_state_t)inlet[ch].state : J1939_NO_ADDRESS; }
+j1939_address_state_t j1939_net_address_state(uint8_t ch) { return (ch < J1939_INLETS) ? (j1939_address_state_t)inlet[ch].state : J1939_NO_ADDRESS; }
 
-uint8_t j1939_net_address(uint8_t ch) { return (ch < INLETS && inlet[ch].state != J1939_NO_ADDRESS) ? inlet[ch].sa : (uint8_t)J1939_NO_SA; }
+uint8_t j1939_net_address(uint8_t ch) { return (ch < J1939_INLETS && inlet[ch].state != J1939_NO_ADDRESS) ? inlet[ch].sa : (uint8_t)J1939_NO_SA; }

@@ -256,8 +256,6 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
 #define J1939_CHANNEL_A_INVERTER_ID 0x49u
 #define J1939_CHANNEL_B_INVERTER_ID 0x50u
 
-#define J1939_ECU_ID 0x49u
-
 #ifdef J1939_ENABLE
   #ifndef EV_CONFIG
     #error "J1939_ENABLE is for the EV role only: the SE has no CAN interface"
@@ -294,6 +292,15 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
   #endif
   #if (J1939_PREFERRED_SA_A < 128) || (J1939_PREFERRED_SA_A > 247) || (J1939_PREFERRED_SA_B < 128) || (J1939_PREFERRED_SA_B > 247) || (J1939_PREFERRED_SA_A == J1939_PREFERRED_SA_B)
     #error "J1939_PREFERRED_SA_A and _B are two different addresses from 128 to 247 (J1939-81: the range a unit may choose from)"
+  #endif
+  #ifndef J1939_CONTROLLER_SA
+  #define J1939_CONTROLLER_SA 73                        /* the address of the vehicle's charging controller */
+  #endif
+  #if (J1939_CONTROLLER_SA < 0) || (J1939_CONTROLLER_SA > 253)
+    #error "J1939_CONTROLLER_SA is the address of one unit: 0 to 253"
+  #endif
+  #ifndef J1939_SEND_ENERGY_SOURCE
+  #define J1939_SEND_ENERGY_SOURCE 1                    /* 0: a controller of the vehicle's own sends the energy source (SPN 7890), and the inlet must not */
   #endif
 #endif
 /*J1939>*/

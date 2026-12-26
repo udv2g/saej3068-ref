@@ -37,6 +37,7 @@ extern int can_bus_logged;
 void can_bus_reset(void);
 void can_bus_run(uint32_t us);
 uint64_t can_bus_now_us(void);
+void can_bus_log_clear(void);                                  /* for a long run that looks at the log as it goes */
 
 /* the controller of a node: what hal_can.h asks for */
 bool can_bus_open(int node, uint32_t bit_rate, const hal_can_filter_t *filters, uint8_t count);

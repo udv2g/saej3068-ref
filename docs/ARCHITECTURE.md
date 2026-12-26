@@ -367,20 +367,36 @@ and compile, but the generated LIN configuration's second interface is inert (`i
 ## The vehicle's CAN bus (J1939)
 
 An optional interface between the EV and the vehicle's controllers, off by default (`J1939_ENABLE`,
-[CONFIGURATION.md](CONFIGURATION.md#the-vehicles-can-bus-j1939)). **It is unfinished**: there is no CAN driver in either port, no firmware build
-compiles it, and it has run on a CAN bus in software only. `lincp/` does not know it: `tests/test_seam_structure.py` checks that no file of `lincp/`
-names a CAN function, and `tests/test_j1939_build.py` that without the option every object is the same byte for byte.
+[CONFIGURATION.md](CONFIGURATION.md#the-vehicles-can-bus-j1939)). **It is unfinished**: it sends the inlet's messages, but uses none of the vehicle's. There is no CAN driver in either port, no firmware build compiles it, and it has run on a CAN bus
+in software only. The EV's status it reads through `lincp_vehicle.h`. `lincp/` does not know it: `tests/test_seam_structure.py` checks that no file of
+`lincp/` names a CAN function, and `tests/test_j1939_build.py` that without the option every object is the same byte for byte.
 
 | File | What it does |
 |---|---|
 | `lincp/include/hal_can.h` | the optional third part of the seam: the CAN controllers and their transceivers, for any use of CAN ([HAL.md](HAL.md#the-can-controllers-hal_canh)) |
+| `j1939/j1939.h` | the two calls a port or product makes: `j1939_init()` once, `j1939_step()` in every pass of the main loop |
 | `j1939/j1939_codec.c` | conversions without state: identifiers, the NAME, received numbers with their error and reserved ranges, currents, voltage, frequency |
 | `j1939/j1939_net.c` | each inlet as a unit on the bus: address claim (J1939-81), requests and refusals (J1939-21), and when to send at all |
-| `j1939/j1939_rx.h`, `j1939/j1939_tx.h` | the two sides that are not written yet: using the vehicle's messages, and sending the inlet's. `j1939_rx_stub.c` and `j1939_tx_stub.c` stand in for them |
+| `j1939/j1939_tx.c` | the messages sent, from the status of the inlet |
+| `j1939/j1939_rx.h` | using the vehicle's messages: not written yet. `j1939/j1939_rx_stub.c` stands in for it |
 
-`j1939_net_step()` runs in the main loop, never in an interrupt routine. Every inlet has a NAME and an address of its own, and all share one
-controller, `J1939_CAN`. Frames with 11-bit identifiers are ignored; a product that wants them from the same bus reads the controller itself and passes the
-others on with `j1939_net_frame()`.
+Everything runs in the main loop, never in an interrupt routine. Every inlet has a NAME and an address of its own, and all share one controller, `J1939_CAN`.
+Frames with 11-bit identifiers are ignored; a product that wants them from the same bus reads the controller itself and passes the others on with
+`j1939_net_frame()`.
+
+**What it sends.** The numbers of messages (PGN) and fields (SPN) are those of SAE J1939DA, edition of 2022; later editions may add fields.
+
+| PGN | Content | When |
+|---|---|---|
+| 64213 | the current the vehicle may draw on L1, L2, L3 and N. **0 A, never "not available", whenever the supply is not permitted** | every 100 ms; a change at once, but at least 10 ms after the last |
+| 64214 | latch, override and lock of the inlet | every second |
+| 65238 | whether a connector is in the inlet | every second |
+| 32768 | which energy source there is, to the vehicle's charging controller. Its consent field says "not available" | every second; a change at once, but at least 100 ms after the last |
+| 64196 | nominal voltages and frequency | on request |
+
+Each of them also answers a request. Messages are not queued: what cannot be handed over is made again later from the values of then. One pass's messages wait
+in the controller at most; after 100 ms without an acknowledgment, or when a limit drops, they are taken back and made afresh, so that a vehicle that
+wakes up does not read an old, higher limit.
 
 **When it sends.** The inlet's controller may stay powered while the vehicle sleeps, so its frames have to wake the vehicle at a plug-in, and must not
 keep it awake afterwards:
@@ -390,9 +406,9 @@ stateDiagram-v2
     state "quiet: nothing is sent" as Quiet
     state "alone: only the address claim is on the bus" as Alone
     state "claimed for 250 ms, no message yet" as Hold
-    state "messages may be sent" as Up
+    state "messages are sent" as Up
     [*] --> Alone: power-up
-    Quiet --> Alone: plug-in, or the user or the station asks
+    Quiet --> Alone: plug-in, the supply is permitted, or the user or the station asks
     Quiet --> Hold: a frame from another unit, answered with the claim
     Alone --> Hold: another unit acknowledges the claim
     Alone --> Quiet: J1939_WAKE_TIME (60 s) without an answer
@@ -402,17 +418,19 @@ stateDiagram-v2
     Up --> Quiet: J1939_QUIET_TIME (60 s) without a frame from another unit
 ```
 
+* **While the supply is permitted, an acknowledged frame counts like a received one**: a charger that only listens keeps getting its limit. When the supply
+  ends, the 60 s begin, and the limit of 0 A goes out for that long.
 * A claim that nobody acknowledges is repeated by the controller itself. After 1 s it is taken back and offered again after a random 0 to 153 ms, because
   two units that claim one address at the same instant destroy each other's frame.
 * The first frame of another unit brings one more claim: that unit's software may not have run yet when its controller acknowledged the first one.
-* Nothing that waited is sent late: whatever is still in the controller is taken back when the address changes, after bus-off and at the end of sending.
 * With all 120 addresses taken, the inlet says so (from address 254) and from then on only receives and answers requests for its claim. A later plug-in
   or request to start, after a quiet time, tries again.
+* Two units of this kind on one bus hear each other, and so keep each other and the bus awake.
 
 ## What is not here
 
-* The vehicle-side J1939 (CAN) interface of the reference is not carried over. A new one is being written ([above](#the-vehicles-can-bus-j1939)); so
-  far it exchanges no data with the vehicle, and nothing in `lincp/` uses it.
+* The vehicle-side J1939 (CAN) interface of the reference is not carried over. A new one is being written ([above](#the-vehicles-can-bus-j1939)); it is
+  not connected to `lincp/` yet, and uses none of the vehicle's messages.
 * PWM charging (`PWM_CHARGE_ENABLE`) is a build option and off by default ([below](#pwm-charging) is what it does when it is on).
 * The EV measures no load current. The product can tell it (`lincp_ev_present_current_set()`); without that an ordinary stop waits 5 s before S2 opens.
 * J3068/2 power control and grid codes, and the SunSpec tunnel are not implemented

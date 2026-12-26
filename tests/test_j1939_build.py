@@ -81,10 +81,11 @@ class Options(unittest.TestCase):
         self.assertIn(text, r.stderr)
 
     def test_every_source_compiles_without_a_warning(self):
+        variants = [[], ["-DCH_A_ONLY"], ["-DJ1939_SEND_ENERGY_SOURCE=0"]]
         for f in sorted(os.listdir(os.path.join(ROOT, "j1939"))):
-            for channels in ([], ["-DCH_A_ONLY"]):
+            for options in variants:
                 if f.endswith(".c"):
-                    r = compile_net(ON + channels, "j1939/" + f)
+                    r = compile_net(ON + options, "j1939/" + f)
                     self.assertEqual((f, r.returncode, r.stderr), (f, 0, ""))
 
     def test_the_se_has_no_can_interface(self):
@@ -99,6 +100,7 @@ class Options(unittest.TestCase):
         for bad in (["-DJ1939_PREFERRED_SA_A=127"], ["-DJ1939_PREFERRED_SA_B=248"], ["-DJ1939_PREFERRED_SA_A=131"]):
             self.refused(ON + bad, "two different addresses from 128 to 247")
         self.refused(ON + ["-DJ1939_CAN=256"], "number of a CAN controller")
+        self.refused(ON + ["-DJ1939_CONTROLLER_SA=255"], "the address of one unit")
         self.refused(["-DEV_CONFIG"], "belongs to a build with J1939_ENABLE")
         self.assertEqual(compile_net(ON + ["-DJ1939_BIT_RATE=500000", "-DJ1939_PREFERRED_SA_A=247"]).returncode, 0)
 

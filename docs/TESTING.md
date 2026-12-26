@@ -37,7 +37,7 @@ Some tests compare with documents that cannot be distributed. Without them those
 | the standards' PDFs | `test_oracle_vs_pdf.py` | `J3068_202409.pdf`, `J3068_1_202312.pdf`, `J3068_2_202401.pdf`, `lin_spec_2.2A.pdf` in `std/`, or in the directory `J3068_STANDARDS_DIR` names; needs `pdftotext` |
 
 <!-- BEGIN GENERATED suite (tools/gen_docs.py): do not edit by hand -->
-The suite has 1381 tests. A tree with only the open LIN stack runs them all and skips 22: 11 need the S12G manual's text in std/; 4 need the S12XE manual's text in std/; 2 need the standards' PDFs; 1 needs the standards' text in std/ (it checks the requirement counts of docs/status.json against tools/req_gaps.py); 4 repeat this project's record of each change made to the layer, which is kept with the project's working files. Measured on a clean clone on 2026-12-25.
+The suite has 1404 tests. A tree with only the open LIN stack runs them all and skips 22: 11 need the S12G manual's text in std/; 4 need the S12XE manual's text in std/; 2 need the standards' PDFs; 1 needs the standards' text in std/ (it checks the requirement counts of docs/status.json against tools/req_gaps.py); 4 repeat this project's record of each change made to the layer, which is kept with the project's working files. Measured on a clean clone on 2026-12-25.
 <!-- END GENERATED suite -->
 
 The last four take each change made to the layer since the first reference implementation out again and require its fault to return; the record
@@ -57,6 +57,7 @@ taken out again by public variants instead (`VARIANTS` in `tests/test_pair_bench
 | `test_paged_crc.py` | the CRC routine of the paged exchanges (`lincp/src/paged_crc.c`), compiled alone: the worked example of J3068/1 7.3.1.2, and cycles of 1 to 250 random pages against Python's `zlib.crc32` | a C compiler | no C compiler |
 | `test_j1939_codec.py` | the conversions of `j1939/j1939_codec.c` against typed values and against the rules written again in Python, over every 8-bit and 16-bit input; the same source evaluated by the compiler for a target with a 16-bit int | a C compiler | no C compiler; the 16-bit check: no clang with such a target |
 | `test_j1939_net.py` | `j1939/j1939_net.c` on CAN buses in software (below): address claim, requests, when sending starts and stops, bus faults, the filters, 11-bit frames, a second controller beside it; each scenario also with the millisecond counter wrapping at seven moments | a C compiler | no C compiler |
+| `test_j1939_app.py` | the whole of `j1939/` on the same buses: the content, rate and order of the messages sent, stale limits, two inlets; random runs of four units with lost, late and repeated frames, bus-offs, full buffers and sleeping units, in which the rules are checked every millisecond | a C compiler | no C compiler |
 | `test_j1939_build.py` | the J1939 options: no warning, and an error for an SE build, a missing manufacturer code or a wrong value; that without `J1939_ENABLE` every `lincp/` object is the same byte for byte as without the option's code | a C compiler; the stack for the last | no C compiler, no stack |
 | `test_two_channels.py` | the information-code and version-list handlers on channel B as well as A (`tests/host/test_two_channels.c`): each channel keeps its own received lists, a page past the buffer is not stored, the node's own list goes out as it was set and cleared (random calls); and that the defects found on 2026-12-23 and 25, put back, are seen | the stack, a C compiler, `patch` | any of those missing |
 | `test_init_data_audit.py` | that no writable object of either role, the core included, has a non-zero initialiser (the S12G96 start-up has no copy-down) | the stack, a C compiler, `nm`, `patch` | any of those missing |
@@ -92,9 +93,10 @@ the transmit error counter with bus-off and recovery, three transmit buffers and
 frames, fill the transmit buffers, force bus-off, or let everybody sleep so that nobody acknowledges. Bit timing, stuff bits and the receive error counters are
 not in it.
 
-`tests/test_j1939_net.py` compiles `j1939/` several times, each copy with its functions renamed, so that several units share the bus. The scenarios are in
-`tests/j1939/test_j1939_net.c`. To run one by hand, build with `build()` of the test file, then `test_net NAME [CLOCK]`, where `CLOCK` is the units'
-millisecond counter at the start.
+`tests/test_j1939_net.py` and `tests/test_j1939_app.py` compile `j1939/` several times, each copy with its functions renamed, so that several units share the
+bus. The scenarios are in `tests/j1939/test_j1939_net.c` and `tests/j1939/test_j1939_app.c`, what they share in `tests/j1939/world.c`. To run one by hand, build
+with `build()` of `tests/test_j1939_net.py`, then `test_j1939_app NAME [CLOCK]`, where `CLOCK` is the units' millisecond counter at the start and, for
+`random_run`, also the seed. The status of `lincp_vehicle.h` is simulated.
 
 ## The pair bench
 

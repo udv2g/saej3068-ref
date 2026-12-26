@@ -10,7 +10,8 @@
   4. no dead seam      every function hal.h declares is called by lincp in at least one role
   5. the split         hal.h is hal_core.h + hal_j3068.h, each function in its half (since 2026-12-06)
   6. the role          every source gives the same code whether the role is on the command line or in config.h
-  7. the third part    hal_can.h, optional: lincp/ uses none of it, and j1939/ reaches the machine only through it and calls nothing of lincp/
+  7. the third part    hal_can.h, optional: lincp/ uses none of it, and j1939/ reaches the machine only through it and lincp/ only through
+                       lincp_vehicle.h
 Needs the host objects: tools/build_host.sh se && tools/build_host.sh ev (the test builds them when they are missing).
 """
 import os
@@ -224,7 +225,8 @@ class TestRoleInConfigH(unittest.TestCase):
 J1939 = os.path.join(ROOT, "j1939")
 HAL_CAN = {"hal_can_open", "hal_can_send", "hal_can_receive", "hal_can_abort", "hal_can_status_get", "hal_can_transceiver_set"}
 CAN_UNUSED = {"hal_can_transceiver_set"}      # hal_can_open() leaves the transceiver in its normal mode; nothing puts it into standby yet
-J1939_FROM_LINCP = {"hal_can.h", "config.h"}  # what j1939/ may include of lincp/
+J1939_FROM_LINCP = {"hal_can.h", "config.h", "lincp_vehicle.h"}  # what j1939/ may include of lincp/
+VEHICLE_DATA = re.compile(r"^lincp_ev_\w+$")   # the only functions of lincp/ it may call: those of lincp_vehicle.h
 
 
 def j1939_files():
@@ -259,7 +261,8 @@ class CanPart(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_j1939_symbols(self):
-        """Everything the objects of j1939/ need is another of them or a function of hal_can.h; the same with one inlet and with two."""
+        """Everything the objects of j1939/ need is another of them, a function of hal_can.h or one of lincp_vehicle.h; the same with one inlet and with two.
+        Only j1939_tx.c knows lincp_vehicle.h. No writable object has an initial value: the S12 start-ups have no copy-down."""
         for channels in ([], ["-DCH_A_ONLY"]):
             defined, undefined = set(), set()
             with tempfile.TemporaryDirectory() as tmp:
@@ -270,8 +273,12 @@ class CanPart(unittest.TestCase):
                         self.assertEqual(r.returncode, 0, r.stderr[-800:])
                         defined |= symbols(o, "-g") - symbols(o, "-u")
                         undefined |= symbols(o, "-u")
+                        if any(VEHICLE_DATA.match(x) for x in symbols(o, "-u")):
+                            self.assertIn(os.path.basename(path), ("j1939_tx.c",))
+                        lines = [x.split() for x in run(["nm", "-P", o]).stdout.splitlines()]
+                        self.assertEqual([x[0] for x in lines if len(x) > 1 and x[1] in "Dd" and not re.match(r"_?(ltmp|l_|\.L)", x[0])], [], path)
             needed = undefined - defined
-            self.assertEqual(sorted(x for x in needed - HAL_CAN if not re.match(r"^(mem(cpy|set)|__stack_chk\w*)$", x)), [])
+            self.assertEqual(sorted(x for x in needed - HAL_CAN if not VEHICLE_DATA.match(x) and not re.match(r"^(mem(cpy|set)|__stack_chk\w*)$", x)), [])
             self.assertEqual(HAL_CAN - needed, CAN_UNUSED, "functions of hal_can.h that nothing calls")
 
     def test_only_j1939_and_the_ports_include_it(self):

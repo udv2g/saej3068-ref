@@ -6,9 +6,13 @@
  * Every inlet of the build is a unit of its own, with its own NAME and address; they share one CAN controller,
  * number J1939_CAN of hal_can.h. Only frames with 29-bit identifiers count; all others are ignored.
  *
- * WHEN IT SENDS. Sending starts at power-up, at a plug-in, when the user or the station asks, and when a frame comes in. Until another unit has
- * acknowledged or sent a frame, the inlet is "alone": only the address claim is on the bus, to wake the vehicle's controllers, and after
- * J1939_WAKE_TIME it stops. Later it stops when no frame has come in for J1939_QUIET_TIME. No timer starts it again.
+ * WHEN IT SENDS. Sending starts at power-up, at a plug-in, when the supply becomes permitted, when the user or the station asks, and when a frame
+ * comes in. Until another unit has acknowledged or sent a frame, the inlet is "alone": only the address claim is on the bus, to wake the vehicle's
+ * controllers, and after J1939_WAKE_TIME it stops. Later it stops when no frame has come in for J1939_QUIET_TIME. While the supply is permitted an
+ * acknowledged frame counts as well, because a charger that only listens needs its current limit. No timer starts it again.
+ *
+ * WHAT WAITS IN THE CONTROLLER is one pass's worth of messages. New ones are taken only when the last have been acknowledged, and what has waited for
+ * 100 ms is taken back, so that no old value reaches a vehicle that wakes up.
  *
  * All functions belong to the main loop. `now` is a millisecond counter that may wrap. Nothing here calls lincp/.
  */
@@ -18,6 +22,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "hal_can.h"
+
+/* the inlets of the build, numbered from 0; `ch` below is that number */
+#ifdef CH_A_ONLY
+#define J1939_INLETS 1U
+#else
+#define J1939_INLETS 2U
+#endif
 
 /* The state of an inlet's address. Only J1939_CLAIMED allows messages. */
 typedef enum {
@@ -52,12 +63,17 @@ void j1939_net_frame(const hal_can_frame_t *f, uint32_t now);
 /* Whether proximity or the pilot shows a connector at inlet `ch`. Call it as often as you like: a connector that was not there before starts sending. */
 void j1939_net_connector(uint8_t ch, bool present, uint32_t now);
 
+/* Whether the vehicle may draw current at inlet `ch`. Call it as often as you like. When it becomes true, sending starts. While it is true at any
+   inlet, sending goes on for as long as frames are acknowledged; when that ends, the J1939_QUIET_TIME begins. */
+void j1939_net_supply(uint8_t ch, bool permitted, uint32_t now);
+
 /* The user asks to charge, or the station has woken the LIN link and the vehicle is silent: start sending. While sending is on already, its
    limit begins again. */
 void j1939_net_start(uint32_t now);
 
 /* Send 8 bytes from the address of inlet `ch`. `dest` counts only for a PGN that has a destination. False: not now (sending is off, the inlet has no
-   confirmed address, which is also so after bus-off, or no buffer is free); nothing is kept, so try again later with fresh values. */
+   confirmed address, which is also so after bus-off, earlier messages still wait, or no buffer is free); nothing is kept, so try again later with fresh
+   values. */
 bool j1939_net_send(uint8_t ch, uint8_t priority, uint32_t pgn, uint8_t dest, const uint8_t data[8]);
 
 /* Request `pgn` from `dest` (255: from all). At most three tries, 1.25 s apart. The answer goes to j1939_rx_frame(); this module only sees that it came.
@@ -65,7 +81,17 @@ bool j1939_net_send(uint8_t ch, uint8_t priority, uint32_t pgn, uint8_t dest, co
 bool j1939_net_request(uint8_t ch, uint32_t pgn, uint8_t dest);
 j1939_request_state_t j1939_net_request_state(uint8_t ch, uint32_t pgn);
 
+/* Forget a request; its state is J1939_REQUEST_NONE afterwards. */
+void j1939_net_request_end(uint8_t ch, uint32_t pgn);
+
+/* Take the waiting messages back, so that j1939_net_send() has room for a more important one. */
+void j1939_net_take_back(void);
+
+/* True once after messages have been taken back that were handed over before, for whatever reason: they have not been sent. */
+bool j1939_net_lost(void);
+
 bool j1939_net_sending(void);
+bool j1939_net_ready(uint8_t ch);           /* messages of this inlet may be sent */
 bool j1939_net_alone(void);                 /* sending, and nobody has answered yet: worth one console line, printed by the caller */
 j1939_address_state_t j1939_net_address_state(uint8_t ch);
 uint8_t j1939_net_address(uint8_t ch);      /* the address held or being claimed; 254 without one */

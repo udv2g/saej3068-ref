@@ -7,9 +7,11 @@
 #define J1939_UNIT_H
 
 #include "j1939_net.h"
+#include "lincp_vehicle.h"
 
 typedef struct {
   int inlets;
+  /* j1939_net_init and j1939_net_step in a unit built with UNIT_NET_ONLY, otherwise j1939_init and j1939_step */
   bool (*init)(uint32_t identity, bool product_reads, uint32_t now);
   void (*step)(uint32_t now);
   void (*connector)(uint8_t ch, bool present, uint32_t now);
@@ -31,14 +33,16 @@ typedef struct {
   void (*can_transceiver)(uint8_t can, bool on);
 } j1939_unit_t;
 
-/* 0 and 1 have one inlet, 2 has two, 3 has one and is built with the placeholders j1939_rx_stub.c and j1939_tx_stub.c, 4 has one and uses
-   controller 1 */
+/* 0 and 1 have one inlet, 2 has two. In the program for j1939_net.c, whose units are built with UNIT_NET_ONLY, 4 uses CAN controller 1. In the other one, 3
+   is built with the placeholder j1939_rx_stub.c, and 4 without the energy source, for a controller at 39. */
 #define UNITS 5
 extern const j1939_unit_t unit_0, unit_1, unit_2, unit_3, unit_4;
 
-/* what the hooks of the units call, but for unit 3 (test_j1939_net.c) */
+/* What the units call. UNIT_NET_ONLY: the hooks of j1939_net.c come here. Otherwise: received frames, and the functions of
+   lincp_vehicle.h. */
 void test_rx_frame(int unit, uint8_t ch, uint32_t pgn, uint8_t source, uint8_t dest, const uint8_t *data, uint8_t len);
 void test_rx_tick(int unit, uint8_t ch, uint32_t now);
-bool test_tx_requested(int unit, uint8_t ch, uint32_t pgn, uint8_t requester, uint32_t now);
+bool test_tx_requested(int unit, uint8_t ch, uint32_t pgn, uint8_t requester);
+void test_status_get(int unit, uint8_t ch, lincp_ev_status_t *out);
 
 #endif /* J1939_UNIT_H */
