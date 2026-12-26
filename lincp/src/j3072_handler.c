@@ -124,9 +124,12 @@ static uint8_t cert_pgs_to_read[2], cert_last_pg[2];
 /* The start-up clears RAM and has no copy-down (ports/s12g96/src/s12g96_reset.c): what the reference port gave these objects as
    initialisers is set here, once, by lincp_data_init(). The inverter's text is the port's (hal_identity_string()), padded with zeros
    as the reference's placeholders were; the times are the port's numbers (hal_certification_time()). */
+static bool cert_untouched[2];   /* nothing has touched the certification buffers and pages since they were cleared: a restart after a restart, as at a wake-up, has nothing to do here (docs/TIMING.md) */
+
 void j3072_data_init(void) {
   uint8_t ch;
   for (ch = 0; ch < 2; ch++) {
+    cert_untouched[ch] = FALSE;
     cert_pgs_to_read[ch] = 255;
     cert_last_pg[ch]     = 255;
   }
@@ -164,7 +167,23 @@ void clear_cert_rcv_buff(ev_cert_t *cert_rcv_buff)  {
 #endif
 
 
+static volatile uint8_t cert_to_tell[2];
+
+/* from the main loop */
+void tell_certification(void) {
+  uint8_t ch;
+  for (ch = 0; ch < 2U; ch++) {
+    if (!cert_to_tell[ch]) continue;
+    cert_to_tell[ch] = FALSE;
+    PrintConsoleString("====CERT COMPLETE!!!!===\r\n", 0);
+    return;
+  }
+}
+
 void j3072_init(uint8_t ch) {
+  if (cert_untouched[ch]) return;
+  cert_untouched[ch] = TRUE;
+  cert_to_tell[ch] = FALSE;
   se_j3072_status[ch] = CERT_INCOMPLETE;
   ev_j3072_status[ch] = CERT_INCOMPLETE;
   first_data[ch]= FALSE;
@@ -224,6 +243,7 @@ static void read_rm_page(uint8_t ch, uint8_t *bytes) {   /* the seven data bytes
 void on_j3072_frame_receipt(uint8_t ch)  {
   uint8_t bytes[7];
 
+  cert_untouched[ch] = FALSE;
   read_rm_page(ch, bytes);
   if (READ_RM_PAGE_NUMBER(ch) == 0)  {   //make sure we are always reading the status
     RM_J3072_STATUS(ch) = bytes[0];
@@ -244,7 +264,7 @@ void on_j3072_frame_receipt(uint8_t ch)  {
      status may be skipped on the wire when the other already shows complete or the SunSpec stage (the move happens in the same pass); never
      before the other shows one of the two. As a receiver this device accepts the SunSpec status in place of complete. */
   if (LC_J3072_STATUS(ch) == CERT_COMPLETE && (RM_J3072_STATUS(ch) == CERT_COMPLETE || RM_J3072_STATUS(ch) == SUNSPEC))  {
-    PrintConsoleString("====CERT COMPLETE!!!!===\r\n",0);
+    cert_to_tell[ch] = TRUE;   /* the main loop prints it */
     LC_J3072_STATUS(ch) = SUNSPEC;
     first_data[ch] = TRUE;
   }
@@ -259,6 +279,7 @@ void on_j3072_frame_receipt(uint8_t ch)  {
 void on_j3072_frame_xmit(uint8_t ch) {
   void* temp_ptr;
 
+  cert_untouched[ch] = FALSE;
   if (LC_J3072_STATUS(ch) == CERT_INCOMPLETE || LC_J3072_STATUS(ch) == CERT_COMPLETE) {
     if (xmit_pgs_indx[ch] == NUM_CERT_PGS2SND-1U+CRC_PGS2SND)  {
       xmit_pgs_indx[ch] = 0;

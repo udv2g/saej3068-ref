@@ -303,7 +303,9 @@ EV_SURE_OF_ITSELF = ("src/lin-cp.c", "!fault_shown[ch]) {\n    schedule_if_unsch
 SE_RETURNS_ONLY_WITH_COMPLETE = ("src/lin-cp.c", "(EvStatusVer[ch] == Incomplete && !charging_fault_p(ch)) ? EvCommVer[ch] : NotAvail_8bit;", "NotAvail_8bit;")
 VARIANTS = [
     ("a_late_page_moves_the_new_exchange_on", [("src/lin-cp.c", "    if (SchedulePicker[ch] == RunOp) on_id_frame_xmit(ch);", "    on_id_frame_xmit(ch);")], "first_pages_after_a_restart", (0,), ("fail", "without its control page")),
+    ("the_pages_of_the_old_exchange_stay", [("src/lin-cp.c", "  if (!pages_wait[ch]) return;", "  return;")], "first_pages_after_a_restart", (0,), ("fail", "without its control page")),
     ("old_responses_count_in_the_new_sequence", [("src/lin-cp.c", "    bool in_op = (bool)(SchedulePicker[ch] == RunOp);", "    bool in_op = TRUE;")], "old_responses_after_a_restart", (), ("fail", "10.7.2.2")),
+    ("the_tick_prints_the_identity", [("src/ids_handler.c", "    ids_to_tell[ch][TELL_COMPLETE] = TRUE;", '    PrintConsoleString("====ID COMPLETE!!!!===\\r\\n", 0);')], "session", (), ("fail", "the main loop prints the identity")),
     ("tver_ends_a_selection_that_has_succeeded", [("src/lin-cp.c", "  if (SeStatusVer[A] == Complete) return 0;", "  ")], "choice_at_tver", (), ("fail", "9.5.2.4")),
     ("ev_with_version_1_order_charges", [EV_V1_ORDER], "session", (), ("pass", None)),
     ("ev_with_version_1_order_se_starts_over", [EV_V1_ORDER], "cp_0_for_a_second", (130000,), ("pass", None)),

@@ -104,9 +104,12 @@ static uint8_t id_pgs_to_read[2], id_last_pg[2], data_pgs_to_read[2], data_last_
 /* The start-up clears RAM and has no copy-down (ports/s12g96/src/s12g96_reset.c): what the reference port gave these objects as
    initialisers is set here, once, by lincp_data_init(). The identity strings are the port's (hal_identity_string()): padded with 0xFF
    up to the terminating NUL, which is how the reference's placeholder strings were laid out. */
+static bool ids_untouched[2];   /* nothing has touched the identity buffers and pages since they were cleared: a restart after a restart, as at a wake-up, has nothing to do here (docs/TIMING.md) */
+
 void ids_data_init(void) {
   uint8_t ch;
   for (ch = 0; ch < 2; ch++) {
+    ids_untouched[ch] = FALSE;
     id_pgs_to_read[ch]   = 255;
     id_last_pg[ch]       = 255;
     data_pgs_to_read[ch] = 255;
@@ -162,7 +165,16 @@ void clear_data_rcv_buff(ev_data_t * _FAR_ data_rcv_buff)  {
 #endif
 
 
+/* what the main loop has to print. A byte for each line: the tick sets it and the main loop clears it, each with one write */
+enum { TELL_NUMBER, TELL_MAKER, TELL_COMPLETE, TELL_LINES };
+static volatile uint8_t ids_to_tell[2][TELL_LINES];
+
 void ids_init(uint8_t ch) {
+  if (ids_untouched[ch]) return;
+  ids_untouched[ch] = TRUE;
+  ids_to_tell[ch][TELL_NUMBER] = FALSE;
+  ids_to_tell[ch][TELL_MAKER] = FALSE;
+  ids_to_tell[ch][TELL_COMPLETE] = FALSE;
   se_id_status[ch] = ID_INCOMPLETE;
   ev_id_status[ch] = ID_INCOMPLETE;
   first_data[ch]= FALSE;
@@ -236,9 +248,55 @@ static void read_rm_page(uint8_t ch, uint8_t *bytes) {   /* the seven data bytes
 #endif
 }
 
+/* From the main loop: prints what the exchange has brought, a line in each pass. A flag is cleared before its line is printed. A restart in between empties the buffer (its strings end at once) and
+   clears the flags */
+void tell_identity(void) {
+  uint8_t ch, line;
+#ifdef CH_A_ONLY
+  for (ch = 0; ch < 1U; ch++) {
+#else
+  for (ch = 0; ch < 2U; ch++) {
+#endif
+    for (line = 0; line < TELL_LINES; line++) {
+      if (!ids_to_tell[ch][line]) continue;
+      ids_to_tell[ch][line] = FALSE;
+      if (line == TELL_COMPLETE) {
+        PrintConsoleString("====ID COMPLETE!!!!===\r\n", 0);
+        return;
+      }
+#ifdef EV_CONFIG
+      if (line == TELL_NUMBER) {
+        PrintConsoleString("---Serial:", 0);
+        PrintConsoleFarString((signed char * _FAR_)((inact_ids_rcv[ch]->s).SeSerialNum), 0);
+      } else {
+        PrintConsoleString("---Manu:", 0);
+        PrintConsoleFarString((signed char * _FAR_)((inact_ids_rcv[ch]->s).SeManufacturer), 0);
+        PrintConsoleString(", Firmware:", 0);
+        PrintConsoleFarString((signed char * _FAR_)((inact_ids_rcv[ch]->s).SeFirmwareRevision), 0);
+      }
+#else
+      if (line == TELL_NUMBER) {
+        PrintConsoleString("---VIN:", 0);
+        PrintConsoleFarString((inact_ids_rcv[ch]->s).EvVIN, 0);
+        PrintConsoleString(", Veh:", 0);
+        PrintConsoleFarString((inact_ids_rcv[ch]->s).EvVehicleName, 0);
+      } else {
+        PrintConsoleString("---Manu:", 0);
+        PrintConsoleFarString((inact_ids_rcv[ch]->s).EvManufacturer, 0);
+        PrintConsoleString(", Firmware:", 0);
+        PrintConsoleFarString((inact_ids_rcv[ch]->s).EvFirmwareRevision, 0);
+      }
+#endif
+      PrintConsoleString("\r\n", 0);
+      return;
+    }
+  }
+}
+
 void on_id_frame_receipt(uint8_t ch)  {
   uint8_t bytes[7];
 
+  ids_untouched[ch] = FALSE;
   read_rm_page(ch, bytes);
   if (READ_RM_PAGE_NUMBER(ch) == 0)  {   //make sure we are always reading the status
     RM_ID_STATUS(ch) = bytes[0];
@@ -247,26 +305,8 @@ void on_id_frame_receipt(uint8_t ch)  {
 
   if (LC_ID_STATUS(ch) == ID_INCOMPLETE && id_parse(ch)) {
     LC_ID_STATUS(ch) = ID_COMPLETE;
-
-#ifdef EV_CONFIG
-    PrintConsoleString("---Serial:", 0);
-    PrintConsoleFarString((signed char * _FAR_)((inact_ids_rcv[ch]->s).SeSerialNum), 0);
-    PrintConsoleString("\r\n---Manu:",0);
-    PrintConsoleFarString((signed char * _FAR_)((inact_ids_rcv[ch]->s).SeManufacturer),0);
-    PrintConsoleString(", Firmware:", 0);
-    PrintConsoleFarString((signed char * _FAR_)((inact_ids_rcv[ch]->s).SeFirmwareRevision), 0);
-    PrintConsoleString("\r\n", 0);
-#else
-    PrintConsoleString("---VIN:", 0);
-    PrintConsoleFarString((inact_ids_rcv[ch]->s).EvVIN, 0);
-    PrintConsoleString(", Veh:", 0);
-    PrintConsoleFarString((inact_ids_rcv[ch]->s).EvVehicleName, 0);
-    PrintConsoleString("\r\n---Manu:", 0);
-    PrintConsoleFarString((inact_ids_rcv[ch]->s).EvManufacturer, 0);
-    PrintConsoleString(", Firmware:", 0);
-    PrintConsoleFarString((inact_ids_rcv[ch]->s).EvFirmwareRevision, 0);
-    PrintConsoleString("\r\n", 0);
-#endif
+    ids_to_tell[ch][TELL_NUMBER] = TRUE;     /* the main loop prints it: a line of text is too long for the tick */
+    ids_to_tell[ch][TELL_MAKER] = TRUE;
   }
 
   /* J3068/1 7.2.3.1, 7.2.3.2 (both roles: LC_ is this device, RM_ the other). The stage moves on as fast as the clause allows (project decision, 2026-12-02):
@@ -277,7 +317,7 @@ void on_id_frame_receipt(uint8_t ch)  {
      - what is NOT allowed: going to DATA before the other device shows ID_COMPLETE or DATA (the other may still need this device's ID pages).
      As a receiver, this device therefore accepts RmIDStatus = DATA in place of ID_COMPLETE (the condition below), whatever the other did before. */
   if (LC_ID_STATUS(ch) == ID_COMPLETE && (RM_ID_STATUS(ch) == ID_COMPLETE || RM_ID_STATUS(ch) == DATA))  {
-    PrintConsoleString("====ID COMPLETE!!!!===\r\n",0);
+    ids_to_tell[ch][TELL_COMPLETE] = TRUE;
     LC_ID_STATUS(ch) = DATA;
     first_data[ch] = TRUE;
   }
@@ -292,6 +332,7 @@ void on_id_frame_receipt(uint8_t ch)  {
 void on_id_frame_xmit(uint8_t ch) {
   void * _FAR_ temp_ptr;
 
+  ids_untouched[ch] = FALSE;
   if (LC_ID_STATUS(ch) == ID_INCOMPLETE || LC_ID_STATUS(ch) == ID_COMPLETE) {
     if (xmit_pgs_indx[ch] == NUM_ID_PGS2SND-1U+CRC_PGS2SND)  {
       xmit_pgs_indx[ch] = 0;

@@ -92,39 +92,33 @@ included; the real tick's length has to be measured on the part. **Keep the tick
 driver's counters show whether it is: overruns (`ovr`) and merged ticks (`mg`) that grow during a soak mean it is too long
 ([CONSOLE.md](CONSOLE.md)).
 
-**How long the tick is.** `>D:A#` shows its longest run since the start (`tk`) and in Operation (`to`). Counted in the machine code of the S12G96 build of
-2026-12-24 (commit `249caa2`), with a model of the CPU's instructions and bus cycles, with the analog conversion taken as done at once:
+**How long the tick is.** Counted in the machine code of the S12G96 build of 2026-12-25 (with the page buffers cleared in the next tick), with a model of the CPU's instructions and bus cycles, with the
+analog conversion taken as done at once. The passes are those of a session of the pair bench, its frames replayed into the machine code at seven positions of the pass; other sessions may hold longer ones:
 
 | Tick | Bus cycles: SE, EV | at 24 MHz (S12G96) | at 48 MHz (XET256, taken as half) |
 |---|---|---|---|
-| nothing plugged in, median | 1 254, 2 138 | 52 µs, 89 µs | 26 µs, 45 µs |
-| Operation, a pass of the LIN-CP state machine, median | 6 826, 5 629 | 284 µs, 235 µs | 142 µs, 117 µs |
-| Operation, the longest without console text | 12 986, 9 592 | **541 µs**, 400 µs | 271 µs, 200 µs |
-| Operation, the longest: the other side's identity is complete and is printed (88 and 69 characters), once in a session | 24 517, 21 398 | **1 022 µs**, **892 µs** | **511 µs**, **446 µs** |
-| a restart of the control sequence; at the EV with the new version choice in the same pass | 33 751, 53 142 | **1 406 µs**, **2 214 µs** | **703 µs**, **1 107 µs** |
+| Operation, a pass of the LIN-CP state machine, median | 4 719, 3 760 | 197 µs, 157 µs | 98 µs, 78 µs |
+| Operation, the longest | 10 980, 8 747 | **458 µs**, 364 µs | 229 µs, 182 µs |
+| the longest before Operation, without a restart; at the SE after a reset of the EV | 16 147, 11 576 | **673 µs**, **482 µs** | 336 µs, 241 µs |
+| a restart of the control sequence because the other side was reset during charging; at the EV with the new version choice in the same pass, and the page buffers cleared in the next tick | 22 141, 20 954 | **923 µs**, **873 µs** | **461 µs**, **437 µs** |
+| a restart of the EV out of a session for another reason: the page buffers in the same tick | 24 020 | **1 001 µs** | **500 µs** |
+| a restart of the EV when no identity pages have come since the last one, as at a wake-up | 19 050 | **794 µs** | 397 µs |
 
-The passes in Operation are those of a session of the pair bench, its frames replayed into the machine code at seven positions of the pass; other sessions may hold longer ones. The bold numbers are over the budget. A tick of
-more than 1 ms delays the next one. The S12G96 has never run on a board.
+The bold numbers are over the budget. The LIN receiver holds one byte while it shifts in the next, so the driver has one byte time (0.52 ms at 19 200 bit/s) to fetch it. A tick that keeps the interrupts off for longer can lose a
+byte when it falls into a frame, and one of two byte times always does. A frame that is lost comes again within a cycle of the schedule, and at a restart the control sequence starts over anyway. The S12G96 has never run on a
+board.
 
-**Measured on the XET256**, on 2026-12-24 and 25, the same commit, with `>D:A#`:
+**Measured on the XET256** (`tk`, `to`), with the version before this one (commit `249caa2`), on 2026-12-24 and 25: in Operation up to 589 µs at the SE and 570 µs at the EV, when the other side's identity was printed in the tick; since the start
+863 µs at the SE, at a restart, and 1 356 µs at the EV, a restart and the version choice in one pass. The count of that version had given 511 and 446 µs, and 703 and 1 137 µs, so the measured ticks are up to 28 % longer than the counts, which are of the
+S12G96's machine code, halved for the XET256, and leave out the wait for the analog conversion. This does not show how exact they are for the S12G96: until somebody measures there, allow 30 % more.
 
-| Longest tick | SE | EV | counted (SE, EV) |
-|---|---|---|---|
-| in Operation, a session of 10 minutes between two version 2 nodes | 511 µs | 545 µs | 511 µs, 446 µs |
-| in Operation, the longest of all sessions, a night included | 589 µs | 570 µs | |
-| since the start | 863 µs, a restart | 1 356 µs, a restart and the version choice in one pass, when the SE was reset during charging; 1 032 µs when it falls asleep | 703 µs, 1 107 µs (a restart) |
-
-The measured ticks are up to 28 % longer than these counts. The counts are of the S12G96's machine code, halved for the XET256, and leave out the wait for the analog conversion. So this does not show how exact they are for the S12G96. Until
-somebody measures there, allow 30 % more.
-
-**What it costs.** In the night's 339 wake-ups the EV's receiver overran 27 times (8 %), each time by one byte; in 4 of these it counted a sync or PID error, too. After a wake-up by the EV charging began within 0.58 to 0.63 s, with and without an overrun:
-a frame that is lost comes again within a cycle of the schedule. In 2 hours of soak, in 300 stops without sleep and in the charging between them there was no overrun, and the SE had none at all. In the nine wake-ups before that night the EV had two, and two more when the SE was reset while the EV started. The cause is most likely the
-choice of the version. The EV makes it three times in a wake-up, and each time the tick takes about 0.6 ms. That length comes from a model fitted to the measured ticks; nobody has measured these ticks one by one. The next version is to
-shorten them.
+**What it cost, and what to expect.** With that version the EV lost a received byte in 27 of 339 wake-ups; charging began as fast as without a loss. The cause is most likely the choice of the version, three times in a wake-up, each time in a tick of about 0.6 ms (from a
+model fitted to the measured ticks; nobody has measured these ticks one by one). In this version that tick no longer prints and writes only the signals that change: 241 µs counted, and 397 µs together with the restart at a wake-up. A restart out of a session may take 0.5 to 0.65 ms on the part, about one byte time or a
+little more, so a byte can still be lost then. On a part nobody has measured this version yet ([Status](../README.md#status)).
 
 What takes the time:
 
-* **Writing a signal** to its frame: about 300 cycles for each frame that carries it. A restart writes 41 (SE) and 73 (EV) of them.
+* **Writing a signal** to its frame: about 300 cycles for each frame that carries it. So a signal is written only when its value changes (`LW` in `lin-cp.h`); a comparison takes about a tenth of that.
 * **The page buffers** at a restart: about 700 bytes at the SE and 850 at the EV.
 * **The CRC-32 of the paged exchanges** (J3068/1, J3068/2): 546 cycles for a page of 8 bytes, with a table of 256 entries (1 KB of flash) and no 32-bit shift; at most two pages in one tick on the pair bench.
 * **Console text:** about 150 cycles for each character. Changes in the other side's information codes are printed by the main loop, a line at a time; two full lists that differ make over 100 lines. In `many_code_changes` the pair bench has seen up to 88

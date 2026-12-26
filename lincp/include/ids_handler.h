@@ -17,6 +17,7 @@ void data_xmit(uint8_t ch, uint8_t page);
 void ids_init(uint8_t ch);
 void ids_data_init(void); /* the objects the reference port initialised statically; called by lincp_data_init() */
 void on_id_frame_receipt(uint8_t ch);
+void tell_identity(void);        /* from the main loop: prints the other side's identity, a line in each pass */
 void on_id_frame_xmit(uint8_t ch);
 
 void copy_buffer_data(uint8_t * _FAR_ source, uint8_t * _FAR_ destination, uint8_t size, bool string);

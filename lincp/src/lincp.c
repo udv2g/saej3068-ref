@@ -303,6 +303,14 @@ void lincp_tick(void) {
     DetermineLINCPState(B, continueOnLIN);
 #endif
   }
+#ifdef EV_CONFIG
+  else {
+    lin_cp_ev_pages(A);
+#ifndef CH_A_ONLY
+    lin_cp_ev_pages(B);
+#endif
+  }
+#endif
 
 #ifdef SE_CONFIG
   (void)l_sch_tick(LI0);
@@ -406,6 +414,11 @@ void lincp_main_step(void) {
     (void)ProcessFilters(NULL);
   }
 
+#ifdef EV_CONFIG
+  tell_version();
+#endif
+  tell_certification();
+  tell_identity();
   tell_info_code_changes();
 
 #ifdef CH_A_ONLY

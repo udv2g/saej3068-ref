@@ -12,6 +12,7 @@ void cert_xmit(uint8_t ch, uint8_t page);
 void j3072_init(uint8_t ch);
 void j3072_data_init(void); /* the objects the reference port initialised statically; called by lincp_data_init() */
 void on_j3072_frame_receipt(uint8_t ch);
+void tell_certification(void);   /* from the main loop: prints that the certification stage is complete */
 void on_j3072_frame_xmit(uint8_t ch);
 
 

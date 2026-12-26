@@ -28,6 +28,10 @@ bool lin_cp_in_operation(uint8_t ch);            /* schedule Op, as this side kn
 bool lin_cp_se_asleep_p(uint8_t ch);             /* SE: it goes to LIN sleep, or sleeps */
 bool lin_cp_se_may_use_pwm(uint8_t ch);          /* SE built with PWM: the EV has not answered on LIN in this control sequence */
 void lin_cp_ev_start_values(uint8_t ch);         /* EV: CP level 0, the control sequence is over */
+#ifdef EV_CONFIG
+void lin_cp_ev_pages(uint8_t ch);                /* EV, from the ticks without a pass of the state machine: clears the page buffers after a restart of the SE */
+void tell_version(void);                         /* EV, from the main loop: prints the version it has chosen */
+#endif
 void lin_cp_no_connection(uint8_t ch);  /* SE: CP level 12 measured, no connection session spans that reset */
 
 void PrintLinCPStatus(uint8_t ch);
@@ -36,7 +40,9 @@ void PrintLinCPStatus(uint8_t ch);
 #define LV(t,rw,it,v,a) t##_##rw##_##it##_##v(a)
 #define LF(tc,it,v) l_flg_##tc##_##it##_##v##_flag()
 #define LS(it,sch,a) l_sch_set(it,it##_##sch,a)
-#define LW(it,t,v,a) if (it) {LV(t,wr,LI1,v,a);} else {LV(t,wr,LI0,v,a);}
+/* Writes a signal to every frame that carries it, unless it has that value already: a write costs some 300 bus cycles for each frame, the comparison about 30, and a restart sets every signal (docs/TIMING.md).
+   So `a` is evaluated twice */
+#define LW(it,t,v,a) if (it) { if (LV(t,rd,LI1,v,EMPTY) != (t)(a)) {LV(t,wr,LI1,v,a);} } else { if (LV(t,rd,LI0,v,EMPTY) != (t)(a)) {LV(t,wr,LI0,v,a);} }
 #define LR(it,t,v) ( (it) ? LV(t,rd,LI1,v,EMPTY): LV(t,rd,LI0,v,EMPTY) )
 #define LFT(it,v) ( (it) ? LF(tst,LI1,v): LF(tst,LI0,v) )
 #define LFC(it,v) if (it) {LF(clr,LI1,v);} else {LF(clr,LI0,v);}

@@ -324,12 +324,12 @@ contactor was commanded and its command read on the console, but no current flow
 **2026-12-22**, commit `3c370c6`: the version 2 EV against another implementation's SE for 10 minutes; version 2 on both sides with a 2-hour soak: no reset, time-out, restart or LIN error. The console's return
 to the resident loader worked on both boards.
 
-**2026-12-24 and 25**, commit `249caa2`:
+**2026-12-24 and 25**, commit `249caa2`, the last one on a bench ([Status](../README.md#status)):
 
 | What | Result |
 |---|---|
 | version 2 EV with another implementation's SE; version 2 SE with another implementation's EV; version 2 on both | charging for 10 minutes each, no restart, no LIN error. Between the two version 2 nodes the certification and identification pages complete within 8 s; with the other implementation's SE they did not complete |
-| five stops at the EV | the contactor opens after 0.02 to 0.06 s: at once, not after a ramp of the current, which is the [known deviation](CONFORMANCE.md#known-deviations) |
+| five stops at the EV | the contactor opens after 0.02 to 0.06 s: at once, not after the current has ended, as that commit did it. The ordinary stop that waits for it came later |
 | five stops at the SE, and an offer of 0 A | the contactor opens after 7.2 to 7.3 s (6 s for the EV's current to end, then S2) |
 | the EV falls silent while charging | the contactor opens 2.0 s later; the SE starts over until the EV is back, then charging in 0.4 s |
 | either node falls silent in version selection, or as Initialization begins | charging 0.4 to 0.5 s after it is back |

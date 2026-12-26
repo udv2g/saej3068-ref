@@ -304,7 +304,7 @@ static uint8_t SeConnType[2];                             /* SeConnectionType re
 uint8_t lin_cp_se_connection_type(uint8_t ch) { return SeConnType[ch]; }
 uint8_t lin_cp_ev_connection_type(uint8_t ch) { (void)ch; return EV_CONNTP; }   /* the EV's own */
 
-void InitializeLINvariables(uint8_t ch) {
+static void init_signals(uint8_t ch) {
 #ifdef __HIWARE__
 #pragma MESSAGE DISABLE C2705
 #endif
@@ -371,7 +371,26 @@ void InitializeLINvariables(uint8_t ch) {
   /* for (i = 0; i < 5; i++) // Compiler says this is never used
   { SeSupportedVersion[i] == 255;
   } */
+}
 
+void InitializeLINvariables(uint8_t ch) {
+  init_signals(ch);
+  ids_init(ch);
+  j3072_init(ch);
+}
+
+/* The SE has started over. The same pass reads its SeVersionList and chooses the version; with the page buffers cleared, too, it was the EV's longest (docs/TIMING.md). So the
+   buffers wait for the next tick: schedule Ver asks for no page (J3068 Table 13), and no pass of the state machine comes before that tick. */
+static bool pages_wait[2];
+
+static void start_over_with_the_se(uint8_t ch) {
+  init_signals(ch);
+  pages_wait[ch] = TRUE;
+}
+
+void lin_cp_ev_pages(uint8_t ch) {
+  if (!pages_wait[ch]) return;
+  pages_wait[ch] = FALSE;
   ids_init(ch);
   j3072_init(ch);
 }
@@ -576,6 +595,23 @@ void lin_cp_ev_quiet(uint8_t ch) {
   InitializeLINvariables(ch);
 }
 
+static volatile uint8_t version_to_tell[2];
+
+/* from the main loop */
+void tell_version(void) {
+  uint8_t ch, version;
+  for (ch = 0; ch < 2U; ch++) {
+    if (!version_to_tell[ch]) continue;
+    version_to_tell[ch] = FALSE;
+    version = EvCommVer[ch];
+    if (version == NotAvail_8bit) continue;      /* a restart in between */
+    PrintConsoleString("Version Negotiation successful.  Chose Version: ", 0);
+    PrintConsoleHex(version);
+    PrintConsoleString("\r\n", 0);
+    return;
+  }
+}
+
 void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessage) {
 #ifdef __HIWARE__
 #pragma MESSAGE DISABLE C2705
@@ -604,7 +640,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
          J3068 9.4.1.3 (an exceptional situation of Section 10): every signal back to its start value, so the SE reads EvStatusInit = Incomplete and
          EvStatusOp = Deny_V in Ver (9.5.2.1, 8.3.17.2) */
       DetermineEvState(ch, BSC_TIMEOUT);
-      InitializeLINvariables(ch);
+      start_over_with_the_se(ch);
     }
     schedule_if_unscheduled(T_VER, version_timeout(ch), NULL);
     SeStatusVer[ch]           = LR(ch, l_u8, SeStatusVer_SeVersionList);
@@ -630,9 +666,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         EvStatusVer[ch] = Complete;
         LW(ch, l_u8, EvConnectionType, EV_CONNTP);  //Edition 3 of 3068 defines connection type in protocol version 2
         if (EvCommVer[ch] != PVER_PWM) DetermineEvState(ch, BSC_ESTABLISHED);   /* 9.5.4: with version 0 the SE stops LIN and offers PWM, and the pilot state machine follows the pilot */
-        PrintConsoleString("Version Negotiation successful.  Chose Version: ", 0); // Debug
-        PrintConsoleHex(EvCommVer[ch]);
-        PrintConsoleString("\r\n", 0);
+        version_to_tell[ch] = TRUE;   /* the main loop prints it */
         if (SeStatusVer[ch] == Complete) unschedule(version_timeout(ch));   /* 10.3.1.1: the selection is done when the SE has completed it too (or its Init frames come) */
         clear_info_codes_but_restarts(ch);  //clear anything that might be left over from previous connection
       }

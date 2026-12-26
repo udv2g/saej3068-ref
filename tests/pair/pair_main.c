@@ -304,10 +304,12 @@ static unsigned long when(char what, int value, unsigned long after_us) {
     return 0;
 }
 static unsigned long max_tick_print;   /* the most characters one tick of the SE has printed */
+static unsigned long max_tick_print_ev;   /* the same for the EV */
 static void node_tick(unsigned n) {
     unsigned long before = (unsigned long)nodes[n]->hal->console_len;
     nodes[n]->tick();
     if (n == SE_N && (unsigned long)nodes[n]->hal->console_len > before + max_tick_print) max_tick_print = (unsigned long)nodes[n]->hal->console_len - before;
+    if (n == EV_N && (unsigned long)nodes[n]->hal->console_len > before + max_tick_print_ev) max_tick_print_ev = (unsigned long)nodes[n]->hal->console_len - before;
 }
 
 static void step(void) {
@@ -587,7 +589,9 @@ static void sc_session(void) {
     bench_start(200);
     ok = run_to_charging(8000);
     CHECK(ok, "the SE did not close the contactor in the Op schedule within 8 s");
+    max_tick_print = max_tick_print_ev = 0;
     run_ms(6000);   /* the identification and certification pages come after charging has begun */
+    CHECK(max_tick_print == 0U && max_tick_print_ev == 0U, "a tick in Operation printed %lu (SE) and %lu (EV) characters; the main loop prints the identity", max_tick_print, max_tick_print_ev);
     CHECK(nodes[EV_N]->hal->ev_state[0] == 'C', "the EV presents state C (got %c)", nodes[EV_N]->hal->ev_state[0]);
     CHECK(strstr(nodes[EV_N]->hal->console, "Version Negotiation successful") != NULL, "the EV reports a successful version negotiation");
     CHECK(strstr(nodes[SE_N]->hal->console, "ID COMPLETE") != NULL && strstr(nodes[EV_N]->hal->console, "ID COMPLETE") != NULL, "both nodes complete the identification exchange");

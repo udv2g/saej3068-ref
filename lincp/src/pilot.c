@@ -1616,51 +1616,29 @@ uint8_t prox_safe_to_energize_filter_func(uint8_t prox_state) {
 #endif
 }
 
-uint8_t pilot_state_C_func(uint8_t pilot_state){
-    return (pilot_state == STATE_C); 
+/* How many of the last pilot samples show one of the levels that a table names. A table and a pointer, not a function called for each sample: the state machines ask several times in a tick (docs/TIMING.md) */
+#define LEVELS ((uint8_t)STATE_IL + 1U)
+/*                                          A  B  C  D  E  F  R  I  IL */
+static const uint8_t level_12[LEVELS]      = { 1, 0, 0, 0, 0, 0, 0, 0, 0 };
+static const uint8_t level_9[LEVELS]       = { 0, 1, 0, 0, 0, 0, 0, 0, 0 };
+static const uint8_t level_6[LEVELS]       = { 0, 0, 1, 0, 0, 0, 0, 0, 0 };
+static const uint8_t level_0[LEVELS]       = { 0, 0, 0, 0, 1, 0, 0, 0, 0 };   /* measured as 0 V */
+static const uint8_t below_level_6[LEVELS] = { 0, 0, 0, 1, 1, 0, 0, 0, 1 };
+
+static bool pilot_check(uint8_t ch, const uint8_t *levels, uint8_t threshold) {
+  const uint8_t *p = pilot_voltage_filter[ch].filter, *end = p + pilot_voltage_filter[ch].size;
+  uint8_t found = 0;
+  for (; p != end; p++) {
+    if (*p < LEVELS) found = (uint8_t)(found + levels[*p]);
+  }
+  return (bool)(found >= threshold);
 }
 
-#ifdef __HIWARE__
-#pragma INLINE
-#endif
-bool pilot_check_state_C(uint8_t ch, uint8_t threshold) {
-  return filter_check_for_val(&pilot_voltage_filter[ch], TRUE, threshold, pilot_state_C_func);
-}
-
-uint8_t pilot_state_B_func(uint8_t pilot_state){
-    return (pilot_state == STATE_B); 
-}
-
-#ifdef __HIWARE__
-#pragma INLINE
-#endif
-bool pilot_check_state_B(uint8_t ch, uint8_t threshold) {
-  return filter_check_for_val(&pilot_voltage_filter[ch], TRUE, threshold, pilot_state_B_func);
-}
-
-static uint8_t pilot_state_E_func(uint8_t pilot_state) {
-    return (pilot_state == STATE_E);   /* CP level 0 */
-}
-
-bool pilot_check_state_E(uint8_t ch, uint8_t threshold) {
-  return filter_check_for_val(&pilot_voltage_filter[ch], TRUE, threshold, pilot_state_E_func);
-}
-
-static uint8_t pilot_below_level_6_func(uint8_t pilot_state) {
-    return (pilot_state == STATE_E) || (pilot_state == STATE_D) || (pilot_state == STATE_IL);
-}
-
-bool pilot_check_below_level_6(uint8_t ch, uint8_t threshold) {
-  return filter_check_for_val(&pilot_voltage_filter[ch], TRUE, threshold, pilot_below_level_6_func);
-}
-
-static uint8_t pilot_state_A_func(uint8_t pilot_state) {
-    return (pilot_state == STATE_A);   /* CP level 12 */
-}
-
-bool pilot_check_state_A(uint8_t ch, uint8_t threshold) {
-  return filter_check_for_val(&pilot_voltage_filter[ch], TRUE, threshold, pilot_state_A_func);
-}
+bool pilot_check_state_A(uint8_t ch, uint8_t threshold) { return pilot_check(ch, level_12, threshold); }
+bool pilot_check_state_B(uint8_t ch, uint8_t threshold) { return pilot_check(ch, level_9, threshold); }
+bool pilot_check_state_C(uint8_t ch, uint8_t threshold) { return pilot_check(ch, level_6, threshold); }
+bool pilot_check_state_E(uint8_t ch, uint8_t threshold) { return pilot_check(ch, level_0, threshold); }
+bool pilot_check_below_level_6(uint8_t ch, uint8_t threshold) { return pilot_check(ch, below_level_6, threshold); }
 
 /*******************************************************
  * Arbitrary Filter Code

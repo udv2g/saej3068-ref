@@ -53,13 +53,9 @@ static void clear_delay_item(DelayItem *d) {
 }
 
 static DelayItem *find_live(sfp funcptr) {
-  uint8_t i;
-  DelayItem *found = NULL;
-  for (i = 0; i < DELAY_TABLE_SIZE; i++) {
-    if ((delay_table[i].flags & TIMER_FLAG_ALLOCATED) && ((delay_table[i].flags & TIMER_FLAG_CANCELED) == 0) &&
-        delay_table[i].func == funcptr) {
-      found = &delay_table[i];
-    }
+  DelayItem *d, *found = NULL;
+  for (d = delay_table; d != &delay_table[DELAY_TABLE_SIZE]; d++) {   /* by pointer, and the flags first: most entries are free, and the tick searches the table several times at a restart */
+    if ((d->flags & (TIMER_FLAG_ALLOCATED | TIMER_FLAG_CANCELED)) == TIMER_FLAG_ALLOCATED && d->func == funcptr) found = d;
   }
   return found;
 }
@@ -112,9 +108,9 @@ void schedule_and_reset(uint32_t time, sfp funcptr, void *argptr) {
 
 /* Cancel every scheduled instance of the function. Only this function sets the cancel bit, so no lock is needed. */
 void unschedule(sfp funcptr) {
-  uint8_t i;
-  for (i = 0; i < DELAY_TABLE_SIZE; i++) {
-    if (delay_table[i].func == funcptr) hal_set_bits(&delay_table[i].flags, TIMER_FLAG_CANCELED);
+  DelayItem *d;
+  for (d = delay_table; d != &delay_table[DELAY_TABLE_SIZE]; d++) {
+    if ((d->flags & TIMER_FLAG_ALLOCATED) != 0U && d->func == funcptr) hal_set_bits(&d->flags, TIMER_FLAG_CANCELED);
   }
 }
 
