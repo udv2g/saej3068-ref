@@ -17,8 +17,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_j1939_net import CC, CLOCKS, build, run  # noqa: E402
 
-UNITS = [["-DCH_A_ONLY"], ["-DCH_A_ONLY"], [], ["-DCH_A_ONLY", "-DUNIT_WITH_STUBS", "-DJ1939_VIN=J1939_VIN_FULL"],
-         ["-DCH_A_ONLY", "-DUNIT_WITH_STUBS", "-DJ1939_VIN=J1939_VIN_NONE", "-DJ1939_SEND_ENERGY_SOURCE=0", "-DJ1939_CONTROLLER_SA=39"]]
+UNITS = [["-DCH_A_ONLY"], ["-DCH_A_ONLY"], [], ["-DCH_A_ONLY", "-DUNIT_WITH_RX", "-DJ1939_VIN=J1939_VIN_FULL"],
+         ["-DCH_A_ONLY", "-DUNIT_WITH_RX", "-DJ1939_VIN=J1939_VIN_NONE", "-DJ1939_SEND_ENERGY_SOURCE=0", "-DJ1939_CONTROLLER_SA=39"]]
 SCENARIOS = """messages contents limit_changes energy_changes requests_are_answered full_buffers old_limits_are_taken_back drop_is_out_at_once
     lost_messages_are_made_again listening_charger bus_gone_for_61_s bus_gone_for_10_minutes bus_back_at_the_last_moment
     bus_gone_without_supply supply_ends_while_alone supply_ends_unheard supply_wakes_the_vehicle connector_starts plug_in_without_proximity
@@ -26,7 +26,9 @@ SCENARIOS = """messages contents limit_changes energy_changes requests_are_answe
     equal_names_on_a_live_bus claims_echoed_by_a_gateway look_finds_the_other look_while_off_the_bus look_after_a_quiet_time
     look_finds_nobody look_ends_with_one_sign look_at_one_inlet look_at_a_start look_begins_again look_while_the_bus_is_gone
     look_finds_another_address twin_restarts starts_around_a_message equal_names_until_quiet equal_name_at_inlet_b vin_in_packets
-    vin_of_201_bytes vin_in_one_frame vin_ends vin_with_bad_packets vin_from_two_units vin_between_other_packets vin_beside_useless_answers
+    vin_of_201_bytes vin_in_one_frame vin_ends vin_with_bad_packets vin_and_health_from_two_units health_of_a_vehicle_that_wakes_late health_of_a_vehicle_just_asleep
+    vin_from_two_units
+    vin_between_other_packets vin_beside_useless_answers
     vin_beside_useless_answers_two_inlets vin_wanted_on_and_off vin_only_useless_answers vin_never_comes vin_while_the_bus_goes vin_sessions
     vin_for_two_inlets""".split()
 # each number is a seed and the units' clock at the start; half of them wrap during the run

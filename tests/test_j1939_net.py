@@ -40,9 +40,9 @@ def run(cmd, **kw):
 
 
 def functions(root):
-    """The functions that j1939/ defines or calls outside itself: those its headers, hal_can.h and lincp_vehicle.h declare."""
+    """The functions that j1939/ defines or calls outside itself: those its headers, hal_can.h, lincp_vehicle.h and lincp.h declare."""
     headers = [os.path.join(root, "j1939", f) for f in sorted(os.listdir(os.path.join(root, "j1939"))) if f.endswith(".h")]
-    headers += [os.path.join(root, "lincp", "include", f) for f in ("hal_can.h", "lincp_vehicle.h")]
+    headers += [os.path.join(root, "lincp", "include", f) for f in ("hal_can.h", "lincp_vehicle.h", "lincp.h")]
     names = set()
     for h in headers:
         with open(h, encoding="utf-8") as fh:
@@ -65,11 +65,11 @@ def build(work, units, scenarios, root=ROOT):
         sources = ["j1939/j1939_codec.c", "j1939/j1939_net.c", "j1939/j1939_transport.c", "ports/host/hal_can_host.c", "tests/j1939/j1939_unit.c"]
         if "-DUNIT_NET_ONLY" not in options:
             sources += ["j1939/j1939.c", "j1939/j1939_tx.c", "j1939/j1939_vin.c"]
-        if "-DUNIT_WITH_STUBS" in options:
-            sources += ["j1939/j1939_rx_stub.c"]
+        if "-DUNIT_WITH_RX" in options:
+            sources += ["j1939/j1939_rx.c"]
         for s in sources:
             o = os.path.join(work, "u%d_%s.o" % (n, os.path.basename(s)))
-            run([CC] + common + ["-include", header, "-DEV_CONFIG", "-DJ1939_ENABLE", "-DJ1939_MANUFACTURER_CODE=" + MANUFACTURER,
+            run([CC] + common + ["-include", header, "-DEV_CONFIG", "-DJ1939_ENABLE", "-DJ1939_MANUFACTURER_CODE=" + MANUFACTURER, "-DJ1939_CHARGER_SA_B=74",
                                  "-DHAL_CAN_HOST_NODE=%d" % n, "-DUNIT_TABLE=unit_%d" % n] + options + ["-c", os.path.join(root, s), "-o", o])
             objects.append(o)
     exe = os.path.join(work, scenarios)

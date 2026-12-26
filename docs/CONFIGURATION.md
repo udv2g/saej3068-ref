@@ -138,10 +138,13 @@ s (`EV_VIN_WAIT`) in every connection, unless `J1939_VIN` is `J1939_VIN_NONE`.
 | `J1939_QUIET_TIME` | 60 s | how long no frame of another unit may have come before the inlet stops sending. While the supply is permitted, acknowledged frames count too, and instead of stopping it offers the address claim until somebody answers. Whether it suits a vehicle depends on how the vehicle goes to sleep |
 | `J1939_CONTROLLER_SA` | 73 | the address of the vehicle's charging controller, which gets the energy source message |
 | `J1939_SEND_ENERGY_SOURCE` | 1 | 0 if a controller of the vehicle sends the energy source (SPN 7890) itself |
+| `J1939_CHARGER_SA_A`, `J1939_CHARGER_SA_B` | 73, **none** | the address of the charger at each inlet; only from it is the present current taken. A build with two inlets needs the second, or it stops with an error |
+| `J1939_REQD_FOR_CHARGE` | off | only with `J1939_ENABLE`: the vehicle's charging controller decides whether the EV charges (it switches `EV_VEHICLE_CONSENT_REQD` on). Its silence for 2.5 s, anything but a plain "yes", or a "no" of any other unit is a refusal |
+| `J1939_WISH_USES_MODE` | 1 | with `J1939_REQD_FOR_CHARGE`: the vehicle wants to charge when it consents and its charging mode (SPN 7889) asks for more stored energy or is not given. 0: the consent alone is the wish |
 | `J1939_VIN` | `J1939_VIN_MASKED` | how much of the VIN reaches the station: its first 8 characters and nothing after them. `J1939_VIN_FULL`: up to 17, which identifies the vehicle to every station. `J1939_VIN_NONE`: it is never asked for. Otherwise `J1939_ENABLE` switches `EV_VIN_FROM_VEHICLE` on: the identification waits for the VIN |
 
 The identity number in the NAME is the product's serial number (21 bits). It is not an option: the product gives it to `j1939_init()`, and it must
 differ in every unit made. Two units with the same number on one bus both send limits of 0 A ([ARCHITECTURE.md](ARCHITECTURE.md#the-vehicles-can-bus-j1939)).
 
-`J1939_REQD_FOR_CHARGE`, `J1939_SEND_SEINFO`, the two message time-outs and the inverter addresses are still the reference's. Nothing here
-serves them yet, so the first two must stay off: with `J1939_REQD_FOR_CHARGE` the EV would never charge.
+`J1939_SEND_SEINFO`, the two message time-outs and the inverter addresses are still the reference's. Nothing here serves them, so the first must stay
+off.

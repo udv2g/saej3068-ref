@@ -35,7 +35,7 @@ typedef struct {
 } j1939_unit_t;
 
 /* 0 and 1 have one inlet, 2 has two. In the program for j1939_net.c, whose units are built with UNIT_NET_ONLY, 4 uses CAN controller 1. In the other one, 3
-   is built with the placeholder j1939_rx_stub.c and J1939_VIN_FULL, and 4 with J1939_VIN_NONE, without the energy source, for a controller at 39. */
+   is built with j1939_rx.c itself and J1939_VIN_FULL, and 4 also with it, with J1939_VIN_NONE, without the energy source, for a controller at 39. */
 #define UNITS 5
 extern const j1939_unit_t unit_0, unit_1, unit_2, unit_3, unit_4;
 

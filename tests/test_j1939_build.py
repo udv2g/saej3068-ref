@@ -22,7 +22,7 @@ import open_stack  # noqa: E402
 CC = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
 READY = bool(CC and shutil.which("patch") and not open_stack.problems())
 ROLES = {"se": [], "ev": ["-DEV_CONFIG"]}
-ON = ["-DEV_CONFIG", "-DJ1939_ENABLE", "-DJ1939_MANUFACTURER_CODE=0x555"]     # any 11 bits; it stands for nobody
+ON = ["-DEV_CONFIG", "-DJ1939_ENABLE", "-DJ1939_MANUFACTURER_CODE=0x555", "-DJ1939_CHARGER_SA_B=74"]     # any 11 bits; it stands for nobody
 BLOCK = re.compile(r"(?ms)^#ifdef J1939_ENABLE$.*?^#endif$\n")
 
 
@@ -102,8 +102,12 @@ class Options(unittest.TestCase):
             self.refused(ON + bad, "two different addresses from 128 to 247")
         self.refused(ON + ["-DJ1939_CAN=256"], "number of a CAN controller")
         self.refused(ON + ["-DJ1939_CONTROLLER_SA=255"], "the address of one unit")
+        self.refused(ON + ["-DJ1939_CHARGER_SA_A=255"], "the address of one unit")
+        self.refused(ON + ["-DJ1939_CHARGER_SA_A=74"], "not that of the charger at inlet A")
+        self.refused([o for o in ON if "CHARGER_SA_B" not in o], "needs J1939_CHARGER_SA_B")
         self.refused(ON + ["-DJ1939_VIN=3"], "J1939_VIN is")
         self.refused(["-DEV_CONFIG"], "belongs to a build with J1939_ENABLE")
+        self.refused(["-DEV_CONFIG", "-DJ1939_REQD_FOR_CHARGE"], "nobody would give the consent")
         self.assertEqual(compile_net(ON + ["-DJ1939_BIT_RATE=500000", "-DJ1939_PREFERRED_SA_A=247"]).returncode, 0)
 
     def test_the_vin_comes_from_the_vehicle(self):

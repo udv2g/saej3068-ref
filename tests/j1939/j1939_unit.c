@@ -24,7 +24,11 @@ const j1939_unit_t UNIT_TABLE = {
   hal_can_open, hal_can_send, hal_can_receive, hal_can_abort, hal_can_status_get, hal_can_transceiver_set
 };
 
-#ifndef UNIT_WITH_STUBS
+#ifdef UNIT_WITH_RX           /* j1939_rx.c itself: what it tells the layer is checked in test_j1939_rx.c */
+void lincp_ev_vehicle_group_set(uint8_t ch, lincp_vehicle_group_t group, const void *values) { (void)ch; (void)group; (void)values; }
+void lincp_ev_vehicle_group_clear(uint8_t ch, lincp_vehicle_group_t group) { (void)ch; (void)group; }
+bool lincp_ev_present_current_set(uint8_t ch, const uint8_t amps[4]) { (void)ch; (void)amps; return true; }
+#else
 void j1939_rx_frame(uint8_t ch, uint32_t pgn, uint8_t source, uint8_t dest, const uint8_t *data, uint8_t len) {
   test_rx_frame(HAL_CAN_HOST_NODE, ch, pgn, source, dest, data, len);
 }

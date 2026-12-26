@@ -264,19 +264,19 @@ class CanPart(unittest.TestCase):
 
     def test_j1939_symbols(self):
         """Everything the objects of j1939/ need is another of them, a function of hal_can.h or one of lincp_vehicle.h; the same with one inlet and with two.
-        Only j1939_tx.c and j1939_vin.c know lincp_vehicle.h. No writable object has an initial value: the S12 start-ups have no copy-down."""
+        Only j1939_rx.c, j1939_tx.c and j1939_vin.c know lincp_vehicle.h. No writable object has an initial value: the S12 start-ups have no copy-down."""
         for channels in ([], ["-DCH_A_ONLY"]):
             defined, undefined = set(), set()
             with tempfile.TemporaryDirectory() as tmp:
                 for path in j1939_files():
                     if path.endswith(".c"):
                         o = os.path.join(tmp, os.path.basename(path) + ".o")
-                        r = run(["cc", "-std=c99", "-DEV_CONFIG", "-DJ1939_ENABLE", "-DJ1939_MANUFACTURER_CODE=0x555"] + channels + ["-I" + INC, "-I" + J1939, "-c", path, "-o", o])
+                        r = run(["cc", "-std=c99", "-DEV_CONFIG", "-DJ1939_ENABLE", "-DJ1939_MANUFACTURER_CODE=0x555", "-DJ1939_CHARGER_SA_B=74"] + channels + ["-I" + INC, "-I" + J1939, "-c", path, "-o", o])
                         self.assertEqual(r.returncode, 0, r.stderr[-800:])
                         defined |= symbols(o, "-g") - symbols(o, "-u")
                         undefined |= symbols(o, "-u")
                         if any(VEHICLE_DATA.match(x) for x in symbols(o, "-u")):
-                            self.assertIn(os.path.basename(path), ("j1939_tx.c", "j1939_vin.c"))
+                            self.assertIn(os.path.basename(path), ("j1939_rx.c", "j1939_tx.c", "j1939_vin.c"))
                         lines = [x.split() for x in run(["nm", "-P", o]).stdout.splitlines()]
                         self.assertEqual([x[0] for x in lines if len(x) > 1 and x[1] in "Dd" and not re.match(r"_?(ltmp|l_|\.L)", x[0])], [], path)
             needed = undefined - defined
@@ -301,7 +301,7 @@ class CanPart(unittest.TestCase):
                 text, found = re.subn(r"(?m)^//(#define %s)\b" % n, r"\1", text)
                 self.assertEqual(found, 1, n)
             with open(os.path.join(include, "config.h"), "w", encoding="utf-8") as fh:
-                fh.write(text.replace("#define J1939_ENABLE", "#define J1939_MANUFACTURER_CODE 0x555\n#define J1939_ENABLE", 1))
+                fh.write(text.replace("#define J1939_ENABLE", "#define J1939_MANUFACTURER_CODE 0x555\n#define J1939_CHARGER_SA_B 74\n#define J1939_ENABLE", 1))
             sources = [p for p in j1939_files() if p.endswith(".c")]
             for header in [p for p in j1939_files() if p.endswith(".h")]:
                 sources.append(os.path.join(tmp, os.path.basename(header) + ".c"))
@@ -309,7 +309,7 @@ class CanPart(unittest.TestCase):
                     fh.write('#include "%s"\nint inlets = J1939_INLETS;\n' % os.path.basename(header))
             for source in sources:
                 with self.subTest(source=os.path.basename(source)):
-                    by_flag = preprocessed(source, INC, ["-D" + n for n in options] + ["-DJ1939_MANUFACTURER_CODE=0x555"])
+                    by_flag = preprocessed(source, INC, ["-D" + n for n in options] + ["-DJ1939_MANUFACTURER_CODE=0x555", "-DJ1939_CHARGER_SA_B=74"])
                     self.assertTrue(by_flag == preprocessed(source, include, []), "compiles to other code when config.h has the options")
 
     def test_only_j1939_and_the_ports_include_it(self):

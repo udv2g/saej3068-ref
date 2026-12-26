@@ -25,6 +25,9 @@
 //#define DISABLE_PROX_CHECKING
 //#define EV_VEHICLE_CONSENT_REQD                /* EV: no charging without the vehicle's consent (lincp_ev_charge_consent_set()) */
 #ifdef J1939_REQD_FOR_CHARGE
+  #ifndef J1939_ENABLE
+    #error "J1939_REQD_FOR_CHARGE belongs to a build with J1939_ENABLE: nobody would give the consent. For another source of it: EV_VEHICLE_CONSENT_REQD"
+  #endif
 #define EV_VEHICLE_CONSENT_REQD
 #endif
 
@@ -313,6 +316,23 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
   #endif
   #if (J1939_VIN != J1939_VIN_NONE) && !defined(EV_VIN_FROM_VEHICLE)
   #define EV_VIN_FROM_VEHICLE                           /* the identification waits for the VIN that j1939/ asks the vehicle for */
+  #endif
+  #ifndef J1939_CHARGER_SA_A
+  #define J1939_CHARGER_SA_A 73                         /* the address of the charger at inlet A, which reports the present current */
+  #endif
+  #if !defined(CH_A_ONLY) && !defined(J1939_CHARGER_SA_B)
+    #error "J1939_ENABLE with two inlets needs J1939_CHARGER_SA_B, the address of the charger at inlet B; there is no default"
+  #endif
+  #if (J1939_CHARGER_SA_A < 0) || (J1939_CHARGER_SA_A > 253)
+    #error "J1939_CHARGER_SA_A is the address of one unit: 0 to 253"
+  #endif
+  #ifdef J1939_CHARGER_SA_B
+    #if (J1939_CHARGER_SA_B < 0) || (J1939_CHARGER_SA_B > 253) || (J1939_CHARGER_SA_B == J1939_CHARGER_SA_A)
+      #error "J1939_CHARGER_SA_B is the address of one unit, 0 to 253, and not that of the charger at inlet A"
+    #endif
+  #endif
+  #ifndef J1939_WISH_USES_MODE
+  #define J1939_WISH_USES_MODE 1                        /* with J1939_REQD_FOR_CHARGE: the vehicle wants to charge when it consents and its mode asks for more stored energy, or says nothing. 0: consent alone */
   #endif
 #endif
 /*J1939>*/

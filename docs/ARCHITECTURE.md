@@ -367,8 +367,8 @@ and compile, but the generated LIN configuration's second interface is inert (`i
 ## The vehicle's CAN bus (J1939)
 
 An optional interface between the EV and the vehicle's controllers, off by default (`J1939_ENABLE`,
-[CONFIGURATION.md](CONFIGURATION.md#the-vehicles-can-bus-j1939)). **It is unfinished**: it sends the inlet's messages and asks for the VIN, but uses none of
-the vehicle's other messages. There is no CAN driver in either port, no firmware build compiles it, and it has run on a CAN bus in software only, with the
+[CONFIGURATION.md](CONFIGURATION.md#the-vehicles-can-bus-j1939)). **It is unfinished**: it sends the inlet's messages, asks for the VIN
+and uses the vehicle's messages, but there is no CAN driver in either port, no firmware build compiles it, and it has run on a CAN bus in software only, with the
 EV's side simulated. What it knows of the EV, the status and the wish for a VIN, it reads through `lincp_vehicle.h`. `lincp/` does not know it:
 `tests/test_seam_structure.py` checks that no file of `lincp/` names a CAN function, and `tests/test_j1939_build.py` that without the option every object is
 the same byte for byte.
@@ -381,7 +381,7 @@ the same byte for byte.
 | `j1939/j1939_net.c`, `j1939/j1939_transport.c` | each inlet as a unit on the bus: address claim (J1939-81), requests and refusals, long messages received as broadcasts (J1939-21), and when to send at all |
 | `j1939/j1939_tx.c` | the messages sent, from the status of the inlet |
 | `j1939/j1939_vin.c` | the vehicle identification number for a session: requested, checked, shortened, and handed over or given up after 5 s |
-| `j1939/j1939_rx.h` | using the vehicle's other messages: not written yet. `j1939/j1939_rx_stub.c` stands in for it |
+| `j1939/j1939_rx.c` | the vehicle's other messages: values for the station, the charger's present current, the vehicle's consent and its wish to charge |
 
 Everything runs in the main loop, never in an interrupt routine. Every inlet has a NAME and an address of its own, and all share one controller, `J1939_CAN`.
 Frames with 11-bit identifiers are ignored; a product that wants them from the same bus reads the controller itself and passes the others on with
@@ -454,6 +454,25 @@ stateDiagram-v2
   enough to miss it.
 * **Known limit: two units of this kind on one bus** hear each other's periodic messages, so neither goes quiet while the other sends, and the bus stays
   awake. Two inlets of one unit do not have this problem. A product with two units on one bus has to solve it.
+
+**What it uses of the vehicle's messages**, each from its number to the group of `lincp_vehicle.h` that it fills:
+
+| PGN | Content | Not Available after |
+|---|---|---|
+| 65248, 65279 | odometer; range on fuel | 5 s; 30 s |
+| 61600 | capacity for charging and discharging | 1 s |
+| 61584, 64706 | battery voltage and current; state of charge for the user | 1 s; 5 s |
+| 64606 | state of health, asked for in every session | the end of the session |
+| 65269 | temperatures of the cabin and outside | 5 s |
+| 61586, 61589 | battery temperatures; the same as coarse values | 1 s |
+| 61585, 61587, 61590 | cell voltages; cells being balanced; state of the balancing | 1 s |
+| 64197 | the present current, from the charger of that inlet only (`J1939_CHARGER_SA_A`, `_B`) | 250 ms |
+| 32768 | consent and mode of the charging controller, with `J1939_REQD_FOR_CHARGE` only | 2.5 s: a refusal |
+
+The first unit that sends a value is held on to until it has been silent for that time, or says that it has none, so two units never alternate in one field.
+The state of health is asked for when a session has lasted for 1 s and the VIN is settled, and again every 60 s, at most five times in a session, as
+long as nobody has told it: the vehicle may wake later. A number in an error or
+reserved range becomes what J3068/1 6.1 has for it.
 
 **The VIN.** When a session needs it, it is requested from all units (PGN 65260), at most three times. An answer may come in one frame or as a broadcast in
 packets of 7 bytes, of which only the first 17 are kept. The VIN ends at `*`, at an unused byte (FF), a blank or 00, after 17 characters or with the message;

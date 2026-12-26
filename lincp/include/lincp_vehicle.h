@@ -25,7 +25,7 @@ typedef struct { uint16_t max, min, cell; } lincp_vehicle_battery_temp_t;       
 typedef struct { uint8_t electronics, battery; } lincp_vehicle_coarse_temp_t;                   /* 6.1.24, 6.1.27 */
 typedef struct { uint16_t max, min; uint8_t difference; } lincp_vehicle_cell_volt_t;            /* 6.1.39, 6.1.41, 6.1.49: 4 bits */
 typedef struct { uint16_t cells; } lincp_vehicle_balancing_t;                                   /* 6.1.44 */
-typedef struct { uint8_t balance, active; } lincp_vehicle_balance_state_t;                      /* 6.1.48, 6.1.3: 2 bits each */
+typedef struct { uint8_t balance, active; } lincp_vehicle_balance_state_t;                      /* 6.1.48, 6.1.3: 2 bits each. active: 1 = being balanced, as SPN 8102; the table of 6.1.3 has it the other way round (docs/CONFORMANCE.md) */
 
 typedef enum {                      /* the type that `values` points to */
   LINCP_VEHICLE_ODOMETER = 0,       /* lincp_vehicle_odometer_t */

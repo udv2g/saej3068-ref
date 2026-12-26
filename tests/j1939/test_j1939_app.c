@@ -667,7 +667,7 @@ static void flood_of_requests(void) {
 
 /* the build without the energy source and without the VIN */
 static void left_out(void) {
-  int from;
+  int from, i, vins = 0, healths = 0;
   begin(4);
   supply(4, 0, 32);
   vin[4][0].wanted = true;
@@ -679,7 +679,14 @@ static void left_out(void) {
   run(100);
   CHECK(count(from, 4, ID_ACK(0x82)) == 1, "a request for the energy source is refused");
   CHECK(count(0, 4, ID_ENERGY(CONTROLLER, 0x82)) == 0 && count(0, 4, ID_ENERGY(39, 0x82)) == 0, "and it never goes out");
-  CHECK(count(0, 4, ID_REQUEST(255, 0x82)) == 0, "the VIN is never requested");
+  for (i = 0; i < can_bus_logged; i++) {
+    const uint8_t *d = can_bus_log[i].frame.data;
+    if (can_bus_log[i].sender != 4 || can_bus_log[i].frame.id != ID_REQUEST(255, 0x82)) continue;
+    if (d[0] == 0xEC && d[1] == 0xFE && d[2] == 0x00) vins++;
+    if (d[0] == 0x5E && d[1] == 0xFC && d[2] == 0x00) healths++;
+  }
+  CHECK(vins == 0, "the VIN is never requested");
+  CHECK(healths >= 1 && healths == count(0, 4, ID_REQUEST(255, 0x82)), "only the state of health is asked for (j1939_rx.c): %d of %d requests", healths, count(0, 4, ID_REQUEST(255, 0x82)));
   CHECK(count(0, 4, ID_LIMITS(0x82)) > 30, "the rest is there");
 }
 
@@ -1914,6 +1921,81 @@ static void vin_from_two_units(void) {
   check_vin(3, 0, "ANOTHERNUMBER0002");
 }
 
+/* requests of unit 3 for one number, from an entry of the log on; `first`: the entry of the first */
+static int requests_for(int from, uint8_t low, uint8_t middle, int *first) {
+  int i, n = 0;
+  *first = -1;
+  for (i = from; i < can_bus_logged; i++) {
+    const hal_can_frame_t *f = &can_bus_log[i].frame;
+    if (can_bus_log[i].sender != 3 || f->id != ID_REQUEST(255, 0x82) || f->data[0] != low || f->data[1] != middle) continue;
+    if (n++ == 0) *first = i;
+  }
+  return n;
+}
+
+/* the VIN from one unit and the state of health from another, both in packets: one request each, because the second goes out when the first is settled */
+static int health_looked, health_step;
+static void answer_vin_and_health(void) {
+  static const char *const TEXT[3] = { "200A0002FF5EFC00", "01C8FFFFFFFFFFFF", "02FFFFFFFFFFFFFF" };
+  answer_vin();
+  for (; health_looked < can_bus_logged; health_looked++) {
+    const hal_can_frame_t *f = &can_bus_log[health_looked].frame;
+    if (can_bus_log[health_looked].sender == 3 && f->id == ID_REQUEST(255, 0x82) && f->data[0] == 0x5E && f->data[1] == 0xFC) health_step = 1;
+  }
+  if (health_step >= 20 && health_step % 60 == 20 && health_step / 60 < 3) put(OTHER, health_step < 60 ? ID_LONG(0x32) : ID_PACKET(0x32), TEXT[health_step / 60]);
+  if (health_step) health_step++;
+}
+static void vin_and_health_from_two_units(void) {
+  int from, vin_at, health_at;
+  begin(3);
+  wake(OTHER);
+  answerer(0, VEHICLE, 0x31, VIN_18, 50);
+  health_looked = from = can_bus_logged;
+  health_step = 0;
+  vehicle = answer_vin_and_health;
+  supply(3, 0, 32);
+  want_vin(3, 0);
+  run(8 * S);
+  check_vin(3, 0, "TESTVEHICLE000017");
+  CHECK(requests_for(from, 0xEC, 0xFE, &vin_at) == 1 && requests_for(from, 0x5E, 0xFC, &health_at) == 1 && vin_at < health_at, "one request each, the VIN's first: %d and %d", requests_for(from, 0xEC, 0xFE, &vin_at),
+        requests_for(from, 0x5E, 0xFC, &health_at));
+}
+
+/* the vehicle has just fallen asleep: the unit still takes it for awake, and its tries go to a bus on which nobody acknowledges. 30 s later the vehicle wakes */
+static void health_of_a_vehicle_just_asleep(void) {
+  int from, at;
+  begin(3);
+  can_bus_awake(VEHICLE, false);
+  supply(3, 0, 0);
+  status[3][0].connector = LINCP_CONNECTOR_IN;
+  run(30 * S);
+  can_bus_awake(VEHICLE, true);
+  put(VEHICLE, ANY_MESSAGE | 0x31U, "0000000000000000");
+  run(1);
+  from = can_bus_logged;
+  run(65 * S);
+  CHECK(requests_for(from, 0x5E, 0xFC, &at) >= 1, "the state of health is not asked for after the vehicle has woken");
+}
+
+/* a session begins while the vehicle sleeps, and nobody hears the unit; after 70 s the vehicle wakes, in the same session */
+static void health_of_a_vehicle_that_wakes_late(void) {
+  int from, at;
+  begin(3);
+  run(121 * S);
+  can_bus_awake(VEHICLE, false);
+  from = can_bus_logged;
+  supply(3, 0, 0);
+  status[3][0].connector = LINCP_CONNECTOR_IN;
+  run(70 * S);
+  CHECK(requests_for(from, 0x5E, 0xFC, &at) == 0, "a request that nobody can hear");
+  can_bus_awake(VEHICLE, true);
+  put(VEHICLE, ANY_MESSAGE | 0x31U, "0000000000000000");
+  run(5 * S);
+  CHECK(requests_for(from, 0x5E, 0xFC, &at) >= 1, "the state of health is not asked for after the vehicle has woken");
+  run(80 * S);
+  CHECK(requests_for(from, 0x5E, 0xFC, &at) == 3 && !units[3]->sending(), "one request with three tries, and then quiet, because the vehicle says nothing more: %d", requests_for(from, 0x5E, 0xFC, &at));
+}
+
 /* a broadcast of the VIN by hand, with other frames between its packets */
 static void vin_between_other_packets(void) {
   int from, i;
@@ -2461,7 +2543,7 @@ const scenario_t scenarios[] = {
   { "vin_in_one_frame", vin_in_one_frame },
   { "vin_ends", vin_ends },
   { "vin_with_bad_packets", vin_with_bad_packets },
-  { "vin_from_two_units", vin_from_two_units },
+  { "vin_and_health_from_two_units", vin_and_health_from_two_units }, { "health_of_a_vehicle_that_wakes_late", health_of_a_vehicle_that_wakes_late }, { "health_of_a_vehicle_just_asleep", health_of_a_vehicle_just_asleep }, { "vin_from_two_units", vin_from_two_units },
   { "vin_between_other_packets", vin_between_other_packets },
   { "vin_beside_useless_answers", vin_beside_useless_answers },
   { "vin_beside_useless_answers_two_inlets", vin_beside_useless_answers_two_inlets },
