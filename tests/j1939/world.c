@@ -61,20 +61,27 @@ static void talk(int i) {
   if (units[i]->send(0, 6, PGN_MESSAGE, 0, d)) u[i].last_talk = t;
 }
 
-void run(uint32_t n) {
-  int i;
+static void pass(int i) {
   uint32_t k;
+  for (k = 0; k < passes; k++) {
+    units[i]->step(now());
+    talk(i);
+  }
+}
+
+void run(uint32_t n) {
+  int i, tenth;
   while (n-- > 0U) {
-    can_bus_run(1000);
+    bool phases = false;
+    for (i = 0; i < UNITS; i++) if (u[i].powered && u[i].phase != 0U) phases = true;
+    for (tenth = 1; phases && tenth < 10; tenth++) {
+      can_bus_run(100);
+      for (i = 0; i < UNITS; i++) if (u[i].powered && u[i].phase == (unsigned)tenth && ms() % pass_ms == 0U) pass(i);
+    }
+    can_bus_run(phases ? 100U : 1000U);
     if (vehicle) vehicle();
     if (ms() % pass_ms != 0U) continue;
-    for (k = 0; k < passes; k++) {
-      for (i = 0; i < UNITS; i++) {
-        if (!u[i].powered) continue;
-        units[i]->step(now());
-        talk(i);
-      }
-    }
+    for (i = 0; i < UNITS; i++) if (u[i].powered && u[i].phase == 0U) pass(i);
   }
 }
 

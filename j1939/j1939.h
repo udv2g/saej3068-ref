@@ -14,7 +14,8 @@
    itself, and the time in ms. False: the controller could not be opened. j1939_step() may still be called; it then sends nothing. */
 bool j1939_init(uint32_t identity, bool product_reads, uint32_t now);
 
-/* Every pass of the main loop. `now` in ms; it may wrap. */
+/* Every pass of the main loop. `now` in ms; it may wrap. A build with J1939_ENABLE has to call it: otherwise the identification waits its full 6 s for the
+   VIN in every connection, unless J1939_VIN is J1939_VIN_NONE. */
 void j1939_step(uint32_t now);
 
 #endif /* J1939_H */

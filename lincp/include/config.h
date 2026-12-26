@@ -279,10 +279,10 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
     #error "J1939_BIT_RATE is 250000 or 500000"
   #endif
   #ifndef J1939_WAKE_TIME
-  #define J1939_WAKE_TIME (60*RTI_TICKS_PER_SECOND)     /* nobody on the bus answers: the address claim is offered this long (ms) */
+  #define J1939_WAKE_TIME (60*RTI_TICKS_PER_SECOND)     /* nobody on the bus answers: the address claim is offered this long (ms); without limit while the supply is permitted */
   #endif
   #ifndef J1939_QUIET_TIME
-  #define J1939_QUIET_TIME (60*RTI_TICKS_PER_SECOND)    /* no frame from another unit for this long (ms): nothing more is sent, so that the vehicle can sleep */
+  #define J1939_QUIET_TIME (60*RTI_TICKS_PER_SECOND)    /* no frame from another unit for this long (ms): nothing more is sent, so that the vehicle can sleep; not while the supply is permitted */
   #endif
   #ifndef J1939_PREFERRED_SA_A
   #define J1939_PREFERRED_SA_A 130                      /* the address inlet A claims first */
@@ -301,6 +301,18 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
   #endif
   #ifndef J1939_SEND_ENERGY_SOURCE
   #define J1939_SEND_ENERGY_SOURCE 1                    /* 0: a controller of the vehicle's own sends the energy source (SPN 7890), and the inlet must not */
+  #endif
+  #define J1939_VIN_NONE   0                            /* the VIN is never asked for */
+  #define J1939_VIN_MASKED 1                            /* its first 8 characters go to the station, and nothing after them */
+  #define J1939_VIN_FULL   2                            /* all of it, up to 17 characters: it identifies the vehicle to every station */
+  #ifndef J1939_VIN
+  #define J1939_VIN J1939_VIN_MASKED
+  #endif
+  #if (J1939_VIN != J1939_VIN_NONE) && (J1939_VIN != J1939_VIN_MASKED) && (J1939_VIN != J1939_VIN_FULL)
+    #error "J1939_VIN is J1939_VIN_NONE, J1939_VIN_MASKED or J1939_VIN_FULL"
+  #endif
+  #if (J1939_VIN != J1939_VIN_NONE) && !defined(EV_VIN_FROM_VEHICLE)
+  #define EV_VIN_FROM_VEHICLE                           /* the identification waits for the VIN that j1939/ asks the vehicle for */
   #endif
 #endif
 /*J1939>*/

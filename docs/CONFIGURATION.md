@@ -122,8 +122,10 @@ gives them ([TIMING.md](TIMING.md)).
 
 ## The vehicle's CAN bus (J1939)
 
-EV only, and unfinished ([ARCHITECTURE.md](ARCHITECTURE.md#the-vehicles-can-bus-j1939)): no port has a CAN driver yet, so no firmware can be built with
-it. The options are in the J1939 section of `config.h`; each can be given on the command line.
+EV only, and unfinished ([ARCHITECTURE.md](ARCHITECTURE.md#the-vehicles-can-bus-j1939)): no port has a CAN driver yet, so no firmware can be built with it.
+The options are in the J1939 section of `config.h`; each can be given on the command line. A product that switches it on has to call `j1939_init()` once and
+`j1939_step()` in every pass of the main loop (`j1939/j1939.h`): without them nobody answers the request for the VIN, and the identification waits its full 6
+s (`EV_VIN_WAIT`) in every connection, unless `J1939_VIN` is `J1939_VIN_NONE`.
 
 | Symbol | Default | Meaning |
 |---|---|---|
@@ -132,13 +134,14 @@ it. The options are in the J1939 section of `config.h`; each can be given on the
 | `J1939_CAN` | 0 | the CAN controller, by its number in `hal_can.h`; the port's board file says which one of the part that is |
 | `J1939_BIT_RATE` | 250000 | bit/s: 250000 or 500000 |
 | `J1939_PREFERRED_SA_A`, `J1939_PREFERRED_SA_B` | 130, 131 | the address each inlet claims first, from 128 to 247 |
-| `J1939_WAKE_TIME` | 60 s | how long the address claim is offered while nobody on the bus answers |
-| `J1939_QUIET_TIME` | 60 s | how long no frame of another unit may have come before the inlet stops sending; while the supply is permitted, acknowledged frames count too. Whether it suits a vehicle depends on how the vehicle goes to sleep |
+| `J1939_WAKE_TIME` | 60 s | how long the address claim is offered while nobody on the bus answers; while the supply is permitted there is no limit |
+| `J1939_QUIET_TIME` | 60 s | how long no frame of another unit may have come before the inlet stops sending. While the supply is permitted, acknowledged frames count too, and instead of stopping it offers the address claim until somebody answers. Whether it suits a vehicle depends on how the vehicle goes to sleep |
 | `J1939_CONTROLLER_SA` | 73 | the address of the vehicle's charging controller, which gets the energy source message |
 | `J1939_SEND_ENERGY_SOURCE` | 1 | 0 if a controller of the vehicle sends the energy source (SPN 7890) itself |
+| `J1939_VIN` | `J1939_VIN_MASKED` | how much of the VIN reaches the station: its first 8 characters and nothing after them. `J1939_VIN_FULL`: up to 17, which identifies the vehicle to every station. `J1939_VIN_NONE`: it is never asked for. Otherwise `J1939_ENABLE` switches `EV_VIN_FROM_VEHICLE` on: the identification waits for the VIN |
 
 The identity number in the NAME is the product's serial number (21 bits). It is not an option: the product gives it to `j1939_init()`, and it must
-differ in every unit made.
+differ in every unit made. Two units with the same number on one bus both send limits of 0 A ([ARCHITECTURE.md](ARCHITECTURE.md#the-vehicles-can-bus-j1939)).
 
 `J1939_REQD_FOR_CHARGE`, `J1939_SEND_SEINFO`, the two message time-outs and the inverter addresses are still the reference's. Nothing here
 serves them yet, so the first two must stay off: with `J1939_REQD_FOR_CHARGE` the EV would never charge.

@@ -100,17 +100,179 @@ static void claim_lost_with_frames_waiting(void) {
   CHECK(units[0]->address_state(0) == J1939_CLAIMED, "131 is claimed");
 }
 
-/* two units with the same NAME are a mistake of the maker; it must not fill the bus */
-static void claim_equal_names(void) {
-  int from;
-  bring_up(0, 0xA5C3);
+static int short_received;
+/* a product that reads the controller itself, because it wants 11-bit frames from the same bus */
+static bool passes_them_on;
+static void product_reads_at(uint32_t pass) {                  /* `pass`: the time the product has read at the beginning of its pass */
+  hal_can_frame_t f;
+  while (passes_them_on && units[0]->can_receive(0, &f)) {
+    if (!f.extended && f.id == 0x321U) short_received++;
+    units[0]->frame(&f, pass);
+  }
+}
+static void product_reads(void) { product_reads_at(now()); }
+
+/* The address is lost while a frame from it is on the wire, and the others vanish `vanish` tenths of a millisecond after the winning claim, which begins
+   `phase` tenths after a pass. The old frame's acknowledgment must not count for the new claim. */
+typedef struct {
+  int every;                     /* the main loop comes round every so many tenths */
+  bool reads;                    /* the product reads the controller itself */
+  bool busy;                     /* the vehicle sends more urgent frames, too */
+  bool twice;                    /* the next address is lost as well, at once */
+  uint32_t late;                 /* us; the pass has taken this long when it takes its frames back */
+  int between;                   /* so many frames of another unit come after the winning claim and before the unit's own: one of these is on the wire late */
+} main_loop_t;
+
+static bool claim_lost_and_bus_gone(const main_loop_t *l, int phase, int vanish) {
+  uint8_t d[8] = { 0 };
+  uint32_t sa = l->twice ? 0x84U : 0x83U, pass;
+  bool gone = false;
+  int i, k, claimed;
+  can_bus_reset();
+  u[0].talks = false;
+  u[0].last_talk = 0;
+  wake(VEHICLE);
+  wake(OTHER);
+  passes_them_on = l->reads;
+  vehicle = l->reads ? product_reads : NULL;
+  if (l->reads) units[0]->can_open(0, 250000, any_frame, 2);
+  u[0].powered = units[0]->init(1, l->reads, now());
+  run(300);
   put(VEHICLE, ANY_MESSAGE | 0x10, "00");
   run(20);
+  can_bus_log_clear();
+  can_bus_abort_after(0, l->late);
+  for (i = 0; i < 80; i++) {                                   /* 8 ms and more, in tenths; the unit has a message to send in every pass */
+    if (l->busy && i % 20 == 0) { put(VEHICLE, 0x0CFE0010UL, "0011223344556677"); put(VEHICLE, 0x0CFE0110UL, "0011223344556677"); }
+    if (i == 20 + phase) {                                     /* the unit's own frames are on the bus by then */
+      put(VEHICLE, ID_CLAIM(0x82), NAME_LOW);
+      if (l->twice) put(VEHICLE, ID_CLAIM(0x83), NAME_LOW);
+      for (k = 0; k < l->between; k++) put(OTHER, 0x18F00010UL + 256U * (uint32_t)k, "0011223344556677");
+    }
+    can_bus_run(100);
+    k = find(0, VEHICLE, ID_CLAIM(l->twice ? 0x83U : 0x82U));
+    if (k >= 0 && !gone) {
+      uint64_t at = can_bus_log[k].to_us + 100U * (uint64_t)vanish;
+      uint32_t in = at > can_bus_now_us() ? (uint32_t)(at - can_bus_now_us()) : 0U;
+      can_bus_sleep_in(VEHICLE, in);
+      can_bus_sleep_in(OTHER, in);
+      gone = true;
+    }
+    if (i % l->every == l->every - 1) {
+      pass = now();
+      if (l->reads) product_reads_at(pass);
+      units[0]->step(pass);
+      for (k = 0; k < 3; k++) units[0]->send(0, 6, PGN_MESSAGE, 0, d);   /* 1.6 ms on the bus: one is on the wire in the next pass */
+    }
+  }
+  can_bus_abort_after(0, 0);
+  CHECK(gone && units[0]->address(0) == sa, "130 is lost: %u", units[0]->address(0));
+  u[0].talks = true;
+  run(500);
+  can_bus_awake(VEHICLE, true);
+  run(1000);
+  claimed = find(0, 0, ID_CLAIM(sa));
+  for (i = 0; i < can_bus_logged; i++) {
+    const can_bus_entry_t *e = &can_bus_log[i];
+    if (e->sender == 0 && e->frame.id == ID_MESSAGE(sa) && (claimed < 0 || at_ms(i) - end_ms(claimed) < 250.0)) return false;
+  }
+  return count(0, 0, ID_MESSAGE(sa)) > 2;
+}
+
+static void check_main_loops(const main_loop_t *l, int n, int last_vanish, int step) {
+  int phase, vanish, bad, runs;
+  for (; n > 0; n--, l++) {
+    bad = runs = 0;
+    for (phase = 0; phase < 20; phase++) for (vanish = 0; vanish <= last_vanish; vanish += step, runs++) bad += !claim_lost_and_bus_gone(l, phase, vanish);
+    CHECK(bad == 0, "a pass every %d tenths, reads %d, busy %d, twice %d, late by %u us, %d frames between: in %d of %d runs a message went out without a claim 250 ms before", l->every, l->reads,
+          l->busy, l->twice, l->late, l->between, bad, runs);
+  }
+}
+
+static void claim_lost_with_a_frame_on_the_wire(void) {
+  static const main_loop_t loops[] = {
+    { 10, false, false, false, 0, 0 }, { 3, false, false, false, 0, 0 }, { 3, false, true, false, 0, 0 }, { 20, true, false, false, 0, 0 }, { 20, true, true, false, 0, 0 },
+    { 1, false, false, false, 0, 0 },
+  };
+  check_main_loops(loops, (int)(sizeof loops / sizeof loops[0]), 15, 1);
+}
+
+/* The same when time passes between the beginning of the pass, where the clock is read, and the moment the frames are taken back. The next pass follows
+   at once, as in a real main loop, or a while later. */
+static void claim_lost_late_in_a_pass(void) {
+  static const main_loop_t loops[] = {
+    { 1, false, false, false, 700, 1 }, { 1, false, false, false, 1100, 2 }, { 1, false, false, false, 1500, 2 }, { 1, false, false, false, 1500, 3 },
+    { 4, false, false, false, 1500, 3 }, { 10, false, false, false, 1500, 3 }, { 1, true, false, false, 1100, 2 }, { 1, true, false, false, 1500, 3 },
+    { 4, true, false, false, 1300, 2 }, { 1, false, false, true, 1500, 2 }, { 1, true, false, true, 1500, 2 },
+  };
+  check_main_loops(loops, (int)(sizeof loops / sizeof loops[0]), 40, 2);
+}
+
+/* The silence after the claim is never shorter than 250 ms, although it is counted in whole ms and the acknowledgment falls anywhere in one. */
+static void silence_is_250_ms(void) {
+  uint8_t d[8] = { 0 };
+  int start, i;
+  double wait;
+  for (start = 0; start < 20; start++) {
+    can_bus_reset();
+    wake(VEHICLE);
+    can_bus_run(100U * (uint32_t)start);
+    power(0, 1);
+    for (i = 0; i < 2600; i++) {                               /* a pass every tenth of a ms */
+      can_bus_run(100);
+      units[0]->step(now());
+      units[0]->send(0, 6, PGN_MESSAGE, 0, d);
+    }
+    wait = at_ms(find(0, 0, ID_MESSAGE(0x82))) - end_ms(find(0, 0, ID_CLAIM(0x82)));
+    CHECK(wait >= 250.0 && wait < 252.0, "%.2f ms", wait);
+  }
+}
+
+/* Two units with the same NAME are a mistake of the maker. It is reported; the answer tells the other unit, once in a second at most, so that the two do
+   not fill the bus. */
+#define OUR_NAME "C3A5A0AA00560080"
+static void claim_equal_names(void) {
+  int from, i;
+  bring_up(0, 0xA5C3);
+  put(VEHICLE, ANY_MESSAGE | 0x10, "00");
+  run(1200);
+  CHECK(!units[0]->duplicate(0), "nobody else has the NAME");
+  put(VEHICLE, ID_REQUEST(255, 0x10), "00EE00");               /* our last claim is only 20 ms old: the first answer goes out all the same */
+  run(20);
   from = can_bus_logged;
-  put(VEHICLE, ID_CLAIM(0x82), "C3A5A0AA00560080");
+  put(VEHICLE, ID_CLAIM(0x82), OUR_NAME);
+  run(2);
+  CHECK(units[0]->duplicate(0), "it is reported");
   run(2 * S);
-  CHECK(count(from, 0, ID_CLAIM(0x82)) == 0, "no answer: %d", count(from, 0, ID_CLAIM(0x82)));
-  CHECK(units[0]->address(0) == 130, "the address is kept");
+  CHECK(count(from, 0, ID_CLAIM(0x82)) == 1, "one answer: %d", count(from, 0, ID_CLAIM(0x82)));
+  CHECK(units[0]->address(0) == 130 && units[0]->address_state(0) == J1939_CLAIMED, "the address is kept");
+  from = can_bus_logged;
+  for (i = 0; i < 300; i++) { put(VEHICLE, ID_CLAIM(0x82), OUR_NAME); run(10); }
+  CHECK(count(from, 0, ID_CLAIM(0x82)) >= 30 && count(from, 0, ID_CLAIM(0x82)) <= 38, "3 s of claims, an answer every 80 ms at most: %d", count(from, 0, ID_CLAIM(0x82)));
+  CHECK(count(from, 0, ID_MESSAGE(0x82)) >= 28, "its messages go on");
+  run(62 * S);
+  CHECK(!units[0]->sending(), "quiet");
+  units[0]->start(now());
+  run(1200);
+  CHECK(units[0]->duplicate(0) && units[0]->address_state(0) == J1939_CLAIMED, "after a quiet time it looks for the other unit");
+  run(200);
+  CHECK(!units[0]->duplicate(0), "and is normal again when that has shown nobody");
+  put(VEHICLE, ID_CLAIM(0x90), OUR_NAME);                      /* from another address it says the same */
+  run(5);
+  CHECK(units[0]->duplicate(0) && units[0]->address(0) == 130, "the source address does not matter");
+  CHECK(!units[0]->duplicate(1), "an inlet that is not built has no duplicate");
+}
+
+/* a unit that sends from our address without a claim: ours is repeated, once in a second at most */
+static void message_from_our_address(void) {
+  int from, i;
+  bring_up(0, 9);
+  put(VEHICLE, ANY_MESSAGE | 0x10, "00");
+  run(1200);
+  from = can_bus_logged;
+  for (i = 0; i < 300; i++) { put(VEHICLE, ANY_MESSAGE | 0x82, "00"); run(10); }
+  CHECK(count(from, 0, ID_CLAIM(0x82)) >= 30 && count(from, 0, ID_CLAIM(0x82)) <= 38, "3 s, a claim every 80 ms at most: %d", count(from, 0, ID_CLAIM(0x82)));
+  CHECK(!units[0]->duplicate(0), "that alone is no equal NAME");
 }
 
 /* two units that start at the same instant, with (1) or without (0) a third one that acknowledges */
@@ -352,6 +514,153 @@ static void own_request(void) {
   run(5 * S);
   CHECK(count(from, 0, ID_REQUEST(255, 0x82)) == 1 && count(from, 0, ID_REQUEST(0x49, 0x82)) == 2, "no try after the answer");
   CHECK(units[0]->request(0, PGN_UNKNOWN, 0x49), "there is room again");
+}
+
+/* ---- long messages (J1939-21, transport protocol) ----------------------------------------------------------------------------- */
+
+#define ID_LONG(sa)        (0x1CECFF00UL | (sa))            /* priority 7, PGN 60416, to all */
+#define ID_PACKET(sa)      (0x1CEBFF00UL | (sa))            /* PGN 60160 */
+#define ID_LONG_TO(dest, sa)   (0x1CEC0000UL | ((uint32_t)(dest) << 8) | (sa))
+#define ID_PACKET_TO(dest, sa) (0x1CEB0000UL | ((uint32_t)(dest) << 8) | (sa))
+
+/* PGN 64606 in 10 bytes, for the application: it gets the first 8 */
+static void long_message(void) {
+  int from;
+  bring_up(0, 9);
+  heard_n = 0;
+  put(VEHICLE, ID_LONG(0x49), "200A0002FF5EFC00");
+  run(50);
+  put(VEHICLE, ID_PACKET(0x49), "0111121314151617");
+  run(50);
+  put(VEHICLE, ID_PACKET(0x49), "0218191AFFFFFFFF");
+  run(50);
+  CHECK(heard_n == 0, "nobody has asked for it: it is not followed");
+  from = can_bus_logged;
+  units[0]->request(0, 64606UL, 255);
+  run(100);
+  put(VEHICLE, ID_LONG(0x49), "200A0002FF5EFC00");
+  run(700);
+  put(VEHICLE, ID_PACKET(0x49), "0111121314151617");
+  run(700);
+  CHECK(count(from, 0, ID_REQUEST(255, 0x82)) == 1, "the request is not repeated while the answer comes in");
+  put(VEHICLE, ID_PACKET(0x49), "0218191AFFFFFFFF");
+  run(5);
+  CHECK(heard_n == 1 && heard_frame[0].pgn == 64606UL && heard_frame[0].source == 0x49 && heard_frame[0].dest == 255 && heard_frame[0].len == 8 &&
+        memcmp(heard_frame[0].data, "\x11\x12\x13\x14\x15\x16\x17\x18", 8) == 0, "the first 8 bytes, once");
+  CHECK(units[0]->request_state(0, 64606UL) == J1939_REQUEST_ANSWERED, "the request is answered");
+  run(3 * S);
+  CHECK(count(from, 0, ID_REQUEST(255, 0x82)) == 1, "and not made again");
+}
+
+/* what is not an announcement that can be followed */
+static void long_message_wrong(void) {
+  static const char *const wrong[] = {
+    "20080002FF5EFC00",           /* 8 bytes */
+    "20FA0600FF5EFC00",           /* 1786 bytes */
+    "200A0003FF5EFC00",           /* 10 bytes in three packets */
+    "100A0002FF5EFC00",           /* not the first byte of a broadcast */
+    "200A0002FF5FFC00",           /* another PGN */
+    "200A0002FF5EFC",             /* 7 bytes */
+  };
+  size_t i;
+  bring_up(0, 9);
+  units[0]->request(0, 64606UL, 255);
+  run(20);
+  heard_n = 0;
+  for (i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
+    put(VEHICLE, ID_LONG(0x49), wrong[i]);
+    run(5);
+    put(VEHICLE, ID_PACKET(0x49), "0111121314151617");
+    run(5);
+    put(VEHICLE, ID_PACKET(0x49), "0218191A1B1C1D1E");
+    run(5);
+    CHECK(heard_n == 0, "%s is not followed", wrong[i]);
+  }
+}
+
+/* the message of a request to one unit counts only from that unit */
+static void long_message_from_the_unit_asked(void) {
+  bring_up(0, 9);
+  units[0]->request(0, 64606UL, 0x49);
+  run(20);
+  heard_n = 0;
+  put(VEHICLE, ID_LONG(0x50), "200A0002FF5EFC00");
+  run(5);
+  put(VEHICLE, ID_LONG(0x49), "200A0002FF5EFC00");
+  run(5);
+  put(VEHICLE, ID_PACKET(0x50), "0151525354555657");
+  put(VEHICLE, ID_PACKET(0x49), "0111121314151617");
+  run(5);
+  put(VEHICLE, ID_PACKET(0x50), "0258595AFFFFFFFF");
+  put(VEHICLE, ID_PACKET(0x49), "0218191AFFFFFFFF");
+  run(5);
+  CHECK(heard_n == 1 && heard_frame[0].source == 0x49 && heard_frame[0].data[0] == 0x11, "the one of 0x49");
+}
+
+/* A broadcast that failed: its unit gives way to another one the next time, but only for the same message and to a proper announcement, and only until a
+   broadcast of its own has been of use. */
+static void announce(uint32_t sa, const char *hex) {
+  put(VEHICLE, ID_LONG(sa), hex);
+  run(3);
+}
+
+static void packets(uint32_t sa, const char *first) {
+  put(VEHICLE, ID_PACKET(sa), first);
+  run(3);
+  put(VEHICLE, ID_PACKET(sa), "0218191AFFFFFFFF");
+  run(3);
+}
+
+static void long_message_gives_way(void) {
+  bring_up(0, 9);
+  heard_n = 0;
+  units[0]->request(0, 64606UL, 255);
+  units[0]->request(0, 64607UL, 255);
+  run(20);
+  announce(0x49, "200A0002FF5EFC00");
+  put(VEHICLE, ID_PACKET(0x49), "0211121314151617");           /* the first packet is missing */
+  run(3);
+  announce(0x49, "200A0002FF5EFC00");
+  announce(0x50, "200A0003FF5EFC00");                          /* 10 bytes in three packets: nothing to give way to */
+  announce(0x50, "200A0002FF5FFC00");                          /* another message, also asked for */
+  packets(0x49, "0141424344454647");
+  CHECK(heard_n == 1 && heard_frame[0].source == 0x49 && heard_frame[0].pgn == 64606UL, "0x49 is followed: %d", heard_n);
+  units[0]->request(0, 64606UL, 255);
+  run(5);
+  announce(0x49, "200A0002FF5EFC00");
+  announce(0x50, "200A0002FF5EFC00");
+  packets(0x49, "0141424344454647");
+  CHECK(heard_n == 2 && heard_frame[1].source == 0x49, "its last one was of use: it does not give way any more");
+  units[0]->request(0, 64606UL, 255);
+  run(5);
+  announce(0x49, "200A0002FF5EFC00");
+  run(760);                                                    /* and nothing more comes */
+  announce(0x49, "200A0002FF5EFC00");
+  announce(0x50, "200A0002FF5EFC00");
+  packets(0x49, "0141424344454647");
+  CHECK(heard_n == 2, "it has failed: it gives way to 0x50");
+  packets(0x50, "0151525354555657");
+  CHECK(heard_n == 3 && heard_frame[2].source == 0x50 && heard_frame[2].data[0] == 0x51, "which is followed");
+}
+
+/* a unit that wants to send us, and nobody else, a long message */
+static void session_with_us(void) {
+  int from;
+  bring_up(0, 9);
+  from = can_bus_logged;
+  heard_n = 0;
+  put(VEHICLE, ID_LONG_TO(0x82, 0x27), "101E0005FFECFE00");
+  run(100);
+  CHECK(count(from, 0, ID_LONG_TO(0x27, 0x82)) == 1 && bytes_are(find(from, 0, ID_LONG_TO(0x27, 0x82)), "FF02FFFFFFECFE00"), "gets an abort, with the reason and the PGN");
+  from = can_bus_logged;
+  put(VEHICLE, ID_LONG_TO(0x83, 0x27), "101E0005FFECFE00");    /* with another unit */
+  put(VEHICLE, ID_LONG(0x27), "101E0005FFECFE00");             /* with nobody */
+  put(VEHICLE, ID_LONG_TO(0x82, 0x27), "FF01FFFFFFECFE00");    /* its own abort */
+  run(5);
+  put(VEHICLE, ID_PACKET_TO(0x82, 0x27), "0131323334353637");
+  run(200);
+  CHECK(count_all(from, 0) - count(from, 0, ID_MESSAGE(0x82)) <= 0, "nothing else gets one");
+  CHECK(heard_n == 0, "and nothing of it reaches the application");
 }
 
 /* ---- alone on the bus ---------------------------------------------------------------------------------------------------------- */
@@ -856,7 +1165,6 @@ static void bad_controller_calls(void) {
 }
 
 /* a product with 11-bit frames at 500 kbit/s on controller 1 beside J1939 on controller 0 */
-static int short_received;
 static void product_on_controller_1(void) {
   hal_can_frame_t f;
   while (units[0]->can_receive(1, &f)) short_received += !f.extended && f.id == 0x321U;
@@ -932,16 +1240,6 @@ static void j1939_on_controller_1(void) {
   for (i = 0; i < can_bus_logged; i++) CHECK(can_bus_log[i].sender != 4, "nothing on the first");
 }
 
-/* a product that reads the controller itself, because it wants 11-bit frames from the same bus */
-static bool passes_them_on;
-static void product_reads(void) {
-  hal_can_frame_t f;
-  while (passes_them_on && units[0]->can_receive(0, &f)) {
-    if (!f.extended && f.id == 0x321U) short_received++;
-    units[0]->frame(&f, now());
-  }
-}
-
 static void product_with_its_own_reader(void) {
   static const hal_can_filter_t own[4] = { { 0x00E80000UL, 0x00F80000UL, true }, { 0x00800000UL, 0x00FF0000UL, true }, { 0x00F00000UL, 0x00F00000UL, true },
                                            { 0x321, 0x7FF, false } };
@@ -1006,7 +1304,11 @@ const scenario_t scenarios[] = {
   { "claim_skips_taken", claim_skips_taken },
   { "claim_won", claim_won },
   { "claim_lost_with_frames_waiting", claim_lost_with_frames_waiting },
+  { "claim_lost_with_a_frame_on_the_wire", claim_lost_with_a_frame_on_the_wire },
+  { "claim_lost_late_in_a_pass", claim_lost_late_in_a_pass },
+  { "silence_is_250_ms", silence_is_250_ms },
   { "claim_equal_names", claim_equal_names },
+  { "message_from_our_address", message_from_our_address },
   { "same_instant_alone", same_instant_alone },
   { "same_instant_on_a_live_bus", same_instant_on_a_live_bus },
   { "all_addresses_taken", all_addresses_taken },
@@ -1016,6 +1318,11 @@ const scenario_t scenarios[] = {
   { "no_refusal_in_the_silence", no_refusal_in_the_silence },
   { "refusal_too_late", refusal_too_late },
   { "own_request", own_request },
+  { "long_message", long_message },
+  { "long_message_wrong", long_message_wrong },
+  { "long_message_from_the_unit_asked", long_message_from_the_unit_asked },
+  { "long_message_gives_way", long_message_gives_way },
+  { "session_with_us", session_with_us },
   { "alone_for_60_s", alone_for_60_s },
   { "start_reasons", start_reasons },
   { "plug_in_while_sending", plug_in_while_sending },

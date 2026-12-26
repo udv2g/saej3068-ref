@@ -247,10 +247,14 @@ part, which pins and which standby line each one is. With a number that does not
   bits: with four filters of 16 bits all 11 bits of a short identifier, but only bits 28 to 15 of a long one. The caller checks the whole identifier.
 * **One reader per controller.** A frame is received once, by whoever asks first. A product that wants other frames from the bus J1939 is on reads the
   controller itself and hands the frames to `j1939_net_frame()` (`j1939/j1939_net.h`).
+* **One sender per controller.** Only `j1939/` may send on the controller it uses, also when the product reads it: `hal_can_abort()` takes back every
+  waiting frame, and `tx` counts every acknowledged one, whoever handed it over.
 * **The controllers share nothing.** A bus-off, a full buffer or an abort on one leaves the other alone.
 * **The receive interrupt takes one frame per entry** into the controller's own ring of 8 and does nothing else, so that a waiting LIN interrupt gets in
   between two frames. The interrupts of all controllers in use count in [the interrupt budget](TIMING.md#the-interrupt-budget).
 * **Bus-off:** the controller recovers by itself. The port counts it in `bus_off`; `j1939_net.c` then claims the address again.
+* **Open, for the time when a port has a driver:** `j1939_net.c` does not look at `overrun` and `ring_full` yet. A lost frame may have been another unit's claim
+  to our address, so the address should be claimed again when one of them has counted up.
 
 ## What the port calls (`lincp.h`)
 

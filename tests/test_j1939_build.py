@@ -41,14 +41,15 @@ def generate(role, out):
     run([sys.executable, "-I", os.path.join(ROOT, "tools", "lin_cfg_split_init.py"), out])
 
 
-def objects(lincp, work):
-    """{(role, options, source): bytes of the object} of the lincp directory `lincp`, which is copied to one place first, so that no path differs."""
+def objects(lincp, work, roles=ROLES):
+    """{(role, options, source): bytes of the object} of the lincp directory `lincp`, which is copied to one place first, so that no path differs.
+    `roles`: the options of each role."""
     place = os.path.join(work, "lincp")
     shutil.rmtree(place, True)
     shutil.copytree(lincp, place)
     core = os.path.join(ROOT, "host", "core")
     out = {}
-    for role, flags in ROLES.items():
+    for role, flags in roles.items():
         inc = [os.path.join(place, "include"), os.path.join(work, role)] + [os.path.join(core, d) for d in ("include", "coreapi", "transport")]
         inc.append(os.path.join(ROOT, "open-lincp-stack", "tests", "stubs"))
         for channels in ([], ["-DCH_A_ONLY"]):
@@ -81,7 +82,7 @@ class Options(unittest.TestCase):
         self.assertIn(text, r.stderr)
 
     def test_every_source_compiles_without_a_warning(self):
-        variants = [[], ["-DCH_A_ONLY"], ["-DJ1939_SEND_ENERGY_SOURCE=0"]]
+        variants = [[], ["-DCH_A_ONLY"], ["-DJ1939_VIN=J1939_VIN_NONE", "-DJ1939_SEND_ENERGY_SOURCE=0"], ["-DJ1939_VIN=J1939_VIN_FULL"]]
         for f in sorted(os.listdir(os.path.join(ROOT, "j1939"))):
             for options in variants:
                 if f.endswith(".c"):
@@ -101,8 +102,20 @@ class Options(unittest.TestCase):
             self.refused(ON + bad, "two different addresses from 128 to 247")
         self.refused(ON + ["-DJ1939_CAN=256"], "number of a CAN controller")
         self.refused(ON + ["-DJ1939_CONTROLLER_SA=255"], "the address of one unit")
+        self.refused(ON + ["-DJ1939_VIN=3"], "J1939_VIN is")
         self.refused(["-DEV_CONFIG"], "belongs to a build with J1939_ENABLE")
         self.assertEqual(compile_net(ON + ["-DJ1939_BIT_RATE=500000", "-DJ1939_PREFERRED_SA_A=247"]).returncode, 0)
+
+    def test_the_vin_comes_from_the_vehicle(self):
+        """J1939_ENABLE switches EV_VIN_FROM_VEHICLE on, unless the VIN is never asked for; who has defined it already keeps it."""
+        def macros(options):
+            r = run([CC, "-std=c99", "-Wall", "-Wextra", "-Werror", "-E", "-dM", "-I" + os.path.join(ROOT, "lincp", "include")] + options +
+                    [os.path.join(ROOT, "lincp", "include", "config.h")])
+            return re.findall(r"(?m)^#define EV_VIN_FROM_VEHICLE\b", r.stdout)
+        none = ["-DJ1939_VIN=J1939_VIN_NONE"]
+        for options, there in ((["-DEV_CONFIG"], 0), (ON, 1), (ON + ["-DJ1939_VIN=J1939_VIN_FULL"], 1), (ON + none, 0),
+                               (ON + ["-DEV_VIN_FROM_VEHICLE"], 1), (ON + none + ["-DEV_VIN_FROM_VEHICLE"], 1)):
+            self.assertEqual((options, len(macros(options))), (options, there))
 
 
 @unittest.skipUnless(READY, "needs a C compiler, patch and the open LIN stack (tools/open_stack.py fetch)")
@@ -126,6 +139,16 @@ class OffMeansOff(unittest.TestCase):
             here, without = objects(os.path.join(ROOT, "lincp"), work), objects(bare, work)
             self.assertEqual(sorted(here), sorted(without))
             self.assertEqual([k for k in here if here[k] != without[k]], [])
+
+    def test_what_it_changes_in_lincp(self):
+        """With J1939_ENABLE every lincp object is that of a build with EV_VIN_FROM_VEHICLE, and with J1939_VIN_NONE that of a build without either."""
+        lincp = os.path.join(ROOT, "lincp")
+        with tempfile.TemporaryDirectory() as work:
+            prepare(work)
+            plain, vin, on, none = (objects(lincp, work, {"ev": o}) for o in (ON[:1], ON[:1] + ["-DEV_VIN_FROM_VEHICLE"], ON, ON + ["-DJ1939_VIN=J1939_VIN_NONE"]))
+            self.assertEqual([k for k in on if on[k] != vin[k]], [])
+            self.assertEqual([k for k in none if none[k] != plain[k]], [])
+            self.assertNotEqual([k for k in on if on[k] != plain[k]], [])
 
 
 def main(argv):

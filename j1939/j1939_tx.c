@@ -8,6 +8,7 @@
 #include "lincp_vehicle.h"
 
 #define MESSAGE_PRIORITY 6U
+#define PILOT_GAP 1000U           /* ms; a station keeps the connection for up to 1 s of 0 V, so less than that is no unplugging */
 #define CONTACTS 4U
 
 /* the messages; the limits come first, the others take turns */
@@ -15,9 +16,14 @@ enum { LIMITS, INLET, CONNECTED, VOLTAGE, ENERGY, ENERGY_REPLY, MESSAGES };
 #define BIT(message) ((uint8_t)(1U << (message)))
 #define PERIODIC ((uint8_t)(BIT(LIMITS) | BIT(INLET) | BIT(CONNECTED) | BIT(ENERGY)))
 
+#define LIMITS_PERIOD 100U        /* ms */
+#if J1939_CLAIM_AGAIN + 20U > LIMITS_PERIOD
+#error "J1939_CLAIM_AGAIN has to be 20 ms or more below the time between two limits: see j1939_net.h"
+#endif
+
 typedef struct { uint32_t pgn; uint16_t period, gap; } rate_t;    /* ms; period 0: only when due. gap: the shortest time between two */
 static const rate_t rates[MESSAGES] = {
-  { 64213UL, 100U, 10U },
+  { 64213UL, LIMITS_PERIOD, 10U },
   { 64214UL, 1000U, 0U },
   { 65238UL, 1000U, 0U },
   { 64196UL, 0U, 0U },
@@ -31,6 +37,8 @@ typedef struct {
   uint8_t  energy_sent;
   uint8_t  reply_to;              /* the unit that wants the energy source */
   uint8_t  due;                   /* one BIT() per message that must not wait for its period */
+  bool     there;                 /* a connector */
+  uint16_t seen;                  /* ms; the last pass with one, in use only while `there` */
   bool     ready;                 /* messages could be sent in the last pass */
   uint32_t last[MESSAGES];        /* when each was handed over */
 } inlet_t;
@@ -132,6 +140,8 @@ void j1939_tx_init(uint32_t now) {
   uint8_t ch, i;
   for (ch = 0; ch < J1939_INLETS; ch++) {
     inlet[ch].due = 0;
+    inlet[ch].there = false;
+    inlet[ch].seen = 0;
     inlet[ch].ready = false;
     inlet[ch].energy_sent = 0;
     for (i = 0; i < CONTACTS; i++) inlet[ch].limit_sent[i] = 0;
@@ -141,13 +151,25 @@ void j1939_tx_init(uint32_t now) {
   turn = 0;
 }
 
+/* Whether a connector is there, for the detection of a plug-in. "Unknown" (a build without proximity checking) and "error" both mean that there is no pilot
+   and that proximity does not tell: a voltage in an error range says nothing about a connector (J3068 Table 11, note 1). They start nothing, and count as
+   "not there" once they have lasted for PILOT_GAP, so a pilot that drops out for less is no plug-in. Message 65238 sends them as they are. */
+static void note_connector(inlet_t *p, uint32_t now) {
+  if (p->status.connector == LINCP_CONNECTOR_IN) {
+    p->there = true;
+    p->seen = (uint16_t)now;
+  } else if (p->status.connector == LINCP_CONNECTOR_NONE || (uint16_t)((uint16_t)now - p->seen) > PILOT_GAP) {
+    p->there = false;              /* and it stays so until a connector is seen: what 16 bits hold later does not matter */
+  }
+}
+
 void j1939_tx_status(uint32_t now) {
   uint8_t ch;
   for (ch = 0; ch < J1939_INLETS; ch++) {
     const lincp_ev_status_t *s = &inlet[ch].status;
     lincp_ev_status_get(ch, &inlet[ch].status);
-    /* a proximity error is a connector too: something is there. "Unknown" says nothing new */
-    if (s->connector != LINCP_CONNECTOR_UNKNOWN) j1939_net_connector(ch, (bool)(s->connector != LINCP_CONNECTOR_NONE), now);
+    note_connector(&inlet[ch], now);
+    j1939_net_connector(ch, inlet[ch].there, now);
     j1939_net_supply(ch, s->supply_permitted, now);
   }
 }
@@ -158,6 +180,7 @@ void j1939_tx_step(uint32_t now) {
   for (ch = 0; ch < J1939_INLETS; ch++) {
     inlet_t *p = &inlet[ch];
     bool ready = j1939_net_ready(ch);
+    if (j1939_net_duplicate(ch)) p->status.supply_permitted = false;                /* 0 A: a charger could take the limit for that of the other unit's station */
     if (!ready) p->due = 0;
     else if (lost || !p->ready) p->due |= PERIODIC;
     p->ready = ready;

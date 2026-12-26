@@ -42,6 +42,7 @@ typedef struct {
   bool talks;                    /* the test's application offers PGN_MESSAGE every 100 ms, or as soon as it may */
   uint32_t last_talk;
   unsigned ticks[2];
+  unsigned phase;                /* its passes come this many tenths of a millisecond after those of the others: 0 to 9 */
 } unit_state_t;
 extern unit_state_t u[UNITS];
 

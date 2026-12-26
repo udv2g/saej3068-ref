@@ -24,8 +24,9 @@ INCLUDES = ["lincp/include", "j1939", "tests/j1939"]
 NET_UNITS = [["-DUNIT_NET_ONLY"] + o for o in (["-DCH_A_ONLY"], ["-DCH_A_ONLY"], [], ["-DCH_A_ONLY"], ["-DCH_A_ONLY", "-DJ1939_CAN=1"])]
 # the units' clock at the start: a plain one, and wraps after 0.1 s, 0.4 s, 2 s, 30 s, 61 s and 75 s
 CLOCKS = [0] + [0x100000000 - ms for ms in (1, 100, 400, 2000, 30000, 61000, 75000)]
-SCENARIOS = """claim claim_lost claim_skips_taken claim_won claim_lost_with_frames_waiting claim_equal_names same_instant_alone same_instant_on_a_live_bus
-    all_addresses_taken no_address_waits request_for_the_claim refusal no_refusal_in_the_silence refusal_too_late own_request alone_for_60_s start_reasons
+SCENARIOS = """claim claim_lost claim_skips_taken claim_won claim_lost_with_frames_waiting claim_lost_with_a_frame_on_the_wire claim_lost_late_in_a_pass silence_is_250_ms claim_equal_names message_from_our_address same_instant_alone same_instant_on_a_live_bus
+    all_addresses_taken no_address_waits request_for_the_claim refusal no_refusal_in_the_silence refusal_too_late own_request long_message long_message_wrong
+    long_message_from_the_unit_asked long_message_gives_way session_with_us alone_for_60_s start_reasons
     plug_in_while_sending first_acknowledgment first_frame_after_it other_pass_rates frame_before_acknowledgment quiet quiet_keeps_the_address bus_off bus_broken
     bus_errors full_buffers lost_and_repeated_frames counters_wrap received_frames two_inlets two_inlets_one_loses filters_let_the_messages_in short_frames_are_ignored
     coarse_filters bad_controller_calls two_controllers j1939_on_controller_1 product_with_its_own_reader no_can no_such_inlet""".split()
@@ -61,9 +62,9 @@ def build(work, units, scenarios, root=ROOT):
         header = os.path.join(work, "unit_%d.h" % n)
         with open(header, "w", encoding="utf-8") as fh:
             fh.write("".join("#define %s u%d_%s\n" % (f, n, f) for f in names))
-        sources = ["j1939/j1939_codec.c", "j1939/j1939_net.c", "ports/host/hal_can_host.c", "tests/j1939/j1939_unit.c"]
+        sources = ["j1939/j1939_codec.c", "j1939/j1939_net.c", "j1939/j1939_transport.c", "ports/host/hal_can_host.c", "tests/j1939/j1939_unit.c"]
         if "-DUNIT_NET_ONLY" not in options:
-            sources += ["j1939/j1939.c", "j1939/j1939_tx.c"]
+            sources += ["j1939/j1939.c", "j1939/j1939_tx.c", "j1939/j1939_vin.c"]
         if "-DUNIT_WITH_STUBS" in options:
             sources += ["j1939/j1939_rx_stub.c"]
         for s in sources:
@@ -95,9 +96,12 @@ class J1939Net(unittest.TestCase):
         self.assertEqual(run([self.exe, "list"]).stdout.split(), SCENARIOS)
 
 
+LONG = {"claim_lost_late_in_a_pass"}      # thousands of short runs, which begin at every phase of a millisecond: two clocks are enough
+
+
 def scenario_test(name):
     def test(self):
-        for clock in CLOCKS:
+        for clock in CLOCKS[:4:3] if name in LONG else CLOCKS:
             with self.subTest(clock=clock):
                 r = subprocess.run([self.exe, name, str(clock)], capture_output=True, text=True, timeout=300)
                 self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-3000:])

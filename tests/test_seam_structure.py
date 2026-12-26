@@ -9,13 +9,15 @@
                        functions hal.h declares, belongs to the LIN stack API/generated configuration, or is the C library
   4. no dead seam      every function hal.h declares is called by lincp in at least one role
   5. the split         hal.h is hal_core.h + hal_j3068.h, each function in its half (since 2026-12-06)
-  6. the role          every source gives the same code whether the role is on the command line or in config.h
+  6. the role          every source gives the same code whether the role is on the command line or in config.h; the same for
+                       j1939/ and its options
   7. the third part    hal_can.h, optional: lincp/ uses none of it, and j1939/ reaches the machine only through it and lincp/ only through
                        lincp_vehicle.h
 Needs the host objects: tools/build_host.sh se && tools/build_host.sh ev (the test builds them when they are missing).
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -262,7 +264,7 @@ class CanPart(unittest.TestCase):
 
     def test_j1939_symbols(self):
         """Everything the objects of j1939/ need is another of them, a function of hal_can.h or one of lincp_vehicle.h; the same with one inlet and with two.
-        Only j1939_tx.c knows lincp_vehicle.h. No writable object has an initial value: the S12 start-ups have no copy-down."""
+        Only j1939_tx.c and j1939_vin.c know lincp_vehicle.h. No writable object has an initial value: the S12 start-ups have no copy-down."""
         for channels in ([], ["-DCH_A_ONLY"]):
             defined, undefined = set(), set()
             with tempfile.TemporaryDirectory() as tmp:
@@ -274,12 +276,41 @@ class CanPart(unittest.TestCase):
                         defined |= symbols(o, "-g") - symbols(o, "-u")
                         undefined |= symbols(o, "-u")
                         if any(VEHICLE_DATA.match(x) for x in symbols(o, "-u")):
-                            self.assertIn(os.path.basename(path), ("j1939_tx.c",))
+                            self.assertIn(os.path.basename(path), ("j1939_tx.c", "j1939_vin.c"))
                         lines = [x.split() for x in run(["nm", "-P", o]).stdout.splitlines()]
                         self.assertEqual([x[0] for x in lines if len(x) > 1 and x[1] in "Dd" and not re.match(r"_?(ltmp|l_|\.L)", x[0])], [], path)
             needed = undefined - defined
             self.assertEqual(sorted(x for x in needed - HAL_CAN if not VEHICLE_DATA.match(x) and not re.match(r"^(mem(cpy|set)|__stack_chk\w*)$", x)), [])
             self.assertEqual(HAL_CAN - needed, CAN_UNUSED, "functions of hal_can.h that nothing calls")
+
+    def test_the_same_code_with_the_options_in_config_h(self):
+        """What TestRoleInConfigH asks of lincp/, for j1939/: the role, the channels and the J1939 options may be on the command line or in config.h.
+        Every header is read first in a source of its own, so that none relies on another having read config.h before it."""
+        options = ("EV_CONFIG", "CH_A_ONLY", "J1939_ENABLE")
+
+        def preprocessed(source, include, defines):
+            r = run(["cc", "-std=c99", "-E", "-P"] + defines + ["-I" + include, "-I" + J1939, source])
+            self.assertEqual(r.returncode, 0, r.stderr[-600:])
+            return r.stdout
+
+        with tempfile.TemporaryDirectory() as tmp:
+            include = os.path.join(tmp, "include")
+            shutil.copytree(INC, include)
+            text = _read(os.path.join(INC, "config.h"))
+            for n in options:
+                text, found = re.subn(r"(?m)^//(#define %s)\b" % n, r"\1", text)
+                self.assertEqual(found, 1, n)
+            with open(os.path.join(include, "config.h"), "w", encoding="utf-8") as fh:
+                fh.write(text.replace("#define J1939_ENABLE", "#define J1939_MANUFACTURER_CODE 0x555\n#define J1939_ENABLE", 1))
+            sources = [p for p in j1939_files() if p.endswith(".c")]
+            for header in [p for p in j1939_files() if p.endswith(".h")]:
+                sources.append(os.path.join(tmp, os.path.basename(header) + ".c"))
+                with open(sources[-1], "w", encoding="utf-8") as fh:
+                    fh.write('#include "%s"\nint inlets = J1939_INLETS;\n' % os.path.basename(header))
+            for source in sources:
+                with self.subTest(source=os.path.basename(source)):
+                    by_flag = preprocessed(source, INC, ["-D" + n for n in options] + ["-DJ1939_MANUFACTURER_CODE=0x555"])
+                    self.assertTrue(by_flag == preprocessed(source, include, []), "compiles to other code when config.h has the options")
 
     def test_only_j1939_and_the_ports_include_it(self):
         bad = []

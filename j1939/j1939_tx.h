@@ -10,6 +10,8 @@
  *   PGN 32768  energy source       every second, and 100 ms after the last at the earliest when it changes; to the vehicle's charging controller
  *   PGN 64196  supply voltage      on request
  *
+ * The limits are 0 A whenever the supply is not permitted, and while another unit has the inlet's NAME (j1939_net_duplicate()).
+ *
  * Any of them also answers a request. No message is queued: what cannot be handed over now is made again from the status of a later pass.
  */
 #ifndef J1939_TX_H

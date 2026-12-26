@@ -30,6 +30,8 @@ typedef struct {
   hal_can_status_t st;
   int tec;
   uint64_t off_until;
+  uint64_t sleep_at;              /* 0: not planned */
+  uint32_t abort_after;
   int lose, repeat;
   uint32_t delay;
   hal_can_filter_t filters[HAL_CAN_FILTERS];
@@ -129,6 +131,7 @@ bool can_bus_receive(int node, hal_can_frame_t *f) {
 void can_bus_abort(int node) {
   node_t *n = at(node);
   int i;
+  if (n->abort_after != 0U) can_bus_run(n->abort_after);
   for (i = 0; i < CAN_BUS_TX_BUFFERS; i++) {
     if (!n->tx[i].used) continue;
     n->tx[i].given_up = true;
@@ -144,12 +147,18 @@ void can_bus_transceiver_set(int node, bool on) { at(node)->transceiver = on; }
 /* ---- faults ------------------------------------------------------------------------------------------------------------ */
 
 void can_bus_no_controller(int node) { at(node)->absent = true; }
-void can_bus_awake(int node, bool awake) { at(node)->awake = awake; }
+void can_bus_awake(int node, bool awake) {
+  at(node)->awake = awake;
+  at(node)->sleep_at = 0;
+}
+
+void can_bus_sleep_in(int node, uint32_t us) { at(node)->sleep_at = now_us + us + 1U; }
 void can_bus_lose(int node, int frames) { at(node)->lose = frames; }
 void can_bus_repeat(int node, int frames) { at(node)->repeat = frames; }
 void can_bus_delay(int node, uint32_t us) { at(node)->delay = us; }
 void can_bus_buffers(int node, int free_buffers) { at(node)->buffers = free_buffers; }
 void can_bus_let_through(int node, bool everything) { at(node)->everything = everything; }
+void can_bus_abort_after(int node, uint32_t us) { at(node)->abort_after = us; }
 void can_bus_destroy(int frames) { destroy = frames; }
 
 static void go_off(node_t *n) {
@@ -194,15 +203,16 @@ static int first_to_send(const node_t *n) {
   return best;
 }
 
-static void log_try(wire_t *w, int sender, const hal_can_frame_t *f, bool acked) {
+static void log_try(wire_t *w, int sender, unsigned senders, const hal_can_frame_t *f, bool acked) {
   can_bus_entry_t *e = w->last_entry >= 0 ? &can_bus_log[w->last_entry] : NULL;
-  if (!(e && !e->acked && e->sender == sender && same_frame(&e->frame, f) && w->from_us - e->to_us < 100U)) {   /* not a repetition */
+  if (!(e && !e->acked && e->sender == sender && e->senders == senders && same_frame(&e->frame, f) && w->from_us - e->to_us < 100U)) {   /* not a repetition */
     if (can_bus_logged == CAN_BUS_LOG) fail("the log is full");
     w->last_entry = can_bus_logged++;
     e = &can_bus_log[w->last_entry];
     memset(e, 0, sizeof *e);
     e->from_us = w->from_us;
     e->sender = sender;
+    e->senders = senders;
     e->frame = *f;
   }
   e->tries++;
@@ -244,11 +254,13 @@ static void deliver(node_t *n, const hal_can_frame_t *f) {
 
 static void end_frame(wire_t *w, node_t *n) {
   int i, first = -1;
+  unsigned senders = 0;
   bool collision = false, acked = false;
   hal_can_frame_t f;
   w->busy = false;
   for (i = 0; i < CAN_BUS_NODES; i++) {
     if (w->buffer[i] < 0) continue;
+    senders |= 1U << i;
     if (first < 0) first = i;
     else if (!same_frame(&n[first].tx[w->buffer[first]].f, &n[i].tx[w->buffer[i]].f)) collision = true;
   }
@@ -263,7 +275,7 @@ static void end_frame(wire_t *w, node_t *n) {
     acked = true;
     if (w->buffer[i] < 0) deliver(&n[i], &f);
   }
-  log_try(w, (int)(&n[first] - nodes), &f, acked);
+  log_try(w, (int)(&n[first] - nodes), senders, &f, acked);
   for (i = 0; i < CAN_BUS_NODES; i++) {
     buffer_t *b;
     if (w->buffer[i] < 0) continue;
@@ -287,6 +299,7 @@ static void arrivals(void) {
   int i, k, kept;
   for (i = 0; i < ALL_NODES; i++) {
     node_t *n = &nodes[i];
+    if (n->sleep_at != 0U && now_us >= n->sleep_at) can_bus_awake(i, false);
     for (k = kept = 0; k < n->way_n; k++) {
       if (n->way[k].at_us > now_us) { n->way[kept++] = n->way[k]; continue; }
       if (n->ring_n == CAN_BUS_RING) { n->st.ring_full++; continue; }
@@ -305,6 +318,7 @@ static uint64_t next_event(uint64_t stop) {
   for (i = 0; i < CAN_BUSES; i++) if (wires[i].end_us > now_us && wires[i].end_us < next) next = wires[i].end_us;   /* the end of a frame, or of an error */
   for (i = 0; i < ALL_NODES; i++) {
     if (nodes[i].st.is_bus_off && nodes[i].off_until < next) next = nodes[i].off_until;
+    if (nodes[i].sleep_at != 0U && nodes[i].sleep_at < next) next = nodes[i].sleep_at;
     for (k = 0; k < nodes[i].way_n; k++) if (nodes[i].way[k].at_us < next) next = nodes[i].way[k].at_us;
   }
   return next;

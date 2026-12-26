@@ -367,18 +367,21 @@ and compile, but the generated LIN configuration's second interface is inert (`i
 ## The vehicle's CAN bus (J1939)
 
 An optional interface between the EV and the vehicle's controllers, off by default (`J1939_ENABLE`,
-[CONFIGURATION.md](CONFIGURATION.md#the-vehicles-can-bus-j1939)). **It is unfinished**: it sends the inlet's messages, but uses none of the vehicle's. There is no CAN driver in either port, no firmware build compiles it, and it has run on a CAN bus
-in software only. The EV's status it reads through `lincp_vehicle.h`. `lincp/` does not know it: `tests/test_seam_structure.py` checks that no file of
-`lincp/` names a CAN function, and `tests/test_j1939_build.py` that without the option every object is the same byte for byte.
+[CONFIGURATION.md](CONFIGURATION.md#the-vehicles-can-bus-j1939)). **It is unfinished**: it sends the inlet's messages and asks for the VIN, but uses none of
+the vehicle's other messages. There is no CAN driver in either port, no firmware build compiles it, and it has run on a CAN bus in software only, with the
+EV's side simulated. What it knows of the EV, the status and the wish for a VIN, it reads through `lincp_vehicle.h`. `lincp/` does not know it:
+`tests/test_seam_structure.py` checks that no file of `lincp/` names a CAN function, and `tests/test_j1939_build.py` that without the option every object is
+the same byte for byte.
 
 | File | What it does |
 |---|---|
 | `lincp/include/hal_can.h` | the optional third part of the seam: the CAN controllers and their transceivers, for any use of CAN ([HAL.md](HAL.md#the-can-controllers-hal_canh)) |
 | `j1939/j1939.h` | the two calls a port or product makes: `j1939_init()` once, `j1939_step()` in every pass of the main loop |
 | `j1939/j1939_codec.c` | conversions without state: identifiers, the NAME, received numbers with their error and reserved ranges, currents, voltage, frequency |
-| `j1939/j1939_net.c` | each inlet as a unit on the bus: address claim (J1939-81), requests and refusals (J1939-21), and when to send at all |
+| `j1939/j1939_net.c`, `j1939/j1939_transport.c` | each inlet as a unit on the bus: address claim (J1939-81), requests and refusals, long messages received as broadcasts (J1939-21), and when to send at all |
 | `j1939/j1939_tx.c` | the messages sent, from the status of the inlet |
-| `j1939/j1939_rx.h` | using the vehicle's messages: not written yet. `j1939/j1939_rx_stub.c` stands in for it |
+| `j1939/j1939_vin.c` | the vehicle identification number for a session: requested, checked, shortened, and handed over or given up after 5 s |
+| `j1939/j1939_rx.h` | using the vehicle's other messages: not written yet. `j1939/j1939_rx_stub.c` stands in for it |
 
 Everything runs in the main loop, never in an interrupt routine. Every inlet has a NAME and an address of its own, and all share one controller, `J1939_CAN`.
 Frames with 11-bit identifiers are ignored; a product that wants them from the same bus reads the controller itself and passes the others on with
@@ -396,7 +399,8 @@ Frames with 11-bit identifiers are ignored; a product that wants them from the s
 
 Each of them also answers a request. Messages are not queued: what cannot be handed over is made again later from the values of then. One pass's messages wait
 in the controller at most; after 100 ms without an acknowledgment, or when a limit drops, they are taken back and made afresh, so that a vehicle that
-wakes up does not read an old, higher limit.
+wakes up does not read an old, higher limit. A frame that is on the wire at that moment still ends. Nothing new is handed over for 2 ms, counted from the
+next pass of the main loop, because its acknowledgment would otherwise count for the new frame, and an address claim could be lost unnoticed.
 
 **When it sends.** The inlet's controller may stay powered while the vehicle sleeps, so its frames have to wake the vehicle at a plug-in, and must not
 keep it awake afterwards:
@@ -408,29 +412,65 @@ stateDiagram-v2
     state "claimed for 250 ms, no message yet" as Hold
     state "messages are sent" as Up
     [*] --> Alone: power-up
-    Quiet --> Alone: plug-in, the supply is permitted, or the user or the station asks
+    Quiet --> Alone: plug-in, the supply is permitted, a VIN is wanted, or the user or the station asks
     Quiet --> Hold: a frame from another unit, answered with the claim
     Alone --> Hold: another unit acknowledges the claim
-    Alone --> Quiet: J1939_WAKE_TIME (60 s) without an answer
+    Alone --> Quiet: J1939_WAKE_TIME (60 s) without an answer, and no supply permitted
     Hold --> Up: nobody with a lower NAME has objected
     Hold --> Hold: the address is lost, the next free one is claimed
     Up --> Hold: the address is lost, or the controller was bus-off
-    Up --> Quiet: J1939_QUIET_TIME (60 s) without a frame from another unit
+    Up --> Quiet: J1939_QUIET_TIME (60 s) without a frame from another unit, and no supply permitted
+    Up --> Alone: supply permitted, and 60 s without a frame or an acknowledgment
 ```
 
-* **While the supply is permitted, an acknowledged frame counts like a received one**: a charger that only listens keeps getting its limit. When the supply
-  ends, the 60 s begin, and the limit of 0 A goes out for that long.
+* **While the supply is permitted, sending never stops**: a charger that only listens needs its limit, and the battery is being charged. An acknowledged
+  frame then counts like a received one. After 60 s with neither the bus is gone, and the claim alone is offered until somebody answers; the limit follows
+  about 250 ms later. When the supply ends, the 60 s begin, and the limit of 0 A goes out for that long if anybody listens.
+* **A plug-in** is a connector that was not there before. Without a pilot, only proximity can tell. A build without proximity checking then says "unknown",
+  and a proximity voltage in an error range does not tell whether a connector is inserted (J3068 Table 11, note 1). Message 65238 says so to the vehicle
+  ("not available", "error"), but neither starts anything, and both count as "not there" once they have lasted for 1 s. A station keeps the connection for up
+  to 1 s of 0 V, so a pilot that is gone for less is no sign that somebody has unplugged. The price: unplugging and plugging in again within 1 s is not seen
+  in these two cases. A broken pilot that is gone for longer than 1 s again and again keeps the unit awake.
 * A claim that nobody acknowledges is repeated by the controller itself. After 1 s it is taken back and offered again after a random 0 to 153 ms, because
   two units that claim one address at the same instant destroy each other's frame.
 * The first frame of another unit brings one more claim: that unit's software may not have run yet when its controller acknowledged the first one.
 * With all 120 addresses taken, the inlet says so (from address 254) and from then on only receives and answers requests for its claim. A later plug-in
   or request to start, after a quiet time, tries again.
-* Two units of this kind on one bus hear each other, and so keep each other and the bus awake.
+* **Two units with one NAME**, because both were given the same serial number or one was never given any, send from one address, and a charger could follow
+  the limit of the wrong station. When a claim with the inlet's own NAME comes in, from whatever address, `j1939_net_duplicate()` reports it and the limits
+  of that inlet are 0 A on CAN; everything else goes on. The claim is answered at once, and every later one if the inlet's own last claim is at least 80 ms
+  old, so that the other unit knows as well; for the same reason a message from the inlet's own address brings its claim again. If a second unit starts
+  within those 80 ms, it gets no answer, but it hears the limit of 0 A from its own address before it may send, and claims again. So the 80 ms must stay
+  shorter than the 100 ms between two limits. A gateway that sends the inlet's own claim back to it has the same effect. If it needs 80 ms or more for that,
+  or if a gateway between two such units needs more than 40 ms each way, the claims go on without end, at most 12 a second from each unit.
+* **What ends the 0 A,** apart from power-up, is a look for the other unit that has found nobody. It begins at a plug-in at that inlet, and when sending
+  starts anew after a quiet time; there is no quiet time while any other unit talks. The inlet claims its address twice, the second time 1.05 s after the
+  first claim was acknowledged, because the answer to the first may have been lost, or the other unit may have been silent for a moment. If neither a claim
+  with the inlet's NAME nor a message from its address has come in 0.25 s after the second one was acknowledged, the limits of the status go out again. If
+  one of them does come in, the look is over, and the 0 A stay until the next one. While nobody acknowledges, or after a bus-off, hearing nothing proves
+  nothing, and the wait begins anew. During a charge the 0 A do not end by themselves.
+* **Known limits of the look:** once the other unit is gone, or after one stray claim, the limit is back about 1.3 s after the plug-in, not at once. A unit
+  that says nothing at all during the look is taken for gone. If the other unit has another address, only its claims show it, and one lost answer can be
+  enough to miss it.
+* **Known limit: two units of this kind on one bus** hear each other's periodic messages, so neither goes quiet while the other sends, and the bus stays
+  awake. Two inlets of one unit do not have this problem. A product with two units on one bus has to solve it.
+
+**The VIN.** When a session needs it, it is requested from all units (PGN 65260), at most three times. An answer may come in one frame or as a broadcast in
+packets of 7 bytes, of which only the first 17 are kept. The VIN ends at `*`, at an unused byte (FF), a blank or 00, after 17 characters or with the message;
+by default only its first 8 characters leave the vehicle (`J1939_VIN`). Every session gets one result, within 5 s. The first request of a session goes out no
+sooner than 1 s after the last one of the session before.
+
+Several units may answer, and one that was never programmed must not hide the one that has the VIN. An answer counts only if it has at least 8 characters,
+all of them printable, and the first 8 are digits or capital letters and not all the same: 17 zeros, a row of X or `NOT_PROGRAMMED` is not a VIN. Otherwise
+the request stays open. Of two broadcasts at once only the first can be followed. So the last two units whose broadcast failed or was of no use are
+remembered, and they give way to any other. Of the two, one that came in complete without a usable VIN gives way to one that has only failed; if they are
+equal, the later to the earlier. Beside three or more units with useless broadcasts the VIN can be missed. The session is told that there is no VIN 1.25 s
+after the third request or, if a broadcast is still running then, when that has ended; at the latest after the 5 s.
 
 ## What is not here
 
-* The vehicle-side J1939 (CAN) interface of the reference is not carried over. A new one is being written ([above](#the-vehicles-can-bus-j1939)); it is
-  not connected to `lincp/` yet, and uses none of the vehicle's messages.
+* The vehicle-side J1939 (CAN) interface of the reference is not carried over. A new one is being written ([above](#the-vehicles-can-bus-j1939)); no
+  firmware runs it yet, and it uses none of the vehicle's messages but the VIN.
 * PWM charging (`PWM_CHARGE_ENABLE`) is a build option and off by default ([below](#pwm-charging) is what it does when it is on).
 * The EV measures no load current. The product can tell it (`lincp_ev_present_current_set()`); without that an ordinary stop waits 5 s before S2 opens.
 * J3068/2 power control and grid codes, and the SunSpec tunnel are not implemented

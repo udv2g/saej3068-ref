@@ -27,6 +27,7 @@ typedef struct {
   uint64_t to_us;          /* end of the last one */
   uint32_t tries;
   int sender;              /* which tells the bus; with two senders of an equal frame, the lower node */
+  unsigned senders;        /* one bit per node of this bus: more than one if they sent an equal frame at the same time, or destroyed each other's */
   bool acked;
   hal_can_frame_t frame;
 } can_bus_entry_t;
@@ -50,11 +51,13 @@ void can_bus_transceiver_set(int node, bool on);
 /* faults and conditions */
 void can_bus_no_controller(int node);                          /* can_bus_open fails */
 void can_bus_awake(int node, bool awake);                      /* asleep: neither acknowledges nor receives */
+void can_bus_sleep_in(int node, uint32_t us);                  /* asleep this much later, also in the middle of a millisecond or a frame */
 void can_bus_lose(int node, int frames);                       /* the next frames do not reach this node, though they were acknowledged */
 void can_bus_repeat(int node, int frames);                     /* the next frames reach this node twice */
 void can_bus_delay(int node, uint32_t us);                     /* frames reach this node's ring this much later */
 void can_bus_buffers(int node, int free_buffers);              /* 0 to 3 transmit buffers; 0: every send fails */
 void can_bus_let_through(int node, bool everything);           /* the filters let every frame through, which hal_can.h allows */
+void can_bus_abort_after(int node, uint32_t us);               /* the unit's pass has taken this long when it aborts: the bus goes on meanwhile */
 void can_bus_destroy(int frames);                              /* the next frames of the first bus end in a bus error; -1: all, until 0 is given */
 void can_bus_force_off(int node);                              /* bus-off now */
 void can_bus_counters(int node, uint16_t tx, uint16_t bus_off);/* start values, for the wrap */
