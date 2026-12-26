@@ -206,6 +206,9 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
 #endif
 #define EV_BOOT_LEVEL9 1000U                            /* an EV that sees CP level 9 this soon after its start was started with the connector in */
 #define EV_REASON_KEPT 1000U                            /* a wish to charge counts as new for this long while headers go on: a go-to-sleep command may cross it */
+#ifndef SE_ZERO_PAUSE
+#define SE_ZERO_PAUSE (15*60*RTI_TICKS_PER_SECOND)      /* SE, on LIN only: a setting of 0 A leaves the contactor closed for so long at most, then an ordinary stop. 0: stop at once */
+#endif
 #ifndef SE_SLEEP_DELAY
 #define SE_SLEEP_DELAY (60*RTI_TICKS_PER_SECOND)        /* the SE has had nothing to offer for this long, contactor open: it starts LIN sleep itself */
 #endif

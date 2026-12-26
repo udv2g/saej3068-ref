@@ -43,6 +43,7 @@ Choices of this implementation; the standard gives no values for them ([ARCHITEC
 | `EV_SLEEP_GRACE` | 10 s | how long headers may go on after the request before the EV sleeps anyway |
 | `EV_UNCONDITIONAL_MAX` | 3 | after this many such sleeps in one connection headers no longer wake the EV |
 | `EV_WAKE_BLOCKS`, `EV_WAKE_PAUSE`, `EV_WAKE_REPEAT` | 3, 60 s, 200 ms | blocks of three wake-up signals, the pause between blocks (6 s on the pair bench) and between signals |
+| `SE_ZERO_PAUSE` | 15 min | SE, on LIN: how long a setting of 0 A leaves the contactor closed, with 0 A offered, before it becomes an ordinary stop (15 s on the pair bench). It is meant for short shortages of current. An EV that reports 3 A or more all the time is stopped after 6.2 s; one that does not report its current is not watched, so the product's own meter has to end the pause if it finds a load. After less than 6 s the stop still takes Trampdown (6 s from the first zeros at least), so the time only says when the SE begins to stop. 0: stop at once. A bidirectional system that has to answer fast may need longer |
 | `SE_SLEEP_DELAY` | 60 s | how long the SE has had nothing to offer, with the contactor open, before it goes to sleep by itself (10 s on the pair bench) |
 | `SE_RETRY_WAKE` | 60 s | after a sleep that followed a failed negotiation: when the SE wakes the EV, once per connection (12 s on the pair bench) |
 | `SE_STALE_REQUEST` | 3 s | EvAwake = 0 from the EV's first answer on: how long nothing has come of the session before the SE lets the EV sleep |

@@ -60,7 +60,7 @@
     "old_timer_ends_with_the_sequence": "The SE restarts from Op and is slow in the new selection (a variant): with headers on the bus all the time, the EV must not go back to its start values in it.",
     "init_fails_at_the_se": "The SE finds the pair incompatible and the EV does not (a variant): the SE holds its Error 1.5 to 2.5 s and restarts, three times, the EV writes Error at Tinit, and after 38 s nobody restarts any more.",
     "user_stop_outlasts_a_restart": "The user ends the session at the EV; a restart by the SE and an outage of its control power do not make the EV charge again; after an unplug the next session charges.",
-    "setting_of_zero": "The energy management sets 0 A while charging or before the plug-in (argument): the SE stops as in 9.7.5.1, says so with code 0x19, and charges again with 16 A.",
+    "setting_of_zero": "The energy management sets 0 A (argument: the case): while charging the SE pauses at 0 A with the contactor closed, for SE_ZERO_PAUSE at most, then stops as in 9.7.5.1; before the plug-in, for a fixed load and after a stop by the user there is no pause. Code 0x19 each time, and it charges again with 16 A.",
     "internal_fault": "The product reports an internal fault at the SE or the EV, while charging, in Ver, in Init, or between the EV's choice and the SE's Complete (argument): the supply ends with Deny_V, then the status of the task in progress is Error until the fault is gone, and the pair charges again.",
     "state_passes_in_one_tick": "Runs the pilot state machine twice in every tick, as the LIN code does at times, and puts CP at 9 V while charging, or at 0 V while the EV pauses (argument), for 0.5 s eight times: shorter than Tglitch, so nothing may change.",
     "old_init_frames": "Sends the SE back to Ver eighty times while its first Init frames are on the wire, at swept moments: Init frames of the old control sequence must not count in the new one (EvStatusInit stays Incomplete in Ver), and the pair charges.",
@@ -170,6 +170,10 @@
     "pwm_lower_offer": "A lower PWM offer at 50 phases between the EV's tick and the pilot, with ticks that vary, so that an edge waits in some measurements only (argument: the longest tick): the EV follows within 5 s.",
     "pwm_digital": "A PWM pilot of 5 %, at the plug-in or after an offer (argument): S2 stays open or opens, and closes when there is an offer.",
     "lock_at_a_pwm_station": "The inlet's lock at a station that offers only PWM (argument: the build and the offer): the EV locks only when it can charge there.",
-    "lock_over_a_restart": "LIN starts over while the pair charges (argument: how): the inlet stays locked, and the pair charges again."
+    "lock_over_a_restart": "LIN starts over while the pair charges (argument: how): the inlet stays locked, and the pair charges again.",
+    "zero_as_it_closes": "A setting of 0 A at 140 moments around the closing of the contactor: it never closes after the setting.",
+    "zero_pause_again": "A second pause at 0 A has its whole time (argument 0); a fixed load that the EV reports in a pause ends it (1).",
+    "zero_pause_load": "An EV that draws current in a pause at 0 A by its own report (argument: the case): 3 A or more on a line contact for 6.2 s without a break ends the pause, with Deny_V and code 0x22; less, a break, or no report does not.",
+    "zero_pause_short": "A product with a pause of 2 s at 0 A (layer variant): Deny_V still comes only after Trampdown."
   }
 }

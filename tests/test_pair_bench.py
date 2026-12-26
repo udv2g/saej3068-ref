@@ -108,7 +108,9 @@ SCENARIOS = [(n, n, ()) for n in ("session", "se_starts_ver_in_time", "ev_ready_
 SCENARIOS += [("cp_held_at_%d_%d_v" % divmod(v, 10), "cp_level_held", (v,)) for v in (0, 15, 20, 30, 43, 55, 60, 65, 78, 90, 102, 105, 120)]   # a CP voltage that stays (tenths of a volt)
 SCENARIOS += [("headers_stop_in_init", "headers_stop_s2_open", (0,)), ("headers_stop_in_ver", "headers_stop_s2_open", (1,)), ("headers_stop_in_a_pause", "headers_stop_s2_open", (2,)),
               ("state_passes_in_one_tick_se", "state_passes_in_one_tick", (0,)), ("state_passes_in_one_tick_ev", "state_passes_in_one_tick", (1,)),
-              ("setting_of_zero_while_charging", "setting_of_zero", (0,)), ("setting_of_zero_before_the_plug_in", "setting_of_zero", (1,))]
+              ("setting_of_zero_pause", "setting_of_zero", (0,)), ("setting_of_zero_before_the_plug_in", "setting_of_zero", (1,)), ("setting_of_zero_for_too_long", "setting_of_zero", (2,)),
+              ("setting_of_zero_fixed_load", "setting_of_zero", (3,)), ("setting_of_zero_and_a_stop", "setting_of_zero", (4,)), ("zero_as_it_closes", "zero_as_it_closes", ()), ("zero_pause_twice", "zero_pause_again", (0,)), ("zero_pause_then_a_fixed_load", "zero_pause_again", (1,))]
+SCENARIOS += [("zero_pause_load_%d" % k, "zero_pause_load", (k,)) for k in range(10)]
 SCENARIOS += [("fixed_load_told_before", "fixed_load_told_before", ())]
 SCENARIOS += [("first_code_list_%d" % k, "first_code_list", (k,)) for k in range(3)]
 SCENARIOS += [("internal_fault_%s_%s" % (("se", "ev")[k & 1], ("while_charging", "in_ver", "in_init", "after_the_choice")[k >> 1]), "internal_fault", (k,)) for k in range(8)]
@@ -286,6 +288,7 @@ EV_V1_ORDER = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        LW(
 EV_NEVER_COMPLETES = ("src/lin-cp.c", "        EvStatusVer[ch] = Complete;\n        LW(ch, l_u8, EvConnectionType", "        LW(ch, l_u8, EvConnectionType")
 # the EV of version 1 as a partner, by its behaviour: that order; a stop without Deny_V; no LIN sleep and no CRC pages; after a time-out Error together with EvAwake = 0 for 2 s, then its start values, without a limit.
 # The older one keeps its status and EvAwake = 0 after headers have been missing in Ver or Init, until a go-to-sleep command
+SHORT_PAUSE = ("include/config.h", "#ifndef SE_ZERO_PAUSE\n", "#undef SE_ZERO_PAUSE\n#define SE_ZERO_PAUSE 2000UL\n#ifndef SE_ZERO_PAUSE\n")
 V1_EV = [EV_V1_ORDER,
          ("src/lin-cp.c", "(ev_permit_p(ch) ? Permit_V : Deny_V);   /* 9.7.2.1", "Permit_V;   /* 9.7.2.1"),
          ("src/pilot.c", "  return (bool)(ev_deny_since[ch] != 0U || ((uint8_t)(ready | EV_READY_FLAG_DESIRE_TO_CHARGE) == _EV_READY && (ready & EV_READY_FLAG_DESIRE_TO_CHARGE) == 0U));", "  (void)ready; return FALSE;"),
@@ -506,7 +509,7 @@ VARIANTS = [
     ("ev_built_without_a_configuration", NOT_CONFIGURED, "unconfigured_ev", (30,), ("pass", None)),
     ("se_does_not_wait_for_late_values", [("include/config.h", "#define SE_UNCONFIGURED_TIME 1000U ", "#define SE_UNCONFIGURED_TIME 100U ")], "unconfigured_ev", (20,), ("fail", "0 expected")),
     ("se_starts_over_with_an_unconfigured_ev", [("src/lin-cp.c", "&& !ev_unconfigured[ch] && (init_restarts[ch]", "&& (init_restarts[ch]")], "unconfigured_ev", (0,), ("fail", "10.4.2")),
-    ("se_opens_at_once_at_0_v", [("src/pilot.c", "      if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch)) {", "      if (pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {\n        cp0 = TRUE;\n      } else if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch)) {")], "cp_level_glitch", (), ("fail", "0.8 s at 0.0 V")),
+    ("se_opens_at_once_at_0_v", [("src/pilot.c", "      if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch) ||", "      if (pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {\n        cp0 = TRUE;\n      } else if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch) ||")], "cp_level_glitch", (), ("fail", "0.8 s at 0.0 V")),
     ("se_leaves_0_v_to_the_ev_in_init", [("src/pilot.c", "      restart = se_level_0_over(ch);\n      if (cp0_wait[ch] || restart)", "      restart = (bool)(cp0_wait[ch] && se_level_0_over(ch));\n      if (cp0_wait[ch] || restart)")], "cp_0_for_a_second", (130021,), ("fail", "9.4.1.2")),
     ("se_leaves_0_v_to_the_ev_in_version_selection", [("src/pilot.c", "        restart = se_level_0_over(ch);\n#if", "        restart = FALSE;\n#if")], "cp_0_for_a_second", (130041,), ("fail", "9.4.1.2")),
     # PWM charging (both sides built with it, but where the name says otherwise)
@@ -693,10 +696,29 @@ VARIANTS = [
     ("a_late_choice_ends_the_error", [EV_CHOOSES_ANYWAY, ("src/lin-cp.c", "              if (SeStatusVer[ch] == Error2bit) {\n", "              if (SeStatusVer[ch] == Error2bit) {\n                if (EvStatusVer[ch] == Complete) SchedulePicker[ch] = StartVer;\n")], "late_choice_keeps_the_error", (), ("fail", "10.3.2.1")),
     ("a_residual_current_trip_counts_as_a_fault", [("src/pilot.c", "(charge_control[ch] & CHARGING_DISABLED_ERROR) != 0", "(charge_control[ch] & CHARGE_CONTROL_FAULTS) != 0")], "rcd_trip", (), ("fail", "residual-current trip")),
     ("se_shows_its_error_before_s2_opens", [("src/lin-cp.c", " && (Pilot_Voltage[ch] == STATE_B || (uint32_t)(GetCurrentRTITime() - fault_deny_at[ch]) >= T_SEOPEN)) {", ") {")], "internal_fault", (0,), ("fail", "before the EV had opened S2")),
-    ("se_offers_0_a_for_ever", [("src/lin-cp.c", "  if (zero == setting_0[ch]) return;", "  if (zero || !zero) return;")], "setting_of_zero", (0,), ("fail", "with a setting of 0 A")),
-    ("the_ses_first_list_is_the_old_page", [("src/lin-cp.c", "      info_codes_new_start(ch);\n      StartScheduleVer(ch);", "      StartScheduleVer(ch);")], "first_code_list", (2,), ("fail", "9.4.1.2")),
-    ("the_evs_first_list_is_the_old_page", [("src/lin-cp.c", "static void init_signals(uint8_t ch) {\n  info_codes_new_start(ch);\n", "static void init_signals(uint8_t ch) {\n")], "first_code_list", (0,), ("fail", "9.4.1.3")),
+    ("se_offers_0_a_for_ever", [("src/lin-cp.c", "  if (zero == setting_0[ch]) return;", "  if (zero || !zero) return;")], "setting_of_zero", (1,), ("fail", "does not say that its energy management")),
+    ("the_pause_never_ends", [("src/lin-cp.c", "overcurrent[ch] || (uint32_t)(GetCurrentRTITime() - pause_since[ch]) >= SE_ZERO_PAUSE)", "overcurrent[ch])")], "setting_of_zero", (2,), ("fail", "that is no pause")),
+    ("the_pause_stays_when_the_contactor_opens", [("src/lin-cp.c", "return (bool)(se_supplies_on_lin_p(ch) && !check_remote_code(", "return (bool)((pausing[ch] || se_supplies_on_lin_p(ch)) && !check_remote_code("), ("src/pilot.c", "desire_to_charge_p(ch) && !SETTING_0_P(ch) && pilot", "desire_to_charge_p(ch) && pilot"), ("src/pilot.c", " || (!last_contactor_state[ch] && SETTING_0_P(ch))) {", ") {")], "setting_of_zero", (4,), ("fail", "closed the contactor for a pause")),
+    ("the_second_pause_has_the_time_of_the_first", [("src/lin-cp.c", "    pause_since[ch] = GetCurrentRTITime();\n", "    if (!pause_since[ch]) pause_since[ch] = GetCurrentRTITime();\n")], "zero_pause_again", (0,), ("fail", "the time of the first")),
+    ("a_fixed_load_does_not_end_the_pause", [("src/lin-cp.c", "    if (!may_pause(ch)) {  ", "    if (!se_supplies_on_lin_p(ch)) {  ")], "zero_pause_again", (1,), ("fail", "a fixed load reported in the pause")),
+    ("the_code_stays_after_the_pause", [("src/lin-cp.c", "    (void)clear_info_code(ch, SEINFOENTRY_EMS_CHARGING_DELAYED);\n", "")], "setting_of_zero", (0,), ("fail", "still says 0x19")),
+    ("the_contactor_closes_on_an_old_setting", [("src/pilot.c", "desire_to_charge_p(ch) && !SETTING_0_P(ch) && pilot", "desire_to_charge_p(ch) && pilot"), ("src/pilot.c", " || (!last_contactor_state[ch] && SETTING_0_P(ch))) {", ") {")], "zero_as_it_closes", (), ("fail", "closed after a setting of 0 A")),
+    ("a_load_in_the_pause_is_ignored", [("src/lin-cp.c", "    overcurrent[ch] = TRUE;", "    (void)0;")], "zero_pause_load", (0,), ("fail", "9.7.3.5")),
+    ("a_load_of_2_a_ends_the_pause", [("src/lin-cp.c", "#define PAUSE_LOAD_A     3U", "#define PAUSE_LOAD_A     2U")], "zero_pause_load", (2,), ("fail", "without an overcurrent ended")),
+    ("not_available_is_a_load", [("src/lin-cp.c", "amps >= PAUSE_LOAD_A && amps <= 250U", "amps >= PAUSE_LOAD_A")], "zero_pause_load", (3,), ("fail", "without an overcurrent ended")),
+    ("only_l1_is_looked_at", [("src/lin-cp.c", " || is_load(LR(ch, l_u8, EvPresentCurrentL2)) || is_load(LR(ch, l_u8, EvPresentCurrentL3)))", ")")], "zero_pause_load", (1,), ("fail", "9.7.3.5")),
+    ("a_report_without_a_load_changes_nothing", [("src/lin-cp.c", "    load_since[ch] = 0;\n  } else if", "    (void)0;\n  } else if")], "zero_pause_load", (4,), ("fail", "9.7.3.5")),
+    ("a_gap_in_the_reports_changes_nothing", [("src/lin-cp.c", "!load_since[ch] || (uint32_t)(now - load_last[ch]) >= T_NOLIN", "!load_since[ch]")], "zero_pause_load", (9,), ("fail", "without an overcurrent ended")),
+    ("the_overcurrent_is_forgotten_at_a_restart", [("src/lin-cp.c", "      if (overcurrent[ch]) (void)set_info_code(ch, SEINFOENTRY_OVERCURRENT);\n    }\n  }\n  if (zero ==", "      if (overcurrent[ch]) { (void)set_info_code(ch, SEINFOENTRY_OVERCURRENT); overcurrent[ch] = FALSE; }\n    }\n  }\n  if (zero ==")], "zero_pause_load", (7,), ("fail", "not said again")),
     ("a_fixed_load_is_forgotten_at_the_plug_in", [("src/lin-cp.c", "previous connection\n        say_fixed_load(ch);\n", "previous connection\n")], "fixed_load_told_before", (), ("fail", "Table 15")),
+    ("a_pause_of_2_s", [SHORT_PAUSE], "zero_pause_short", (), ("pass", None)),
+    ("a_short_pause_without_trampdown", [SHORT_PAUSE, ("src/lin-cp.c", "if (zeros_out_since[ch] && (uint32_t)((GetCurrentRTITime() | 1U) - zeros_out_since[ch]) >= T_RAMPDOWN) se_zeros", "se_zeros")], "zero_pause_short", (), ("fail", "9.7.5.1")),
+    ("the_ses_first_list_is_the_old_page", [("src/lin-cp.c", "      info_codes_new_start(ch);\n      StartScheduleVer(ch);", "      StartScheduleVer(ch);")], "zero_pause_load", (8,), ("fail", "the one before")),
+    ("the_evs_first_list_is_the_old_page", [("src/lin-cp.c", "static void init_signals(uint8_t ch) {\n  info_codes_new_start(ch);\n", "static void init_signals(uint8_t ch) {\n")], "first_code_list", (0,), ("fail", "9.4.1.3")),
+    ("the_next_vehicle_reads_the_overcurrent", [("src/lin-cp.c", "  if (overcurrent[ch]) (void)clear_info_code(ch, SEINFOENTRY_OVERCURRENT);\n  overcurrent[ch] = FALSE;\n}\n#endif", "}\n#endif")], "zero_pause_load", (8,), ("fail", "the one before")),
+    ("no_pause_at_0_a", [("src/lin-cp.c", "#if SE_ZERO_PAUSE > 0", "#if 0")], "setting_of_zero", (0,), ("fail", "a pause at 0 A ended the supply")),
+    ("a_fixed_load_is_paused", [("src/lin-cp.c", "(se_supplies_on_lin_p(ch) && !check_remote_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX))", "se_supplies_on_lin_p(ch)")], "setting_of_zero", (3,), ("fail", "that is no pause")),
+    ("one_contact_at_0_a_is_offered_the_others", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 10"), ("src/lin-cp.c", "if (se_ramping_down_p(ch) || pausing[ch]) {", "if (se_ramping_down_p(ch)) {")], "setting_per_contact", (1,), ("fail", "no pause at 0 A although")),
     ("se_hides_an_internal_fault", [("src/lin-cp.c", "        SeStatusOp[ch] = Error2bit;                    /* once S2", "        SeStatusOp[ch] = Deny_V;                    /* once S2")], "internal_fault", (0,), ("fail", "no SeStatusOp = Error")),
     # a peer whose answer the standard has a rule for
     ("ev_selects_a_version_the_se_lacks", [("src/protocol_version_handler.c", "      chosen_pver = pversions_list[i];", "      chosen_pver = 7;")],

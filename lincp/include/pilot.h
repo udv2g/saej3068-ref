@@ -117,6 +117,7 @@ void enable_desire_to_charge (uint8_t ch, CHARGE_CONTROL cause);
 bool se_supply_permitted_p(uint8_t ch);   /* SE: TRUE while it supplies, including Trampdown after an ordinary stop (9.7.5.1) */
 bool se_contactor_stays_p(uint8_t ch);    /* SE: FALSE once an ordinary stop has to open the contactor (S2 open, or TSEopen after Deny_V, 9.7.5.3) */
 bool se_ramping_down_p(uint8_t ch);       /* SE: TRUE from the stop for as long as it does not want to supply (SeAvailableCurrentX = 0) */
+void se_zeros_are_out(uint8_t ch);       /* SE: the stop that begins now needs no Trampdown */
 void se_rampdown_zero_sent(uint8_t ch);   /* SE: a SeStatus frame with every SeAvailableCurrentX = 0 went out: Trampdown starts */
 
 /*******************************************************
@@ -198,6 +199,7 @@ bool pilot_check_state_B(uint8_t ch, uint8_t threshold);
 bool pilot_check_state_E(uint8_t ch, uint8_t threshold);
 bool pilot_check_state_A(uint8_t ch, uint8_t threshold);
 bool pilot_check_below_level_6(uint8_t ch, uint8_t threshold);   /* CP level 0 as J3068 Table 9 has it: anything under 4.5 V, whatever the band */
+bool se_supplies_on_lin_p(uint8_t ch);      /* SE: the contactor is closed in a LIN-CP session */
 bool se_contactor_closed_p(uint8_t ch);     /* SE: the state machine holds the contactor closed */
 bool se_cp_level_0_p(uint8_t ch);           /* SE: CP is at level 0, or has been and is not back yet */
 void se_pwm_timer_start(uint8_t ch);        /* SE built with PWM: schedule Ver begins */

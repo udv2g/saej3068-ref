@@ -157,6 +157,7 @@ bool charging_wanted_p(uint8_t ch) {
   return (bool)((charge_control[ch] & ~(CHARGING_DISABLED_START_DELY | CHARGING_DISABLED_UNLOCK_REQ | CHARGING_DISABLED_BUTTON | CHARGING_DISABLED_FIXED_LOAD)) == 0);
 }
 
+bool se_supplies_on_lin_p(uint8_t ch) { return (bool)(Evse_State[ch] == EVSE_LR); }
 bool se_contactor_closed_p(uint8_t ch) { return (bool)(Evse_State[ch] == EVSE_LR || Evse_State[ch] == EVSE_C2); }
 
 void disable_desire_to_charge(uint8_t ch, CHARGE_CONTROL cause) {
@@ -202,6 +203,12 @@ void se_rampdown_zero_sent(uint8_t ch) {
     rampdown_started[ch] = TRUE;
     rampdown_since[ch] = GetCurrentRTITime();
   }
+}
+
+/* an ordinary stop after every SeAvailableCurrentX = 0 has been on the wire for Trampdown already, in a pause at 0 A. Call it after the cause is set */
+void se_zeros_are_out(uint8_t ch) {
+  rampdown_state[ch] = RAMPDOWN_DENY;
+  rampdown_since[ch] = GetCurrentRTITime();
 }
 
 static void se_rampdown_update(uint8_t ch) {
@@ -918,6 +925,13 @@ void se_pwm_timer_start(uint8_t ch) {
 }
 #endif
 
+/* a setting of 0 A that comes between the decision to close the contactor and the closing: it stays open */
+#ifdef EV_CONFIG
+#define SETTING_0_P(ch) FALSE
+#else
+#define SETTING_0_P(ch) se_setting_is_0_p(ch)
+#endif
+
 void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
   static uint8_t contactor_state[2] = {0, 0}, last_contactor_state[2] = {0, 0};
   bool cp0 = FALSE, restart = FALSE;
@@ -1061,13 +1075,13 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
 #endif
       restart = se_level_0_over(ch);
       if (cp0_wait[ch] || restart) {   /* no way back into the control sequence that CP level 0 has ended */
-      } else if (LINPermitVoltage[ch] && desire_to_charge_p(ch) && pilot_check_state_C(ch, FILTER_VERY_HIGH_THRESH))
+      } else if (LINPermitVoltage[ch] && desire_to_charge_p(ch) && !SETTING_0_P(ch) && pilot_check_state_C(ch, FILTER_VERY_HIGH_THRESH))
         SetEvseState(ch, EVSE_LR);
       break;
 
     case EVSE_LR:              //LIN Ready to charge
       contactor_state[ch] = 1; //closed
-      if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch)) {   /* 9.7.4.2, 9.7.5; 9.7.5.1: an ordinary stop only after Trampdown */
+      if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch) || (!last_contactor_state[ch] && SETTING_0_P(ch))) {   /* 9.7.4.2, 9.7.5; 9.7.5.1: an ordinary stop only after Trampdown */
         SetEvseState(ch, EVSE_LN);
       } else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH)) {   /* 9.7.2.6, 10.8.3.1: anything but CP level 6, in a band or between two, 0 V too, opens the contactor after Tglitch; one time for all of it, whatever the voltage changes to meanwhile. CP level 12: above */
         if (!lr_away_since[ch]) {

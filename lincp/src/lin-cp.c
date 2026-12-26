@@ -19,6 +19,8 @@ static enum FrameFlag EvMinVoltsFrame[2], EvCurrentsFrame[2], EvMaxVoltsFrame[2]
 static bool lin_Restart[2] = {FALSE, FALSE}, ver_Restart[2] = {FALSE, FALSE}, mcu_Restart[2] = {FALSE, FALSE}, pwr_Restart[2] = {FALSE, FALSE}, int_Restart[2] = {FALSE, FALSE};
 static bool mcu_reset_pending[2];   /* the MCU was reset (not power-on) and CP level 12 has not been measured since: J3068 10.6.1, Table 16 0x15 */
 static uint8_t EvConnType[2];          /* SE: EvConnectionType read in Init (J3068 8.3.2); Not Available until then */
+static uint32_t zeros_out_since[2];      /* SE: the first SeStatus frame that carried them; 0: they are not out */
+static bool overcurrent[2];             /* SE: the EV has drawn current in a pause at 0 A; until the setting changes or the connector is out */
 static bool rampdown_zero_written[2];   /* SE: every SeAvailableCurrentX = 0 has been written for the ramp-down of an ordinary stop (J3068 9.7.5.1) */
 #else
 bool SeNomVoltagesRcvd[2] = {FALSE, FALSE}, SeMaxCurrentsRcvd[2] = {FALSE, FALSE};
@@ -155,6 +157,8 @@ void lin_cp_note_mcu_reset(void) {
 /* the pilot reads CP level 12: no connection session spans the reset, so there is nothing to report to the next EV */
 void lin_cp_no_connection(uint8_t ch) {
   mcu_reset_pending[ch] = FALSE;
+  if (overcurrent[ch]) (void)clear_info_code(ch, SEINFOENTRY_OVERCURRENT);
+  overcurrent[ch] = FALSE;
 }
 #endif
 
@@ -1188,7 +1192,10 @@ static bool se_check_ev_configured(uint8_t ch) {
   return FALSE;
 }
 
-/* The energy management's setting is 0 A: an ordinary stop (9.7.5.1: zeros, Trampdown, Deny_V), not an offer of 0 A that lasts, which 9.6.2.5 does not allow below EvMinCurrentX. So it is
+/* The energy management's setting is 0 A. On LIN the permission to supply (SeStatusOp) and the current limit (SeAvailableCurrentX) are two signals, so 0 A need not end the supply: while the contactor is
+   closed the SE pauses, with 0 A on every contact, SeStatusOp = Permit_V and the contactor closed, for SE_ZERO_PAUSE at most. That is for a shortage that soon ends: 9.6.2.5 allows nothing below
+   EvMinCurrentX while power is available. Then, when the EV draws current all the same (se_pause_load()), and at once when nothing is supplied yet, when the EV reports a fixed load (info code 0x25) or on PWM, where one pilot signal says both, it is an ordinary
+   stop (9.7.5.1: zeros, Trampdown, Deny_V). A pause never closes the contactor. The setting counts as 0 A
    when every line contact is at 0, and when a contact that the SE supplies is at 0 and the EV needs current there (N goes by EvMinCurrentL1, as in the offer). Otherwise that contact is offered
    0 and the others their setting. The SE says why (Table 16, 0x19) and supplies again when the setting allows it (9.7.5.4). */
 static bool setting_0[2];
@@ -1207,17 +1214,66 @@ static bool setting_is_0(uint8_t ch) {
                 SP(((c.C2_L2 == 0U && SeMaxAmpsL2[ch] != 0U && needs_amps(EvMinAmpsL2[ch])) || (c.C3_L3 == 0U && SeMaxAmpsL3[ch] != 0U && needs_amps(EvMinAmpsL3[ch]))), FALSE));
 }
 
+bool se_setting_is_0_p(uint8_t ch) { return setting_is_0(ch); }
+
+static bool pausing[2];
+static uint32_t pause_since[2], load_since[2], load_last[2];   /* load_since: the first of the reports of a load that have come without a break; 0: none */
+
+/* the SE may go on with its pause, or begin one: not again after a stop, whose setting is still the same */
+static bool may_pause(uint8_t ch) {
+#if SE_ZERO_PAUSE > 0
+  return (bool)(se_supplies_on_lin_p(ch) && !check_remote_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX));
+#else
+  (void)ch;
+  return FALSE;
+#endif
+}
+
+/* An EvPresentCurrents frame has come. An EV that reports a load of PAUSE_LOAD_A or more on a line contact in every frame for PAUSE_LOAD_TIME does not follow the 0 A: overcurrent (the recommendation in
+   J3068 9.7.3.5: more than 1.3 A above an offer under 12 A). One frame without such a load, or TnoLIN without a frame, and the time starts again. Error and Not Available are no load: an EV that does not
+   report cannot be judged here. This goes by the EV's own word; protection against overcurrent needs a meter in the product */
+#define PAUSE_LOAD_A     3U                                /* the product may round up (lincp.h): 2 A may be 1.01 A */
+#define PAUSE_LOAD_TIME  (31UL * RTI_TICKS_PER_SECOND / 5UL)   /* 6.2 s */
+static bool is_load(l_u8 amps) { return (bool)(amps >= PAUSE_LOAD_A && amps <= 250U); }
+static void se_pause_load(uint8_t ch) {
+  uint32_t now = GetCurrentRTITime();
+  if (!pausing[ch] || !(is_load(LR(ch, l_u8, EvPresentCurrentL1)) || is_load(LR(ch, l_u8, EvPresentCurrentL2)) || is_load(LR(ch, l_u8, EvPresentCurrentL3)))) {
+    load_since[ch] = 0;
+  } else if (!load_since[ch] || (uint32_t)(now - load_last[ch]) >= T_NOLIN) {
+    load_since[ch] = now | 1U;
+  } else if ((uint32_t)((now | 1U) - load_since[ch]) >= PAUSE_LOAD_TIME) {
+    overcurrent[ch] = TRUE;
+  }
+  load_last[ch] = now;
+}
+
 static void se_setting_check(uint8_t ch) {
   bool zero = setting_is_0(ch);
   if (zero) setting_0_at[ch] = evse_state[ch].set_c;
+  if (zero && pausing[ch]) {
+    if (!may_pause(ch)) {                                      /* a fixed load, or the contactor has opened for another reason */
+      pausing[ch] = FALSE;
+      disable_desire_to_charge(ch, CHARGING_DISABLED_SETTING_0);
+    } else if (overcurrent[ch] || (uint32_t)(GetCurrentRTITime() - pause_since[ch]) >= SE_ZERO_PAUSE) {
+      pausing[ch] = FALSE;
+      disable_desire_to_charge(ch, CHARGING_DISABLED_SETTING_0);
+      if (zeros_out_since[ch] && (uint32_t)((GetCurrentRTITime() | 1U) - zeros_out_since[ch]) >= T_RAMPDOWN) se_zeros_are_out(ch);   /* Deny_V at once; after a shorter pause the ordinary stop counts Trampdown */
+      if (overcurrent[ch]) (void)set_info_code(ch, SEINFOENTRY_OVERCURRENT);
+    }
+  }
   if (zero == setting_0[ch]) return;
   setting_0[ch] = zero;
+  pausing[ch] = (bool)(zero && may_pause(ch));
+  load_since[ch] = 0;
   if (zero) {
-    disable_desire_to_charge(ch, CHARGING_DISABLED_SETTING_0);
+    pause_since[ch] = GetCurrentRTITime();
+    if (!pausing[ch]) disable_desire_to_charge(ch, CHARGING_DISABLED_SETTING_0);
     (void)set_priority_info_code(ch, SEINFOENTRY_EMS_CHARGING_DELAYED);
   } else {
     enable_desire_to_charge(ch, CHARGING_DISABLED_SETTING_0);
     (void)clear_info_code(ch, SEINFOENTRY_EMS_CHARGING_DELAYED);
+    if (overcurrent[ch]) (void)clear_info_code(ch, SEINFOENTRY_OVERCURRENT);
+    overcurrent[ch] = FALSE;
   }
 }
 
@@ -1299,6 +1355,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       InitializeLINvariables(ch); // reinit if a restart
       clear_all_info_codes(ch); // Clear any info codes from a previous connection
       if (setting_0[ch]) (void)set_priority_info_code(ch, SEINFOENTRY_EMS_CHARGING_DELAYED);   /* still so */
+      if (overcurrent[ch]) (void)set_info_code(ch, SEINFOENTRY_OVERCURRENT);
       if (lin_Restart[ch])  {
         (void)set_priority_info_code(ch, SEINFOENTRY_NO_LIN);
         lin_Restart[ch] = FALSE;
@@ -1538,7 +1595,10 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     case RunOp:
       if (LFT(ch, SeStatus)) {                  /* 9.7.5.1: Trampdown counts from the frame that carried SeAvailableCurrentX = 0 */
         LFC(ch, SeStatus);
-        if (rampdown_zero_written[ch]) se_rampdown_zero_sent(ch);
+        if (rampdown_zero_written[ch]) {
+          if (!zeros_out_since[ch]) zeros_out_since[ch] = GetCurrentRTITime() | 1U;
+          se_rampdown_zero_sent(ch);
+        }
         if (fault_deny[ch] == DENY_WRITTEN) { fault_deny[ch] = DENY_SENT; fault_deny_at[ch] = GetCurrentRTITime(); }
       }
       SeStatusOp[ch] = (se_supply_permitted_p(ch) && (se_contactor_closed_p(ch) || Pilot_Voltage[ch] == STATE_B || Pilot_Voltage[ch] == STATE_C)) ? Permit_V : Deny_V;   /* 9.7.5, 10.8.3.1, 10.8.4.1: Permit_V only while the SE is willing to supply (or ramps down, 9.7.5.1) and CP is at level 9 or 6. While the contactor is closed the CP level alone does not take it back: a level that stays wrong opens the contactor after Tglitch (9.7.2.6, pilot.c), and Deny_V goes out with that */
@@ -1561,7 +1621,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         }
         LINPermitVoltage[ch] = (LR(ch, l_u8, EvStatusOp_EvStatus) == Permit_V); // = 1 when contactor closure is allowed
         se_fixed_load_check(ch);
-        if (se_ramping_down_p(ch)) {   /* 9.7.5.1: every SeAvailableCurrentX = 0 for Trampdown before Deny_V */
+        if (se_ramping_down_p(ch) || pausing[ch]) {   /* 9.7.5.1: every SeAvailableCurrentX = 0 for Trampdown before Deny_V */
           LW(ch, l_u8, SeAvailableCurrentL1, 0);
           LW(ch, l_u8, SeAvailableCurrentL2, SP(0, NotAvail_8bit));
           LW(ch, l_u8, SeAvailableCurrentL3, SP(0, NotAvail_8bit));
@@ -1572,6 +1632,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
           }
         } else {
           rampdown_zero_written[ch] = FALSE;
+          zeros_out_since[ch] = 0;
           write_offer(ch);
         }
       }
@@ -1609,8 +1670,8 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     /* a frame of the control sequence before may still have come in after the restart. Only one that this sequence has asked for is a response in it: these but EvInfoList are in schedule Op only */
     bool in_op = (bool)(SchedulePicker[ch] == RunOp);
     bool ev_responded = (bool)((LFT(ch, EvInfoList) && list_out && ver_list_sent[ch]) || (in_op && (LFT(ch, EvID) || LFT(ch, EvJ3072))));   /* cleared by their handlers below */
-    if (LFT(ch, EvPresentCurrents)) { LFC(ch, EvPresentCurrents); if (in_op) ev_responded = TRUE; }   /* no handler reads these two */
-    if (LFT(ch, EvModeCtrl)) { LFC(ch, EvModeCtrl); if (in_op) ev_responded = TRUE; }
+    if (LFT(ch, EvPresentCurrents)) { LFC(ch, EvPresentCurrents); if (in_op) { ev_responded = TRUE; se_pause_load(ch); } }
+    if (LFT(ch, EvModeCtrl)) { LFC(ch, EvModeCtrl); if (in_op) ev_responded = TRUE; }   /* no handler reads it */
     if (ev_responded) schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
   }
   info_code_pages(ch);

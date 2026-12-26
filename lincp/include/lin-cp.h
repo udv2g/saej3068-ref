@@ -33,6 +33,7 @@ void lin_cp_ev_pages(uint8_t ch);                /* EV, from the ticks without a
 void tell_version(void);                         /* EV, from the main loop: prints the version it has chosen */
 #endif
 void lin_cp_ev_fixed_load_set(uint8_t ch, bool on);   /* EV: info code 0x25, for as long as the product says so */
+bool se_setting_is_0_p(uint8_t ch);     /* SE: the energy management's setting stops or pauses the supply now */
 void lin_cp_no_connection(uint8_t ch);  /* SE: CP level 12 measured, no connection session spans that reset */
 
 void PrintLinCPStatus(uint8_t ch);

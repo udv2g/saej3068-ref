@@ -175,7 +175,7 @@ REQS = [
     ("J3068 9.5.1.2", "During the Protocol Version selection the SE runs schedule Ver.", "shall"),
     ("J3068 9.6.1.1", "While SeStatusVer is Complete and SeStatusInit is Incomplete or Error, both nodes carry out the Initialization.", "shall"),
     ("J3068 9.6.1.2", "During the Initialization the SE runs schedule Init.", "shall"),
-    ("J3068 9.6.2.5", "Once SeStatusInit is Complete, the SE does not lower SeAvailableCurrentX below EvMinCurrentX in Op while power is available (0, the ramp-down of 9.7.5.1, aside).", "shall"),
+    ("J3068 9.6.2.5", "Once SeStatusInit is Complete, the SE does not lower SeAvailableCurrentX below EvMinCurrentX in Op while power is available (0, for the ramp-down of 9.7.5.1 or a pause for want of current, aside).", "shall"),
     ("J3068 9.7.1.1", "While SeStatusVer and SeStatusInit are Complete, both nodes carry out the Operation.", "shall"),
     ("J3068 9.7.1.2", "During the Operation the SE runs schedule Op.", "shall"),
     ("J3068 9.7.2.2", "An EV that wants AC voltage writes EvStatusOp = Permit_V.", "shall"),

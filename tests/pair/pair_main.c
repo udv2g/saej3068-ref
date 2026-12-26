@@ -5409,6 +5409,7 @@ static void sc_setting_per_contact(void) {
     t0 = t_us;
     console_send(SE_N, ">SI:10:00:00:10#");
     run_ms(9500);
+    if (g_param) { CHECK(both_charge() && nodes[EV_N]->avail_amps(0) == 0, "no pause at 0 A although one line that the EV needs is at 0: it may draw %d A", nodes[EV_N]->avail_amps(0)); run_ms(15000); }
     if (g_param == 0UL) CHECK(both_charge() && nodes[EV_N]->avail_amps(0) == 16 && nodes[EV_N]->avail_amps(1) == 0, "9.7.3.1: no single-phase supply (L1 %d A, L2 %d A)", nodes[EV_N]->avail_amps(0), nodes[EV_N]->avail_amps(1));
     else CHECK(when('K', 0, t0) >= t0 + MS(6000) && !nodes[SE_N]->hal->contactor[0], "9.6.2.5: 0 A is offered on a contact on which the EV needs 10 A, and the SE does not stop");
     run_ms(15000);                             /* the SE sleeps meanwhile, and must not take its stop back because it no longer knows what the EV needs */
@@ -5818,20 +5819,26 @@ static void sc_state_passes_in_one_tick(void) {
     CHECK(gone == 0, "Tglitch: 0.5 s of another CP level was taken for more than 1 s (seen in %u passes)", gone);
 }
 
-/* The energy management sets 0 A: an ordinary stop (9.7.5.1: zeros, Trampdown, Deny_V) with the SE's code 0x19, not an offer of 0 A that lasts. A setting above 0 ends it (9.7.5.4). The argument: 0 while
-   charging, 1 before the plug-in */
-/* REQ: J3068 9.6.2.5, J3068 9.7.5.1 */
+/* The energy management sets 0 A. The argument:
+   0: while charging, for 9 s: a pause. 0 A on every contact, SeStatusOp = Permit_V, code 0x19, the contactor and S2 closed all the time; a setting of 16 A ends it, and nothing has switched
+   1: before the plug-in: no supply
+   2: while charging, for longer than SE_ZERO_PAUSE (15 min, 15 s on the bench): then an ordinary stop, Deny_V at once, as the zeros have been out for longer than Trampdown (9.7.5.1)
+   3: while charging, and the EV reports a fixed load: the ordinary stop at once
+   4: for 2 s, and the user stops the charging at the SE meanwhile: that stop is no pause, and the end of the user's request, within the 15 s, does not close the contactor at 0 A
+   A setting above 0 A ends a stop, too (9.7.5.4) */
+/* REQ: J3068 9.6.2.5, J3068 9.7.5.1, J3068 9.7.3.1 */
 static void sc_setting_of_zero(void) {
-    unsigned long t0, n, i, t_zero = 0, t_deny = 0, t_k;
-    unsigned code = 0;
-    bench_start(g_param ? 1000 : 200);
-    if (g_param) { run_ms(500); console_send(SE_N, ">SI:00#"); t0 = t_us; run_ms(8000); }
+    unsigned long t0, n, i, t_zero = 0, t_deny = 0, t_k, amps_out = 0;
+    unsigned code = 0, stop = g_param == 2UL || g_param == 3UL;
+    bench_start(g_param == 1UL ? 1000 : 200);
+    if (g_param == 1UL) { run_ms(500); console_send(SE_N, ">SI:00#"); t0 = t_us; run_ms(8000); }
     else {
         CHECK(run_to_charging(8000), "no charging within 8 s");
+        if (g_param == 3UL) CHECK(nodes[EV_N]->set_fixed_load(1) == 1, "this layer has no fixed load");
         run_ms(1000);
         t0 = t_us;
         console_send(SE_N, ">SI:00#");
-        run_ms(9000);
+        run_ms(g_param == 2UL ? 26000 : (g_param == 4UL ? 2000 : 9000));
     }
     n = vb_frame_count(0);
     for (i = 0; i < n; i++) {
@@ -5841,23 +5848,119 @@ static void sc_setting_of_zero(void) {
         if (f->id == 11) for (k = 1; k < 8U; k++) if (f->bytes[k] == 0x19U) code++;
         if (f->id != 2) continue;
         if (!t_zero && sig(f, "SeAvailableCurrentL1") == 0U) t_zero = frame_start_us(f);
+        if (t_zero && (sig(f, "SeAvailableCurrentL1") || sig(f, "SeAvailableCurrentL2") || sig(f, "SeAvailableCurrentL3") || sig(f, "SeAvailableCurrentN"))) amps_out++;
         if (!t_deny && t_zero && sig(f, "SeStatusOp") == 0U) t_deny = frame_start_us(f);
     }
     t_k = when('K', 0, t0);
     INFO("0 A set: zeros on the wire after %.0f ms, Deny_V after %.0f ms, the contactor open after %.0f ms; code 19h in %u places", DT_MS(t_zero, t0), DT_MS(t_deny, t0), DT_MS(t_k, t0), code);
-    CHECK(!nodes[SE_N]->hal->contactor[0], "9.6.2.5: the contactor is closed with a setting of 0 A");
-    if (!g_param) CHECK(t_zero && t_deny >= t_zero + MS(6000) && t_k >= t_deny, "9.7.5.1: not an ordinary stop with zeros and Trampdown (6 s)");
     CHECK(code > 0, "Table 16: the SE does not say that its energy management delays charging (0x19)");
-    console_send(SE_N, ">SI:10#");
+    CHECK(amps_out == 0, "9.7.3.1: a current was offered in %lu frames at a setting of 0 A", amps_out);
+    if (g_param == 0UL || g_param == 4UL) {
+        CHECK(t_zero && t_zero <= t0 + MS(1000), "9.7.3.2: no 0 A on the wire after a setting of 0 A");
+        CHECK(!t_deny && !t_k && both_charge() && !when('S', 'B', t0), "a pause at 0 A ended the supply: Deny_V after %.0f ms, the contactor open after %.0f ms", DT_MS(t_deny, t0), DT_MS(t_k, t0));
+        CHECK(nodes[EV_N]->avail_amps(0) == 0, "9.7.3.3: the EV may draw %d A in the pause", nodes[EV_N]->avail_amps(0));
+    } else CHECK(!nodes[SE_N]->hal->contactor[0], "the contactor is closed with a setting of 0 A that is no pause");
+    if (stop) CHECK(t_zero && t_k >= t_deny && t_deny >= t0 + MS(g_param == 2UL ? 15000UL : 6000UL) && t_deny <= t0 + MS(g_param == 2UL ? 15500UL : 7500UL),
+                    "9.7.5.1: not an ordinary stop with zeros for Trampdown (6 s) or longer: Deny_V after %.0f ms", DT_MS(t_deny, t0));
+    if (g_param == 4UL) {
+        t0 = t_us; console_send(SE_N, ">EU:82:S#"); run_ms(8000);
+        CHECK(when('K', 0, t0), "the user's stop did not open the contactor in the pause");
+        console_send(SE_N, ">EU:82:C#"); run_ms(4000);
+        CHECK(!nodes[SE_N]->hal->contactor[0], "the SE closed the contactor for a pause at 0 A");
+    }
+    t0 = t_us; console_send(SE_N, ">SI:10#");
     run_ms(6000);
+    { unsigned long t_new = t0; unsigned old = 0;
+      for (i = vb_frame_count(0); i-- > 0;) { const vb_frame_t *f = vb_frame(0, i); unsigned k; if (!f || f->nbytes != 9U || frame_start_us(f) < t_new + MS(1000)) continue; if (f->id == 11) for (k = 2; k < 8U; k++) if (f->bytes[k] == 0x19U || f->bytes[k] == 0x22U) old++; }
+      CHECK(old == 0, "Table 16: the SE still says 0x19 or 0x22 in %u places after the setting of 16 A", old); }
     CHECK(both_charge() && nodes[EV_N]->avail_amps(0) == 16, "9.7.5.4: a setting of 16 A after 0 A: charging %d, the EV may draw %d A", both_charge(), nodes[EV_N]->avail_amps(0));
+    if (g_param == 0UL) CHECK(!when('K', 0, MS(8000)) && !when('S', 'B', MS(8000)), "the contactor or S2 has switched in the pause");
 }
 
-static unsigned ev_code_since(unsigned code, unsigned long from_us) {
+/* The setting of 0 A comes at one of 140 moments, 1 ms apart, after S2 has closed: the contactor never closes after it, and if it was closed before, that is a pause */
+/* REQ: J3068 9.7.5.4 */
+static void sc_zero_as_it_closes(void) {
+    unsigned k, after = 0, before = 0, lost = 0;
+    for (k = 0; k < 140U; k++) {
+        unsigned long t0, t_s2 = 0; unsigned m;
+        bench_start(200);
+        for (m = 0; m < 8000U && !t_s2; m++) { run_ms(1); t_s2 = when('S', 'C', 0); }
+        run_ms(k); t0 = t_us;
+        if (nodes[SE_N]->hal->contactor[0]) before++;
+        console_send(SE_N, ">SI:00#"); run_ms(400);
+        if (when('K', 1, t0 + 1UL)) after++;
+        console_send(SE_N, ">SI:10#"); run_ms(3000);
+        if (!both_charge()) lost++;
+    }
+    INFO("140 moments: the contactor was closed already at %u", before);
+    CHECK(before > 10U && before < 130U, "the moments do not lie around the closing: %u", before);
+    CHECK(after == 0, "the contactor closed after a setting of 0 A at %u of 140 moments", after);
+    CHECK(lost == 0, "no charging after the setting of 16 A in %u cases", lost);
+}
+
+/* Two pauses, one after the other: the second has its whole time. And a fixed load that the EV reports in a pause ends it (the argument: 0, 1) */
+/* REQ: J3068 9.7.5.1 */
+static void sc_zero_pause_again(void) {
+    unsigned long t0, t_d, t_k;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(1000);
+    console_send(SE_N, ">SI:00#"); run_ms(g_param ? 3000 : 10000);
+    if (!g_param) { console_send(SE_N, ">SI:10#"); run_ms(2000); console_send(SE_N, ">SI:00#"); t0 = t_us; run_ms(13000); CHECK(both_charge() && !when('K', 0, t0), "the second pause ended with the time of the first"); run_ms(4000); }
+    else { t0 = t_us; CHECK(nodes[EV_N]->set_fixed_load(1) == 1, "this layer has no fixed load"); run_ms(11000); }
+    t_d = wire_value_since("SeStatusOp", 0, t0); t_k = when('K', 0, t0);
+    INFO("Deny_V after %.0f ms, the contactor open after %.0f ms", DT_MS(t_d, t0), DT_MS(t_k, t0));
+    if (g_param) CHECK(t_d && t_d >= t0 + MS(5900) && t_d <= t0 + MS(7500) && t_k >= t_d, "9.7.5.1: a fixed load reported in the pause: no ordinary stop within Trampdown");
+    else CHECK(t_d >= t0 + MS(15000) && t_d <= t0 + MS(15500) && t_k >= t_d, "the second pause did not end after its 15 s");
+    CHECK(!nodes[SE_N]->hal->contactor[0], "the contactor is closed after the stop");
+}
+
+static unsigned code_since(unsigned code, unsigned long from_us) {
     unsigned long n = vb_frame_count(0), i; unsigned k, c = 0;
-    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f && f->nbytes == 9U && f->id == 12 && frame_start_us(f) >= from_us) for (k = 2; k < 8U; k++) if (f->bytes[k] == code) c++; }
+    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f && f->nbytes == 9U && f->id == 11 && frame_start_us(f) >= from_us) for (k = 2; k < 8U; k++) if (f->bytes[k] == code) c++; }
     return c;
 }
+
+/* A vehicle that goes on drawing current in a pause at 0 A, by its own report (EvPresentCurrentX). The argument:
+   0: 30 A on L1   1: 3 A on L3 only   2: 2 A on every line, which may be a rounded-up 1.01 A: no overcurrent   3: Not Available: it cannot be judged   4: 30 A, one report of 0 A after 4 s: the time starts again
+   5: 30 A and a fixed load: that stop comes first, without the code   6: 30 A on N only: not a line contact   7: 30 A, stopped, then LIN starts over: the code is said again; 16 A clears it
+   8: 30 A, stopped, unplugged: the next vehicle does not read the code   9: 30 A reported once, then no frame for 3 s, again and again: the time starts again each time
+   Deny_V and code 22h after 6.2 s; the contactor opens with S2, at most 3.2 s later */
+/* REQ: J3068 9.7.3.5 */
+static void sc_zero_pause_load(void) {
+    static const unsigned char A30[4] = { 30, 0, 0, 0 }, L3[4] = { 0, 0, 3, 0 }, A2[4] = { 2, 2, 2, 2 }, NA[4] = { 255, 255, 255, 255 }, N30[4] = { 0, 0, 0, 30 }, A0[4] = { 0, 0, 0, 0 };
+    const unsigned char *a = g_param == 1UL ? L3 : g_param == 2UL ? A2 : g_param == 3UL ? NA : g_param == 6UL ? N30 : A30;
+    unsigned long t0, t_d, t_k, from = 6100, to = 6700;
+    unsigned stop = !(g_param == 2UL || g_param == 3UL || g_param == 6UL || g_param == 9UL), k;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    (void)nodes[EV_N]->present_current(a); run_ms(1000);
+    console_send(SE_N, ">SI:00#"); t0 = t_us;
+    if (g_param == 4UL) { run_ms(4000); (void)nodes[EV_N]->present_current(A0); run_ms(300); (void)nodes[EV_N]->present_current(A30); from = 10300; to = 11000; }
+    if (g_param == 5UL) { run_ms(2000); (void)nodes[EV_N]->set_fixed_load(1); from = 8000; to = 9500; }
+    if (g_param == 9UL) for (k = 0; k < 4U; k++) { hear_wrong(4U, SE_N, 10, 0xFFU, -1); run_ms(2600); vb_clear_faults(); run_ms(400); }   /* EvPresentCurrents */
+    else run_ms(13000);
+    t_d = wire_value_since("SeStatusOp", 0, t0); t_k = when('K', 0, t0);
+    INFO("Deny_V after %.0f ms, the contactor open after %.0f ms, code 22h in %u places", DT_MS(t_d, t0), DT_MS(t_k, t0), code_since(0x22U, t0));
+    if (stop) {
+        CHECK(t_d >= t0 + MS(from) && t_d <= t0 + MS(to), "9.7.3.5: Deny_V after %.0f ms", DT_MS(t_d, t0));
+        CHECK(t_k >= t_d && t_k <= t_d + MS(3200), "the contactor opened %.0f ms after Deny_V", DT_MS(t_k, t_d));
+        CHECK((code_since(0x22U, t0) > 0) == (g_param != 5UL), "Table 16: code 22h in %u places", code_since(0x22U, t0));
+        CHECK(!nodes[SE_N]->hal->contactor[0], "the contactor is closed after the stop");
+    } else CHECK(!t_d && !t_k && !code_since(0x22U, t0), "a pause without an overcurrent ended after %.0f ms", DT_MS(t_d, t0));
+    if (g_param == 7UL) {
+        t0 = t_us; vb_set_mute(EV_N, 1); run_ms(4000); vb_set_mute(EV_N, 0); run_ms(4000);
+        CHECK(code_since(0x22U, t0 + MS(2500)) > 0, "the code is not said again after LIN has started over");
+    }
+    if (g_param == 8UL) {
+        unplug(); run_ms(3000); plug_in(0x66); t0 = t_us; run_ms(4000);
+        CHECK(code_since(0x22U, t0) == 0, "9.4.1.2: the next vehicle reads the code of the one before in %u places", code_since(0x22U, t0));
+    }
+    (void)nodes[EV_N]->present_current(A0); if (g_param == 5UL) (void)nodes[EV_N]->set_fixed_load(0);
+    console_send(SE_N, ">SI:10#"); t0 = t_us; run_ms(6000);
+    CHECK(both_charge() && code_since(0x22U, t0 + MS(1000)) == 0, "9.7.5.4: a setting of 16 A: charging %d, code 22h in %u places", both_charge(), code_since(0x22U, t0 + MS(1000)));
+}
+
+static unsigned ev_code_since(unsigned code, unsigned long from_us);
 
 /* The product says before the plug-in that its load needs EvMinCurrentX: the EV says so (0x25) in this connection, after a new start by the SE and after LIN sleep, and no more when the product takes it back */
 /* REQ: J3068 9.7.5.1 */
@@ -5874,16 +5977,30 @@ static void sc_fixed_load_told_before(void) {
     CHECK(ev_code_since(0x25U, t0) == 0, "the EV still says 0x25 after the product has taken it back");
 }
 
-static unsigned code_since(unsigned code, unsigned long from_us) {
+/* A product whose pause is shorter than Trampdown (2 s, layer variant): the zeros count for Trampdown all the same, and the EV, a slow one, has no load when Deny_V comes */
+/* REQ: J3068 9.7.5.1 */
+static void sc_zero_pause_short(void) {
+    unsigned long t0, t_z, t_d;
+    bench_start(200); charge_with_load(30.0, 8.0);
+    CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(5000);
+    console_send(SE_N, ">SI:00#"); t0 = t_us; run_ms(14000);
+    t_z = wire_value_since("SeAvailableCurrentL1", 0, t0); t_d = wire_value_since("SeStatusOp", 0, t0);
+    INFO("zeros after %.0f ms, Deny_V after %.0f ms, %.1f A when the contactor opened", DT_MS(t_z, t0), DT_MS(t_d, t0), pl.load_at_contactor_open);
+    CHECK(t_z && t_d >= t_z + MS(6000) && t_d <= t_z + MS(9500), "9.7.5.1: Deny_V %.0f ms after the first zeros, not after Trampdown", DT_MS(t_d, t_z));
+    CHECK(!nodes[SE_N]->hal->contactor[0] && pl.load_at_contactor_open <= 1.0, "the contactor opened at %.1f A", pl.load_at_contactor_open);
+}
+
+static unsigned ev_code_since(unsigned code, unsigned long from_us) {
     unsigned long n = vb_frame_count(0), i; unsigned k, c = 0;
-    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f && f->nbytes == 9U && f->id == 11 && frame_start_us(f) >= from_us) for (k = 2; k < 8U; k++) if (f->bytes[k] == code) c++; }
+    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f && f->nbytes == 9U && f->id == 12 && frame_start_us(f) >= from_us) for (k = 2; k < 8U; k++) if (f->bytes[k] == code) c++; }
     return c;
 }
 
 /* The first list of information codes in a new control sequence holds the codes that are valid then, not the page written last. The argument: 0 the EV has reported a fixed load (0x25), and the next vehicle has none;
-   1 the same EV after LIN sleep, in which the fixed load has ended; 2 the SE has said 0x19 (a setting of 0 A), and a new setting comes while the pair sleeps */
+   1 the same EV after LIN sleep, in which the fixed load has ended; 2 the SE has said 0x22 and 0x19, and a new setting comes while the pair sleeps */
 /* REQ: J3068 9.4.1.2, J3068 9.4.1.3 */
 static void sc_first_code_list(void) {
+    static const unsigned char A30[4] = { 30, 0, 0, 0 }, A0[4] = { 0, 0, 0, 0 };
     unsigned long t0;
     bench_start(200);
     if (g_param < 2UL) CHECK(nodes[EV_N]->set_fixed_load(1) == 1, "this layer has no fixed load");
@@ -5894,14 +6011,14 @@ static void sc_first_code_list(void) {
     } else if (g_param == 1UL) {
         (void)to_sleep(); run_ms(1000); (void)nodes[EV_N]->set_fixed_load(0); run_ms(500); console_send(EV_N, ">EU:82:C#"); t0 = t_us;
     } else {
-        console_send(SE_N, ">SI:00#"); run_ms(24000);
-        CHECK(asleep_se() && code_since(0x19U, 0) > 0, "the pair does not sleep, or 0x19 was not said: this shows nothing");
-        console_send(SE_N, ">SI:10#"); t0 = t_us;
+        (void)nodes[EV_N]->present_current(A30); console_send(SE_N, ">SI:00#"); run_ms(24000);
+        CHECK(asleep_se() && code_since(0x22U, 0) > 0, "the pair does not sleep, or 0x22 was not said: this shows nothing");
+        (void)nodes[EV_N]->present_current(A0); console_send(SE_N, ">SI:10#"); t0 = t_us;
     }
     run_ms(8000);
     CHECK(charging(), "no charging in the new control sequence");
     if (g_param < 2UL) CHECK(ev_code_since(0x25U, t0) == 0, "9.4.1.3: the EV still says 0x25 in %u places of the new control sequence", ev_code_since(0x25U, t0));
-    else CHECK(code_since(0x19U, t0) == 0, "9.4.1.2: the SE still says 0x19 in the new control sequence");
+    else CHECK(code_since(0x22U, t0) == 0 && code_since(0x19U, t0) == 0, "9.4.1.2: the SE still says 0x22 or 0x19 in the new control sequence");
 }
 
 /* An internal fault, reported by the product (lincp_report_fault). The argument: 0 at the SE while charging, 1 at the EV while charging; 2, 3 the same before the first header is answered; 4, 5 in Init; 6, 7 after a
@@ -6350,7 +6467,7 @@ static const scenario_t SCENARIOS[] = {
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
-    { "setting_of_zero", sc_setting_of_zero }, { "fixed_load_told_before", sc_fixed_load_told_before }, { "first_code_list", sc_first_code_list }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
+    { "setting_of_zero", sc_setting_of_zero }, { "zero_as_it_closes", sc_zero_as_it_closes }, { "zero_pause_again", sc_zero_pause_again }, { "zero_pause_load", sc_zero_pause_load }, { "first_code_list", sc_first_code_list }, { "fixed_load_told_before", sc_fixed_load_told_before }, { "zero_pause_short", sc_zero_pause_short }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
     { "unconfigured_ev", sc_unconfigured_ev }, { "pwm_session", sc_pwm_session }, { "pwm_stop", sc_pwm_stop }, { "pwm_not_after_a_dip", sc_pwm_not_after_a_dip }, { "pwm_not_after_lin", sc_pwm_not_after_lin }, { "pwm_diode_lost", sc_pwm_diode_lost }, { "pwm_cp_level_held", sc_pwm_cp_level_held }, { "pwm_and_an_ev_on_lin", sc_pwm_and_an_ev_on_lin },
     { "ev_chooses_pwm", sc_ev_chooses_pwm }, { "pwm_sleep", sc_pwm_sleep }, { "pwm_random", sc_pwm_random }, { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again },
     { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact },

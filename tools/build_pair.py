@@ -32,6 +32,7 @@ SIM = os.path.join(STACK, "tests", "ports", "s12-sci", "sim")
 V252 = "-DSUPPORT_PVERSION_252"
 # the 60 s waits of LIN sleep (config.h) are 6, 10 and 12 s on the bench: the bus model logs 4096 frames, about 45 s of a session
 SLEEP = ["-DEV_SLEEP_DELAY=6000UL", "-DEV_WAKE_PAUSE=6000UL", "-DSE_SLEEP_DELAY=10000UL", "-DSE_RETRY_WAKE=12000UL"]
+SLEEP += ["-DSE_ZERO_PAUSE=15000UL"]    # and the 15 min for which an SE pauses at 0 A are 15 s
 ROLES = {"se": {"toml": os.path.join(ROOT, "lin", "ref-se.toml"), "flags": ["-DCH_A_ONLY"] + SLEEP},
          "ev": {"toml": os.path.join(ROOT, "tests", "pair", "bench-ev.toml"), "flags": ["-DCH_A_ONLY", "-DEV_CONFIG", "-DROLE_EV"] + SLEEP,
                 "real_flags": ["-DLINP_SCI0_ENABLED=0", "-DLINP_SCI1_ENABLED=1"]}}
