@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "lin_common_api.h"
 #include "vbus.h"
@@ -83,7 +84,17 @@ typedef struct {
     int cp_open;                     /* the pilot line reads +12 V DC whatever the EV presents (connector out, conductor broken) */
     double ev_reads;                 /* the EV alone reads this voltage (its own fault); 0: it reads the line. Give 0.1 for 0 V */
     int unplugged;                   /* the connector is out: the SE reads +12 V, the EV 0 V and no connector, and they share no bus (unplug(), plug_in()) */
+    struct {                         /* disturbances of the pilot, drawn anew for each node and each event; all 0: none */
+        unsigned jitter_us;          /* each edge's time moves by up to this, either way */
+        unsigned miss;               /* of 1000 edges so many are not seen */
+        unsigned spikes;             /* of 1000 periods so many have a short spike: an extra pair of edges */
+        double volts;                /* each sample moves by up to this, either way */
+        unsigned hits;               /* of 1000 samples so many read any voltage from -12 to 12 V */
+        double hum; unsigned hum_hz; /* a sine on the line: its amplitude (V) and frequency */
+        int node;                    /* 0: both nodes, 1: the SE only, 2: the EV only */
+    } noise;
     unsigned station_pwm;            /* a PWM station: its pilot oscillates, whatever the SE under test does, high for this many us of each ms (a multiple of the 10 us step); 0: none */
+    int no_diode;                    /* the EV's diode is shorted: its load is there in the negative half too, which then reads as far below 0 V as the high level is above */
     int cp_short;                    /* the pilot line reads 0 V DC (short to ground) */
     int force_on;                    /* the pilot's high level is forced to force_volts (a level the EV's load does not explain) */
     double force_volts;
@@ -113,22 +124,50 @@ static double ev_load_high(void) {
 
 static double high_level(void) { return pl.cp_short ? 0.0 : (pl.cp_open ? 12.0 : (pl.force_on ? pl.force_volts : ev_load_high())); }
 
+static double low_level(void) { return pl.no_diode ? -high_level() : -12.0; }
+
 static double pilot_volts(unsigned long t) {
     const hal_host_t *se = nodes[SE_N]->hal;
     if (pl.cp_short) return 0.0;
     if (se->pilot_mode[0] == HAL_PILOT_LOW) return -12.0;
-    if ((pl.station_pwm || se->pilot_mode[0] == HAL_PILOT_PWM) && pl.pwm_on && !pl.cp_open) return ((t - pl.pwm_epoch_us) < pl.high_us) ? high_level() : -12.0;
+    if ((pl.station_pwm || se->pilot_mode[0] == HAL_PILOT_PWM) && pl.pwm_on && !pl.cp_open) return ((t - pl.pwm_epoch_us) < pl.high_us) ? high_level() : low_level();
     return high_level();
 }
 
+static unsigned long noise_state = 4711UL;
+static unsigned noise_rnd(unsigned below) { noise_state = (noise_state * 1103515245UL + 12345UL) & 0x7FFFFFFFUL; return below ? (unsigned)((noise_state >> 8) % below) : 0U; }
+static int noisy(unsigned n) { return pl.noise.node == 0 || pl.noise.node == (n == EV_N ? 2 : 1); }
+/* a pilot sample of node n as its ADC reads it, disturbances included */
+static uint8_t pilot_code(unsigned n, double v) {
+    if (noisy(n)) {
+        if (pl.noise.hum > 0.0) v += pl.noise.hum * sin(2.0 * 3.14159265358979 * (double)pl.noise.hum_hz * (double)t_us / 1e6);
+        if (pl.noise.volts > 0.0) v += pl.noise.volts * ((double)noise_rnd(2001) - 1000.0) / 1000.0;
+        if (pl.noise.hits && noise_rnd(1000) < pl.noise.hits) v = (double)noise_rnd(2401) / 100.0 - 12.0;
+    }
+    return adc_code(v > 13.0 ? 13.0 : (v < -13.0 ? -13.0 : v));
+}
+static void edge_to(unsigned n, int rising, unsigned long t, double v) {
+    hal_host_t *h = nodes[n]->hal;
+    if (h->edge_armed[0] && h->edge_rising[0] == (bool)rising) {
+        h->pilot_sample[0] = pilot_code(n, v);   /* sampled after the settling delay: the level the edge led to */
+        nodes[n]->pilot_edge(0, rising ? true : false, (uint16_t)(t * 24UL));
+    }
+}
 static void deliver_edge(int rising, unsigned long t) {
     unsigned n;
     for (n = 0; n < 2; n++) {
-        hal_host_t *h = nodes[n]->hal;
-        if (n == EV_N && !pl.ev_present) continue;
-        if (h->edge_armed[0] && h->edge_rising[0] == (bool)rising) {
-            h->pilot_sample[0] = adc_code(rising ? high_level() : -12.0);   /* sampled after the settling delay: the level the edge led to */
-            nodes[n]->pilot_edge(0, rising ? true : false, (uint16_t)(t * 24UL));
+        double high = pl.unplugged ? 12.0 : high_level();
+        unsigned long at = t;
+        if (n == EV_N && (!pl.ev_present || pl.unplugged)) continue;
+        if (noisy(n)) {
+            if (pl.noise.miss && noise_rnd(1000) < pl.noise.miss) continue;
+            if (pl.noise.jitter_us) at = t + noise_rnd(2U * pl.noise.jitter_us + 1U) - pl.noise.jitter_us;
+        }
+        edge_to(n, rising, at, rising ? high : low_level());
+        if (noisy(n) && rising && pl.noise.spikes && noise_rnd(1000) < pl.noise.spikes) {   /* somewhere in the high half, 2 us long */
+            unsigned long k = at + 10UL + noise_rnd(pl.high_us > 30U ? pl.high_us - 30U : 1U);
+            edge_to(n, 0, k, -12.0);
+            edge_to(n, 1, k + 2UL, high);
         }
     }
 }
@@ -177,7 +216,7 @@ static void plant_step(void) {
         if (h->window_restarts != pl.window_restarts_seen[n]) { pl.window_restarts_seen[n] = h->window_restarts; pl.window_deadline_us[n] = t_us + 1300UL; }
         if (pl.window_deadline_us[n] && t_us >= pl.window_deadline_us[n]) {
             pl.window_deadline_us[n] = 0;
-            h->pilot_sample[0] = adc_code(pl.unplugged ? (n == EV_N ? 0.0 : 12.0) : (n == EV_N && pl.ev_reads > 0.0 ? pl.ev_reads : pilot_volts(t_us)));
+            h->pilot_sample[0] = pilot_code(n, pl.unplugged ? (n == EV_N ? 0.0 : 12.0) : (n == EV_N && pl.ev_reads > 0.0 ? pl.ev_reads : pilot_volts(t_us)));
             nodes[n]->window_expired();
         }
     }
@@ -185,9 +224,9 @@ static void plant_step(void) {
 
 /* ---- a log of what the nodes did to the outside world, with the time ---------------------------------------------------------------------- */
 typedef struct { unsigned long t_us; char what; int value; } change_t;
-static change_t chg[512];
+static change_t chg[8192];
 static unsigned nchg;
-static int prev_ev_state, prev_contactor, prev_picker, prev_pilot_mode;
+static int prev_ev_state, prev_contactor, prev_picker, prev_pilot_mode, prev_cp_se, prev_cp_ev, prev_bus;
 static unsigned long exposed_since_us, max_exposed_us;   /* how long the SE's contactor has been closed while the EV's S2 is open: it must not be longer than TSEopen (3 s, 9.7.4.2) */
 
 static void note(char what, int value) {
@@ -202,6 +241,14 @@ static void track(void) {
     if (c && s != 'C' && !(pl.force_on && pl.force_volts > 5.0 && pl.force_volts < 7.0)) {   /* not while the bench holds CP at level 6 itself: the SE cannot know then */
         if (!exposed_since_us) exposed_since_us = t_us; if (t_us - exposed_since_us > max_exposed_us) max_exposed_us = t_us - exposed_since_us; }
     else exposed_since_us = 0;
+    {   /* what the bench does to them: the CP voltage each side is shown (tenths of a volt; with PWM its high level; without the noise of a scenario), and who is off the LIN bus */
+        double line = high_level();
+        int vs = (int)((pl.unplugged ? 12.0 : line) * 10.0 + 0.5), ve = (int)((pl.unplugged ? 0.0 : (pl.ev_reads > 0.0 ? pl.ev_reads : line)) * 10.0 + 0.5);
+        int bus = (vb_ext_is_muted(SE_N) ? 1 : 0) | (vb_ext_is_muted(EV_N) ? 2 : 0) | (vb_ext_bus_of(SE_N) != vb_ext_bus_of(EV_N) ? 4 : 0);
+        if (vs != prev_cp_se) { prev_cp_se = vs; note('V', vs); }         /* at the SE */
+        if (ve != prev_cp_ev) { prev_cp_ev = ve; note('v', ve); }         /* at the EV */
+        if (bus != prev_bus) { prev_bus = bus; note('B', bus); }          /* 1: the SE is muted, 2: the EV is muted, 4: they share no bus */
+    }
 }
 /* the connector out, as each side sees it, and in again with a cord whose coding the proximity input shows (0x66: 32 A, 0x38: 63 A) */
 static void unplug(void) { pl.unplugged = 1; nodes[EV_N]->hal->prox_sample[0] = 0xE5; vb_attach(1, 1); }
@@ -256,7 +303,7 @@ static void run_ms(unsigned long ms) {
 static void bench_start_with(unsigned long plug_ms, void (*setup)(void)) {
     memset(&pl, 0, sizeof pl);
     nchg = 0;
-    prev_ev_state = prev_contactor = prev_picker = prev_pilot_mode = -1;
+    prev_ev_state = prev_contactor = prev_picker = prev_pilot_mode = prev_cp_se = prev_cp_ev = prev_bus = -1;
     exposed_since_us = max_exposed_us = 0;
     t_us = 0;
     pl.plug_us = MS(plug_ms);
@@ -1500,7 +1547,7 @@ static void sc_se_limits_below_ev_minimum(void) {
     }
 }
 
-static unsigned j1772_duty(unsigned a) { return a <= 51U ? a * 5U / 3U : a * 2U / 5U + 64U; }   /* 6..51 A: A / 0.6 %; 51..80 A: A / 2.5 + 64 % */
+static unsigned j1772_duty(unsigned a) { return a <= 51U ? a * 5U / 3U : (a < 55U ? 85U : a * 2U / 5U + 64U); }   /* 6..51 A: A / 0.6 %; 55..80 A: A / 2.5 + 64 %; between them 85 % (51 A) */
 
 /* The SE's PWM duty for a large request: never above the connector's coding, never above the 80 A a PWM duty can signal (project decision, 2026-12-02). The
    argument is the PWM current expected for a 100 A request: 32 on the reference configuration (48 A SE, 32 A coding), 80 for a 100 A SE whose
@@ -1510,10 +1557,12 @@ static unsigned j1772_duty(unsigned a) { return a <= 51U ? a * 5U / 3U : a * 2U 
 static void sc_pwm_duty_cap(void) {
     unsigned expect = (unsigned)g_param;
     int d100, d255, d20;
+    unsigned a;
     bench_start(200);
     run_ms(50);
     d100 = nodes[SE_N]->pwm_duty_for(100);
     d255 = nodes[SE_N]->pwm_duty_for(250);
+    for (a = 6; a <= expect; a++) CHECK(nodes[SE_N]->pwm_duty_for(a) == (int)j1772_duty(a), "J1772 Table 6: the duty for %u A is %d %%, not %u %%", a, nodes[SE_N]->pwm_duty_for(a), j1772_duty(a));
     CHECK(nodes[SE_N]->set_coding(20) == 1, "lincp_se_set_connector_coding(0, 20) was refused");
     d20 = nodes[SE_N]->pwm_duty_for(100);
     INFO("PWM duty for 100 A: %d %%, for 250 A: %d %% (expected %u %%, %u A); after the coding fell to 20 A: %d %% (expected %u %%)", d100, d255, j1772_duty(expect), expect, d20, j1772_duty(20));
@@ -2562,8 +2611,8 @@ static void sc_info_code_pages(void) {
 }
 
 /* An SE built with PWM_CHARGE_ENABLE and an EV that never answers on LIN: the SE goes on with version selection for Tpwm_min (1.3 s) to Tpwm_max (1.5 s) after its first
-   header, then offers PWM (tests/test_pair_bench.py, the variant "pwm_fallback_time"). */
-/* REQ: J3068 9.5.2.2 */
+   header, then offers PWM (tests/test_pair_bench.py, the variant "pwm_fallback_time"). Argument 1: an SE whose supply is above 480Y/277 V (a variant) offers no PWM and does not list version 0 (5.3.2.2) */
+/* REQ: J3068 9.5.2.2, J3068 5.3.2.2, J3068 5.3.1.4 */
 static void sc_pwm_fallback(void) {
     unsigned long t_first, t_pwm, n, i, t_last = 0;
     const vb_frame_t *f0;
@@ -2576,7 +2625,13 @@ static void sc_pwm_fallback(void) {
     t_first = frame_start_us(f0);
     t_pwm = when('M', HAL_PILOT_PWM, t_first);
     n = vb_frame_count(0);
+    if (g_param == 1UL) {
+        CHECK(t_pwm == 0, "5.3.2.2: PWM at a supply above 480Y/277 V");
+        CHECK(sig(f0, "SeSupportedVersion1") != 0U && sig(f0, "SeSupportedVersion2") != 0U, "5.3.2.2: the SE lists version 0 at a supply above 480Y/277 V");
+        return;
+    }
     for (i = 0; i < n; i++) t_last = frame_start_us(vb_frame(0, i));
+    CHECK(sig(f0, "SeSupportedVersion1") == 2U, "Table 12: the first entry of the SE's list is %u, not version 2; an EV may look at it alone", sig(f0, "SeSupportedVersion1"));
     CHECK(t_pwm != 0, "9.5.2.2: the SE did not offer PWM");
     if (!t_pwm) return;
     INFO("first header %.3f s, last header %.3f s after it, PWM %.3f s after it", t_first / 1e6, (t_last - t_first) / 1e6, (t_pwm - t_first) / 1e6);
@@ -4062,6 +4117,392 @@ static void sc_stopped_ev_takes_part_again(void) {
     CHECK(both_charge(), "the EV, which had stopped, does not take part again");
 }
 
+/* ---- PWM charging: an SE and an EV built with PWM_CHARGE_ENABLE (variants) ------------------------------------------------------------------- */
+
+static int pwm_duty(void) { return nodes[SE_N]->hal->pilot_mode[0] == HAL_PILOT_PWM ? (int)nodes[SE_N]->hal->pilot_duty[0] : -1; }
+static int run_to_pwm_charging(unsigned long ms) {   /* an EV without LIN: PWM after Tpwm, then S2 and the contactor */
+    unsigned long end = t_us + MS(ms);
+    vb_attach(1, 1);
+    while (t_us < end && !(both_charge() && pwm_duty() > 0)) run_ms(1);
+    return t_us < end;
+}
+/* waits up to ms for the duty; returns how long it took (us), or 0 */
+static unsigned long wait_duty(int duty, unsigned long ms) {
+    unsigned long t0 = t_us;
+    while (t_us < t0 + MS(ms) && pwm_duty() != duty) run_ms(1);
+    return pwm_duty() == duty ? t_us - t0 + 1UL : 0UL;
+}
+
+/* A whole PWM session: every reason that lowers the current reaches the pilot while the pair charges, and the EV follows (6.2.3.1, B.1.4.1.1); pauses by either side; a setting of 0 A; a fault; an unplug,
+   after which the SE tries LIN first again (5.3.1.4) */
+/* REQ: J3068 6.2.3.1, J3068 5.3.1.4, J3068 B.1.4.1.1 */
+static void sc_pwm_session(void) {
+    unsigned long t0, t_k, t_s2, first;
+    unsigned n = 0;
+    bench_start(200);
+    CHECK(run_to_pwm_charging(8000), "no PWM charging within 8 s");
+    CHECK(pwm_duty() == 53, "the duty is %d %%, not 53 %% (32 A)", pwm_duty());
+    run_ms(1000);
+    CHECK(nodes[EV_N]->avail_amps(0) >= 30 && nodes[EV_N]->avail_amps(0) <= 32, "the EV may draw %d A at 53 %%", nodes[EV_N]->avail_amps(0));
+    CHECK(nodes[SE_N]->set_coding(13) == 1 && wait_duty(21, 100) != 0, "6.2.3.1, B.1.4.1.1: a coding of 13 A does not reach the pilot while charging (%d %%)", pwm_duty());
+    run_ms(1000);
+    CHECK(nodes[EV_N]->avail_amps(0) <= 13, "the EV still draws up to %d A after the coding fell to 13 A", nodes[EV_N]->avail_amps(0));
+    CHECK(nodes[SE_N]->set_coding(32) == 1 && wait_duty(53, 100) != 0, "the duty does not go back up with the coding");
+    CHECK(nodes[SE_N]->set_safety_limit(10) == 1 && wait_duty(16, 100) != 0, "6.2.3.1: a safety limit of 10 A does not reach the pilot while charging (%d %%)", pwm_duty());
+    CHECK(nodes[SE_N]->set_safety_limit(255) == 1 && wait_duty(53, 100) != 0, "the safety limit stays after it was removed");
+    console_send(SE_N, ">SI:10#");
+    CHECK(wait_duty(26, 200) != 0, "a setting of 16 A does not reach the pilot while charging (%d %%)", pwm_duty());
+    CHECK(both_charge(), "a change of the current ended the supply");
+    /* the EV pauses: S2 opens, then the contactor; the pilot goes on */
+    t0 = t_us; console_send(EV_N, ">EU:82:S#"); run_ms(3000);
+    t_s2 = when('S', 'B', t0); t_k = when('K', 0, t0);
+    CHECK(t_s2 && t_k && t_k >= t_s2 && t_k <= t_s2 + MS(100), "the contactor opened %.0f ms after S2", DT_MS(t_k, t_s2));
+    CHECK(pwm_duty() == 26, "the pilot changed although only the EV paused");
+    console_send(EV_N, ">EU:82:C#"); run_ms(4000);
+    CHECK(both_charge(), "no charging after the EV's pause");
+    /* the SE pauses: a steady pilot, S2 opens, then the contactor: not under load */
+    t0 = t_us; console_send(SE_N, ">EU:82:S#"); run_ms(5000);
+    t_s2 = when('S', 'B', t0); t_k = when('K', 0, t0);
+    INFO("the SE pauses: S2 open after %.0f ms, the contactor after %.0f ms", DT_MS(t_s2, t0), DT_MS(t_k, t0));
+    CHECK(t_s2 && t_s2 <= t0 + MS(3000) && t_k >= t_s2 && t_k <= t0 + MS(3200), "an ordinary stop: S2 opened after %.0f ms and the contactor after %.0f ms", DT_MS(t_s2, t0), DT_MS(t_k, t0));
+    CHECK(pwm_duty() == -1 && nodes[SE_N]->hal->pilot_mode[0] == HAL_PILOT_HIGH, "the pilot is not steady after the SE's stop");
+    console_send(SE_N, ">EU:82:C#"); run_ms(6000);
+    CHECK(both_charge() && pwm_duty() == 26, "no charging after the SE's pause, or the setting is lost (%d %%)", pwm_duty());
+    /* less than a duty cycle can say: a stop */
+    console_send(SE_N, ">SI:00#"); run_ms(5000);
+    CHECK(!nodes[SE_N]->hal->contactor[0] && pwm_duty() == -1, "a setting of 0 A: the contactor is closed or PWM goes on (%d %%)", pwm_duty());
+    console_send(SE_N, ">SI:20#"); run_ms(5000);
+    CHECK(both_charge() && pwm_duty() == 53, "no charging with a setting of 32 A after 0 A");
+    /* an internal fault: at once */
+    t0 = t_us; (void)nodes[SE_N]->report_fault(1); run_ms(4000);
+    t_k = when('K', 0, t0);
+    CHECK(t_k && t_k <= t0 + MS(100), "an internal fault: the contactor opened after %.0f ms", DT_MS(t_k, t0));
+    (void)nodes[SE_N]->report_fault(0); run_ms(5000);
+    CHECK(both_charge(), "no charging after the fault is gone");
+    /* the connector out: CP level 12 */
+    t0 = t_us; unplug(); run_ms(3000);
+    t_k = when('K', 0, t0);
+    CHECK(t_k && t_k <= t0 + MS(100), "the contactor opened %.0f ms after the unplug", DT_MS(t_k, t0));
+    vb_attach(0, 0); t0 = t_us; plug_in(0x66); vb_attach(1, 1);
+    for (n = 0; n < 1200U && pwm_duty() < 0; n++) run_ms(1);
+    CHECK(headers_in(t0, t_us, &first) > 10U && n >= 1200U, "5.3.1.4: after a new plug-in the SE did not try LIN first");
+    CHECK(run_to_pwm_charging(6000), "no charging after a new plug-in");
+}
+
+/* 0 V with a dead bus early in version selection, for so many ms (the argument), before the EV has answered: no PWM meanwhile and none before LIN has had its 1.3 s again after the return (5.3.1.4); the EV answers
+   then, and the pair charges over LIN */
+/* REQ: J3068 5.3.1.4 */
+static void sc_pwm_not_after_a_dip(void) {
+    unsigned k;
+    bench_start(200);
+    for (k = 0; k < 300000U && nodes[SE_N]->schedule_picker(0) != 3; k++) step();
+    vb_attach(1, 1); run_ms(300);
+    pl.cp_short = 1; run_ms(g_param); pl.cp_short = 0;
+    run_ms(600); vb_attach(1, 0);          /* the EV needs a moment after the return */
+    CHECK(when('M', HAL_PILOT_PWM, 0) == 0, "5.3.1.4: PWM although LIN has not been tried since the pilot's return");
+    run_ms(6000);
+    CHECK(both_charge() && pwm_duty() == -1, "no charging over LIN after 0 V for %lu ms in version selection", g_param);
+}
+
+/* An ordinary stop of the SE in a PWM session that is taken back after so many ms (the argument). The stop is finished all the same: the pilot stays steady for 3 s, because an EV may ignore a shorter pause of
+   the PWM or not close S2 again after it (SAE J1772, Appendix E), and then the pair charges. Argument 0: the EV does not open S2, and the contactor opens after 6 s (Trampdown), not before */
+/* REQ: J3068 9.5.4.2 */
+static void sc_pwm_stop(void) {
+    unsigned long t0, t_off, t_on, t_k, t_s2;
+    bench_start(200);
+    CHECK(run_to_pwm_charging(8000), "no PWM charging within 8 s");
+    run_ms(1000);
+    t0 = t_us;
+    if (g_param == 0UL) { pl.force_on = 1; pl.force_volts = 6.0; }
+    console_send(SE_N, ">EU:82:S#");
+    if (g_param == 0UL) {
+        run_ms(8000);
+        t_k = when('K', 0, t0);
+        INFO("the EV leaves S2 closed: the contactor opened after %.0f ms", DT_MS(t_k, t0));
+        CHECK(t_k >= t0 + MS(6000) && t_k <= t0 + MS(6200), "9.7.5.3: the contactor opened after %.0f ms, not after Trampdown (6 s)", DT_MS(t_k, t0));
+        pl.force_on = 0;
+        console_send(SE_N, ">EU:82:C#"); run_ms(6000);
+        CHECK(both_charge(), "no charging after the stop");
+        return;
+    }
+    run_ms(g_param);
+    console_send(SE_N, ">EU:82:C#");
+    run_ms(9000);
+    t_off = when('M', HAL_PILOT_HIGH, t0); t_on = when('M', HAL_PILOT_PWM, t0); t_k = when('K', 0, t0); t_s2 = when('S', 'B', t0);
+    CHECK(t_off != 0, "the pilot never went steady");
+    if (!t_off) return;
+    INFO("steady after %.0f ms for %.0f ms; S2 open after %.0f ms, the contactor after %.0f ms", DT_MS(t_off, t0), DT_MS(t_on, t_off), DT_MS(t_s2, t0), DT_MS(t_k, t0));
+    CHECK(t_on >= t_off + MS(2990) && t_on <= (g_param > 3000UL ? t0 + MS(g_param) : t_off + MS(3000)) + MS(200), "J1772 Appendix E: PWM began again after %.0f ms, not after 3 s", DT_MS(t_on, t_off));
+    CHECK(t_s2 && t_k >= t_s2, "the contactor opened before S2");
+    CHECK(both_charge(), "no charging within 9 s of the end of the stop");
+}
+
+/* The EV's diode shorts while the pair charges with PWM, for so many ms (the argument): the negative half no longer reads -12 V. Like a wrong voltage it is ridden through for 1 s; then the contactor opens, and it
+   does not close again before the diode is back (J1772 E.1 e, f) */
+/* REQ: J3068 9.7.2.6 */
+static void sc_pwm_diode_lost(void) {
+    unsigned long t0, t_k;
+    bench_start(200);
+    CHECK(run_to_pwm_charging(8000), "no PWM charging within 8 s");
+    run_ms(1000);
+    t0 = t_us;
+    pl.no_diode = 1; run_ms(g_param);
+    t_k = when('K', 0, t0);
+    INFO("no diode for %lu ms: the contactor opened after %.0f ms", g_param, DT_MS(t_k, t0));
+    if (g_param < 1000UL) CHECK(t_k == 0, "9.7.2.6: %lu ms without the diode opened the contactor", g_param);
+    else CHECK(t_k >= t0 + MS(1000) && t_k <= t0 + MS(1200) && when('K', 1, t0) == 0, "J1772 E.1: the contactor opened after %.0f ms, or closed again without the diode", DT_MS(t_k, t0));
+    pl.no_diode = 0; run_ms(5000);
+    CHECK(both_charge(), "no charging with the diode back");
+}
+
+/* CP held at a voltage while the pair charges with PWM; the argument is in tenths of a volt. 12 V opens the contactor within 100 ms, everything else that is not CP level 6 after Tglitch, 0 V too; at CP level 0 the
+   SE waits for the pilot, and the pair charges again after it is back */
+/* REQ: J3068 10.8.3.1 */
+static void sc_pwm_cp_level_held(void) {
+    unsigned v = (unsigned)g_param;
+    unsigned long t0, t_k;
+    bench_start(200);
+    CHECK(run_to_pwm_charging(8000), "no PWM charging within 8 s");
+    run_ms(1000);
+    t0 = t_us;
+    pl.force_on = 1; pl.force_volts = v ? v / 10.0 : 0.01;
+    run_ms(6000);
+    t_k = when('K', 0, t0);
+    INFO("%.1f V: the contactor opened after %.0f ms", v / 10.0, DT_MS(t_k, t0));
+    if (v >= 50U && v <= 70U) CHECK(t_k == 0, "CP level 6 opened the contactor");
+    else if (v >= 115U) CHECK(t_k && t_k <= t0 + MS(120), "10.8.4.1: %.1f V opened the contactor after %.0f ms", v / 10.0, DT_MS(t_k, t0));
+    else CHECK((t_k >= t0 + MS(1000) || (v >= 80U && v <= 100U)) && t_k && t_k <= t0 + MS(1200), "%.1f V: the contactor opened after %.0f ms, not after Tglitch (1 s)", v / 10.0, DT_MS(t_k, t0));
+    if (v < 45U) CHECK(pwm_duty() == -1, "the SE offers PWM at CP level 0 instead of waiting for the pilot");
+    if (!(v >= 50U && v <= 70U)) CHECK(!nodes[SE_N]->hal->contactor[0], "the contactor closed again at %.1f V", v / 10.0);
+    pl.force_on = 0;
+    run_ms(9000);
+    CHECK(both_charge(), "no charging within 9 s of the pilot's return");
+}
+
+/* An EV that answers on LIN and has not chosen a version after Tpwm (variants). The argument: 0 it does not list version 0: no PWM, at any time (J3068 5.3.1.4, J3068/1 4.2.2.1); 1 it lists version 0:
+   LIN goes on until Tver, for it has answered and may still choose; the SE shows its Error for 2 s, and PWM takes the place of the restart */
+/* REQ: J3068 9.5.2.2, J3068 5.3.1.4, J3068/1 4.2.2.1 */
+static void sc_pwm_and_an_ev_on_lin(void) {
+    unsigned long t_pwm;
+    bench_start(200);
+    run_ms(12000);
+    t_pwm = when('M', HAL_PILOT_PWM, 0);
+    if (g_param == 0UL) CHECK(t_pwm == 0, "5.3.1.4, J3068/1 4.2.2.1: PWM %.1f s after the start at an EV that answers on LIN and does not list version 0", t_pwm / 1e6);
+    else {
+        unsigned long t1 = first_frame(0, 0, 0) ? frame_start_us(first_frame(0, 0, 0)) : 0;
+        CHECK(t_pwm >= t1 + MS(6900) && t_pwm <= t1 + MS(7300), "9.5.2.2, 10.3.2.1: PWM %.2f s after the first header, not after Tver (5 s) and the 2 s of the Error", (t_pwm - t1) / 1e6);
+        CHECK(both_charge(), "no charging with PWM");
+    }
+}
+
+/* An EV that shares no version but 0 with the SE, and chooses it (a variant): SeSelectedVersion = 0 with SeStatusVer = Complete goes out for at least a whole cycle of schedule Ver, then the schedule stops and
+   the pair charges with PWM (9.5.2.5, 9.5.4) */
+/* REQ: J3068 9.5.2.5, J3068 9.5.4.1, J3068 9.5.4.2 */
+static void sc_ev_chooses_pwm(void) {
+    unsigned long n, i, t_first = 0, t_last = 0, t_end = 0;
+    unsigned lists = 0, infos = 0, errors = 0;
+    bench_start(200);
+    run_ms(6000);
+    n = vb_frame_count(0);
+    for (i = 0; i < n; i++) {
+        const vb_frame_t *f = vb_frame(0, i);
+        if (!f) continue;
+        t_end = frame_start_us(f);
+        if (f->nbytes != 9U) continue;
+        if (f->id == 0 && sig(f, "SeStatusVer") == 2U) errors++;
+        if (f->id == 0 && sig(f, "SeSelectedVersion") == 0U && sig(f, "SeStatusVer") == 1U) { lists++; if (!t_first) t_first = frame_start_us(f); t_last = frame_start_us(f); }
+        if (f->id == 11 && t_first && f->bytes[0] == 0U) infos++;
+    }
+    INFO("version 0 selected in %u SeVersionLists over %.0f ms; last header at %.3f s; duty %d %%", lists, DT_MS(t_last, t_first), t_end / 1e6, pwm_duty());
+    CHECK(errors == 0, "9.5.2.5: the SE answered the choice of version 0 with SeStatusVer = Error");
+    CHECK(lists >= 2U && infos >= 1U, "9.5.4.1: SeSelectedVersion = 0 went out in %u SeVersionLists and %u SeInfoLists, less than a cycle", lists, infos);
+    CHECK(t_end <= t_last + MS(200), "9.5.4.2: schedule Ver goes on after the choice of PWM");
+    CHECK(both_charge() && pwm_duty() == 53, "9.5.4.2: no PWM charging within 6 s (duty %d %%)", pwm_duty());
+}
+
+/* Disturbances of the pilot in a PWM session. The argument is kind * 1000 + strength: kinds 1 jitter of the edges (us), 2 missed edges (of 1000), 3 spikes (of 1000 periods), 4 noise on the samples (tenths of
+   a volt), 5 wild samples (of 1000), 6 and 7 hum of 50 and 60 Hz (tenths of a volt); 8 some of everything (strength 1 to 10). For 20 s nothing may change: no opening, and the EV's limit stays
+   between 30 and 32 A. Then the SE lowers its offer to 16 A: the EV follows within 0.5 s. An ordinary stop and a new start work; and the reactions with a time limit keep it: 0 V opens the contactor
+   within 0.12 s and an unplug within TSE_12 (0.1 s). 100000 more: the disturbance begins only when the pair charges, and there is no pause in it */
+static void set_noise(unsigned kind, unsigned k) {
+    memset(&pl.noise, 0, sizeof pl.noise);
+    switch (kind) {
+        case 1: pl.noise.jitter_us = k; break;
+        case 2: pl.noise.miss = k; break;
+        case 3: pl.noise.spikes = k; break;
+        case 4: pl.noise.volts = k / 10.0; break;
+        case 5: pl.noise.hits = k; break;
+        case 6: pl.noise.hum = k / 10.0; pl.noise.hum_hz = 50; break;
+        case 7: pl.noise.hum = k / 10.0; pl.noise.hum_hz = 60; break;
+        case 8: pl.noise.jitter_us = k; pl.noise.miss = 5U * k; pl.noise.spikes = 5U * k; pl.noise.volts = 0.05 * k; pl.noise.hits = 5U * k; pl.noise.hum = 0.03 * k; pl.noise.hum_hz = 50; break;
+        default: break;
+    }
+}
+static void sc_pwm_noise(void) {
+    unsigned long seed = g_param / 1000000UL;
+    unsigned late = g_param / 100000UL % 10UL != 0UL, kind = (unsigned)(g_param % 100000UL / 1000UL), k = (unsigned)(g_param % 1000UL), changes = 0, open_ms = 0;
+    int amps, last, lo = 999, hi = 0, worst = 0;
+    unsigned long ms, t0, t_follow = 0;
+    if (seed) noise_state = 7919UL * seed;
+    bench_start(200);
+    if (!late) set_noise(kind, k);
+    CHECK(run_to_pwm_charging(10000), "no PWM charging within 10 s");
+    if (late) set_noise(kind, k);
+    run_ms(1000);
+    last = nodes[EV_N]->avail_amps(0);
+    for (ms = 0; ms < 20000UL; ms++) {
+        run_ms(1);
+        amps = nodes[EV_N]->avail_amps(0);
+        if (amps != last) changes++;
+        last = amps;
+        if (amps < lo) lo = amps;
+        if (amps > hi) hi = amps;
+        if (!both_charge()) open_ms++;
+    }
+    t0 = t_us;
+    console_send(SE_N, ">SI:10#");
+    for (ms = 0; ms < 3000UL; ms++) { run_ms(1); amps = nodes[EV_N]->avail_amps(0); if (amps > 16) { t_follow = 0; if (ms > 500UL && amps > worst) worst = amps; } else if (!t_follow) t_follow = t_us; }
+    INFO("kind %u, strength %u: the EV's limit %d to %d A, %u changes in 20 s; not charging for %u ms; 16 A followed after %.0f ms; above it later than 0.5 s: %d A", kind, k, lo, hi, changes, open_ms, t_follow ? DT_MS(t_follow, t0) : -1.0, worst);
+    CHECK(open_ms == 0, "the supply was interrupted for %u ms of 20 s", open_ms);
+    CHECK(lo >= 30 && hi <= 32, "the EV's limit went from %d to %d A although the SE offers 32 A", lo, hi);
+    CHECK(t_follow && t_follow <= t0 + MS(500), "the EV followed a lower offer after %.0f ms (up to %d A later than 0.5 s)", t_follow ? DT_MS(t_follow, t0) : -1.0, worst);
+    t0 = t_us;
+    if (!late) {
+        console_send(SE_N, ">EU:82:S#"); run_ms(4000);
+        CHECK(when('K', 0, t0) && when('K', 0, t0) <= t0 + MS(3300), "an ordinary stop: the contactor opened after %.0f ms", DT_MS(when('K', 0, t0), t0));
+        console_send(SE_N, ">EU:82:C#"); run_ms(6000);
+        CHECK(both_charge(), "no charging after the stop");
+        t0 = t_us; pl.cp_short = 1; run_ms(1500); pl.cp_short = 0;
+        CHECK(when('K', 0, t0) >= t0 + MS(950) && when('K', 0, t0) <= t0 + MS(1250), "10.8.3.1: 0 V opened the contactor after %.0f ms, not after 1 s", DT_MS(when('K', 0, t0), t0));
+        run_ms(8000);
+        CHECK(both_charge(), "no charging after a short of 1.5 s");
+    }
+    t0 = t_us; unplug(); run_ms(2000);
+    INFO("an unplug opened the contactor after %.0f ms", DT_MS(when('K', 0, t0), t0));
+    CHECK(when('K', 0, t0) && when('K', 0, t0) <= t0 + MS(100), "10.8.4.1: an unplug opened the contactor after %.0f ms, not within TSE_12 (100 ms)", DT_MS(when('K', 0, t0), t0));
+}
+
+/* Duty cycles at the ends of J1772's ranges, with 10 us of jitter and 1 of 100 edges missing. The argument is the duty in per cent: 5 (the digital one: no current from it), 8 and 10 (6 A), 85 and 96. For 20 s the EV's
+   limit does not move by more than one step */
+static void sc_pwm_duty_edges(void) {
+    unsigned long ms;
+    int amps, lo = 999, hi = -1;
+    unsigned changes = 0;
+    int last;
+    bench_start(200);
+    nodes[EV_N]->hal->prox_sample[0] = 0x38;   /* a 63 A cord: the EV reads the pilot, not the coding */
+    CHECK(run_to_pwm_charging(10000), "no PWM charging within 10 s");
+    pl.station_pwm = (unsigned)g_param * 10U;
+    pl.noise.jitter_us = 10; pl.noise.miss = 10;
+    run_ms(2500);
+    last = nodes[EV_N]->avail_amps(0);
+    for (ms = 0; ms < 20000UL; ms++) { run_ms(1); amps = nodes[EV_N]->avail_amps(0); if (amps != last) changes++; last = amps; if (amps < lo) lo = amps; if (amps > hi) hi = amps; }
+    INFO("%lu %%: the EV's limit %d to %d A, %u changes", g_param, lo, hi, changes);
+    if (g_param == 5UL) CHECK(hi == 0, "the EV takes a duty of 5 %% for %d A", hi);
+    else CHECK(lo > 0 && hi - lo <= 3 && changes <= 4U, "the EV's limit jumps at %lu %%: %d to %d A, %u changes", g_param, lo, hi, changes);
+}
+
+/* The offer drifts from 53 to 27 % by 1 % in 0.5 s and back, with 5 us of jitter: the EV's limit is never more than 1 A above the offer of 0.4 s before */
+static void sc_pwm_drift(void) {
+    unsigned long ms;
+    unsigned duty = 530;
+    int worst = -99, over;
+    bench_start(200);
+    CHECK(run_to_pwm_charging(10000), "no PWM charging within 10 s");
+    pl.noise.jitter_us = 5;
+    for (ms = 0; ms < 26000UL; ms++) {
+        if (ms % 500UL == 0) { duty = ms < 13000UL ? 530U - (unsigned)(ms / 500UL) * 10U : 270U + (unsigned)((ms - 13000UL) / 500UL) * 10U; pl.station_pwm = duty; }
+        run_ms(1);
+        over = nodes[EV_N]->avail_amps(0) - (int)(duty * 6U / 100U);
+        if (ms % 500UL >= 400UL && over > worst) worst = over;
+    }
+    CHECK(worst <= 1, "the EV's limit was %d A above the offer, 0.4 s after the offer had changed", worst);
+    CHECK(both_charge(), "the supply was interrupted");
+}
+
+/* The EV sees no pilot edges for so many ms (the argument) while the pair charges. 150 ms change nothing. 1500 ms: its limit is 0 within 0.35 s, S2 opens within 3 s, and the pair charges again afterwards */
+static void sc_pwm_pilot_lost(void) {
+    unsigned long ms, t0, t_zero = 0;
+    unsigned changes = 0;
+    int last;
+    bench_start(200);
+    CHECK(run_to_pwm_charging(10000), "no PWM charging within 10 s");
+    run_ms(1000);
+    last = nodes[EV_N]->avail_amps(0);
+    t0 = t_us;
+    pl.noise.node = 2; pl.noise.miss = 1000;
+    for (ms = 0; ms < 5000UL; ms++) {
+        if (ms == g_param) pl.noise.miss = 0;
+        run_ms(1);
+        if (nodes[EV_N]->avail_amps(0) != last) changes++;
+        last = nodes[EV_N]->avail_amps(0);
+        if (last == 0 && !t_zero) t_zero = t_us;
+    }
+    INFO("no edges for %lu ms: the limit 0 A after %.0f ms, S2 open after %.0f ms", g_param, t_zero ? DT_MS(t_zero, t0) : -1.0, DT_MS(when('S', 'B', t0), t0));
+    if (g_param <= 200UL) CHECK(changes == 0 && when('S', 'B', t0) == 0, "a gap of %lu ms in the pilot changed the EV's limit or opened S2", g_param);
+    else CHECK(t_zero && t_zero <= t0 + MS(350) && when('S', 'B', t0) && when('S', 'B', t0) <= t0 + MS(3000), "the pilot is gone: the limit went to 0 A after %.0f ms, S2 opened after %.0f ms", t_zero ? DT_MS(t_zero, t0) : -1.0, DT_MS(when('S', 'B', t0), t0));
+    run_ms(5000);
+    CHECK(both_charge() && nodes[EV_N]->avail_amps(0) >= 30, "no charging after the pilot came back");
+}
+
+/* LIN sleep's rules for a PWM pilot (J1772 Appendix E), with this SE as the PWM station. The vehicle does not want to charge: after its delay the EV sleeps while the pilot oscillates. The station stops and starts its
+   PWM: the EV wakes (B1 to B2) and does not close S2. The vehicle wants to charge: it does */
+/* REQ: J3068 10.1.1.1 */
+static void sc_pwm_sleep(void) {
+    bench_start(200);
+    CHECK(run_to_pwm_charging(8000), "no PWM charging within 8 s");
+    console_send(EV_N, ">EU:82:S#");
+    run_ms(9000);
+    CHECK(said(EV_N, "LIN sleep ch A: 07") == 1 && pwm_duty() == 53, "N3: the EV does not sleep on an oscillating pilot");
+    run_ms_open(5000, "asleep on PWM");
+    console_send(SE_N, ">EU:82:S#"); run_ms_open(600, "PWM stops, for 3 s at least");
+    console_send(SE_N, ">EU:82:C#"); run_ms_open(4400, "PWM is back");
+    CHECK(said(EV_N, "LIN wake ch A: 05") == 1, "N4: PWM that begins again did not wake the EV");
+    run_ms_open(7000, "the vehicle still does not want to charge");
+    CHECK(said(EV_N, "LIN sleep ch A: 07") == 2, "the EV does not sleep again");
+    console_send(EV_N, ">EU:82:C#"); run_ms(4000);
+    CHECK(both_charge(), "no charging after the vehicle wanted to again");
+}
+
+/* Random events in PWM sessions (the argument is the seed): pauses, limits, faults, unplugging, CP level 0. The contactor is never closed for more than TSEopen with S2 open; the pair charges when everything is
+   right again, and after a new plug-in */
+/* REQ: J3068 9.5.4.2 */
+static void sc_pwm_random(void) {
+    static const unsigned long WAIT[] = { 7, 40, 130, 400, 1100, 2300, 5000 };
+    unsigned i, open_s2 = 0, worst = 0;
+    unsigned long k, d;
+    rnd_state = 104729UL * (g_param + 1UL);
+    bench_start(200);
+    CHECK(run_to_pwm_charging(8000), "no PWM charging within 8 s");
+    for (i = 0; i < 40U; i++) {
+        d = 100UL + rnd(3500);
+        switch (rnd(12)) {
+            case 0: console_send(EV_N, ">EU:82:S#"); break;
+            case 1: case 2: console_send(EV_N, ">EU:82:C#"); break;
+            case 3: console_send(SE_N, ">EU:82:S#"); break;
+            case 4: case 5: console_send(SE_N, ">EU:82:C#"); break;
+            case 6: (void)nodes[SE_N]->report_fault((int)rnd(2)); break;
+            case 7: (void)nodes[SE_N]->set_safety_limit(rnd(2) ? 255U : rnd(20)); break;
+            case 8: (void)nodes[SE_N]->set_coding(rnd(2) ? 13U : 32U); break;
+            case 9: unplug(); run_ms(d); plug_in(0x66); vb_attach(1, 1); break;
+            case 10: pl.cp_short = 1; run_ms(d); pl.cp_short = 0; break;
+            default: console_send(SE_N, rnd(2) ? ">SI:00#" : ">SI:10#"); break;
+        }
+        for (k = WAIT[rnd(7)] + rnd(30); k > 0; k--) {
+            run_ms(1);
+            open_s2 = (nodes[SE_N]->hal->contactor[0] && nodes[EV_N]->hal->ev_state[0] != 'C') ? open_s2 + 1U : 0U;
+            if (open_s2 > worst) worst = open_s2;
+        }
+    }
+    CHECK(worst <= 200U, "the contactor was closed for %u ms with S2 open", worst);
+    (void)nodes[SE_N]->report_fault(0); (void)nodes[SE_N]->set_safety_limit(255); (void)nodes[SE_N]->set_coding(32);
+    console_send(SE_N, ">EU:82:C#"); run_ms(50); console_send(SE_N, ">SI:20#"); run_ms(50); console_send(EV_N, ">EU:82:C#");
+    run_ms(8000);
+    CHECK(both_charge() && pwm_duty() == 53, "a dead end: no PWM charging within 8 s although nothing is against it (duty %d %%)", pwm_duty());
+    unplug(); run_ms(3000); plug_in(0x66);
+    CHECK(run_to_pwm_charging(6000), "a new plug-in does not charge");
+}
+
 /* An EV controller that has not been configured: it sends 0 for all eight limits of schedule Init. The argument: 0 all are 0 for 4 s, then valid; 1 to 8 one of them is valid all the time; 11 to 18 one of them is
    Not Available; 20 all are 0 for the first 0.5 s of Init only; 27, 28, 29 all are 0 and that limit frame does not reach the SE for 2 s; 30 the EV is built like that (a variant) and stays so. The SE
    says so once, only in the cases 0, 27 to 30, and only when it has read 0 in all three frames for 1 s; it keeps its Error and does not start over by itself any more; with valid values the pair charges */
@@ -4093,6 +4534,44 @@ static void sc_unconfigured_ev(void) {
     if (p == 30U) { run_ms(26000); CHECK(said(SE_N, "not configured") == 1 && !nodes[SE_N]->hal->contactor[0], "the SE says it %u times in one connection", said(SE_N, "not configured")); return; }
     for (ms = 0; ms < 9000UL; ms++) { run_ms(1); nodes[EV_N]->poke_limits(OK); }
     CHECK(both_charge(), "no charging within 9 s of valid values");
+}
+
+/* The same EV at an SE built with PWM charging (a variant). The argument: 0 it lists version 0 or does not list version 3: LIN stops 1 s after the first values, PWM begins and the pair charges, with no way back to LIN
+   before the connector is out, whatever happens; the coding counts as in any PWM session. 1 it lists version 3 and not 0: no PWM (J3068/1 4.2.2.1), and the SE says so */
+/* REQ: J3068 10.4.2.1, J3068/1 4.2.2.1 */
+static void sc_unconfigured_ev_pwm(void) {
+    static const unsigned ZERO[8] = { 0, 0, 0, 0, 0, 0, 0, 0 }, OK[8] = { 2770, 4800, 1200, 2080, 0, 0, 0, 3 };
+    unsigned long t_init, t_pwm, t0, first, ms;
+    unsigned k;
+    bench_start(200);
+    for (k = 0; k < 300000U && nodes[SE_N]->schedule_picker(0) != 5; k++) { step(); nodes[EV_N]->poke_limits(ZERO); }
+    t_init = t_us;
+    for (ms = 0; ms < 9000UL; ms++) { run_ms(1); nodes[EV_N]->poke_limits(ZERO); }
+    t_pwm = when('M', HAL_PILOT_PWM, 0);
+    CHECK(said(SE_N, "not configured") == 1, "the SE says %u times that the EV is not configured", said(SE_N, "not configured"));
+    if (g_param) {
+        CHECK(t_pwm == 0 && !nodes[SE_N]->hal->contactor[0], "J3068/1 4.2.2.1: PWM at an EV that lists version 3 and not version 0");
+        CHECK(said(SE_N, "PWM: not for") == 1, "the SE does not say why it offers no PWM");
+        for (ms = 0; ms < 9000UL; ms++) { run_ms(1); nodes[EV_N]->poke_limits(OK); }
+        CHECK(when('M', HAL_PILOT_PWM, 0) == 0, "PWM after all");
+        return;
+    }
+    INFO("PWM %.0f ms after schedule Init began, charging after %.0f ms", DT_MS(t_pwm, t_init), DT_MS(when('K', 1, t_init), t_init));
+    CHECK(t_pwm >= t_init + MS(1000) && t_pwm <= t_init + MS(1500), "PWM began %.0f ms after schedule Init, not when the EV had sent 0 for 1 s", DT_MS(t_pwm, t_init));
+    CHECK(both_charge() && pwm_duty() == 53, "no PWM charging within 9 s (duty %d %%)", pwm_duty());
+    CHECK(nodes[SE_N]->set_coding(13) == 1 && wait_duty(21, 100) != 0, "6.2.3.1: the cable's coding does not count (%d %%)", pwm_duty());
+    CHECK(nodes[SE_N]->set_coding(32) == 1, "the coding was refused");
+    t0 = t_us;
+    console_send(EV_N, ">EU:82:S#"); run_ms(3000); console_send(EV_N, ">EU:82:C#"); run_ms(4000);
+    CHECK(both_charge(), "no charging after the EV's pause");
+    console_send(SE_N, ">EU:82:S#"); run_ms(4000); console_send(SE_N, ">EU:82:C#"); run_ms(4000);
+    CHECK(both_charge(), "no charging after the SE's pause");
+    pl.cp_short = 1; run_ms(3000); pl.cp_short = 0; run_ms(5000);
+    CHECK(both_charge(), "no charging after 3 s of CP level 0");
+    CHECK(headers_in(t0, t_us, &first) == 0, "LIN headers again before the connector was out");
+    unplug(); run_ms(3000); t0 = t_us; plug_in(0x66);
+    for (ms = 0; ms < 6000UL; ms++) { run_ms(1); nodes[EV_N]->poke_limits(OK); }
+    CHECK(headers_in(t0, t_us, &first) > 10U && both_charge() && pwm_duty() == -1, "a new plug-in with a configured EV does not charge on LIN");
 }
 
 /* An EV that comes onto the bus only after the SE's Tver: its choice (a variant: our own EV makes none while the SE shows an Error) does not shorten the time for which the SE shows SeStatusVer = Error (1.5 to 2.5 s), and the pair charges after the restart */
@@ -5052,9 +5531,17 @@ static const scenario_t SCENARIOS[] = {
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
-    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 }, { "cp_0_for_a_second", sc_cp_0_for_a_second }, { "choice_without_complete", sc_choice_without_complete }, { "choice_at_tver", sc_choice_at_tver }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random }, { "v1_se_session", sc_v1_se_session }, { "first_pages_after_a_restart", sc_first_pages_after_a_restart },
-    { "old_responses_after_a_restart", sc_old_responses_after_a_restart }, { "many_code_changes", sc_many_code_changes },
-    { "unconfigured_ev", sc_unconfigured_ev }, { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again }, { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact }, { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times }, { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback },
+    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
+    { "unconfigured_ev", sc_unconfigured_ev }, { "pwm_session", sc_pwm_session }, { "pwm_stop", sc_pwm_stop }, { "pwm_not_after_a_dip", sc_pwm_not_after_a_dip }, { "pwm_diode_lost", sc_pwm_diode_lost }, { "pwm_cp_level_held", sc_pwm_cp_level_held }, { "pwm_and_an_ev_on_lin", sc_pwm_and_an_ev_on_lin },
+    { "ev_chooses_pwm", sc_ev_chooses_pwm }, { "pwm_sleep", sc_pwm_sleep }, { "pwm_random", sc_pwm_random }, { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again },
+    { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact },
+    { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times },
+    { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback }, { "cp_0_for_a_second", sc_cp_0_for_a_second },
+    { "first_pages_after_a_restart", sc_first_pages_after_a_restart }, { "old_responses_after_a_restart", sc_old_responses_after_a_restart }, { "many_code_changes", sc_many_code_changes }, { "choice_without_complete", sc_choice_without_complete },
+    { "choice_at_tver", sc_choice_at_tver }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random },
+    { "v1_se_session", sc_v1_se_session },
+    { "unconfigured_ev_pwm", sc_unconfigured_ev_pwm },
+    { "pwm_noise", sc_pwm_noise }, { "pwm_duty_edges", sc_pwm_duty_edges }, { "pwm_drift", sc_pwm_drift }, { "pwm_pilot_lost", sc_pwm_pilot_lost },
     { "bringup", sc_bringup },
 };
 

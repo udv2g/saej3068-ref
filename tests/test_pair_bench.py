@@ -244,6 +244,14 @@ STUCK_REQUEST = ("src/lin_sleep.c", "(ev_sleep[ch].state == EV_LIN_ASKING) ? 0 :
 INLET_LOCK = ("include/config.h", "#define INLET_LOCK_TYPE NONE", "#define INLET_LOCK_TYPE FOUR_WIRE")
 SE_BLIND_TO_CP_0 = ("src/lin_sleep.c", "(p->cp0 && Pilot_Voltage[ch] == STATE_B)", "(FALSE)")
 EV_IGNORES_CP_0 = ("src/pilot.c", "  if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1) ||\n", "  if (TRUE ||\n")   # our EV starts over at CP level 0 and so makes the SE start over too
+PWM = [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#define PWM_CHARGE_ENABLE")]
+PWM_SE_ONLY = [("include/config.h", "//#define PWM_CHARGE_ENABLE", "#ifndef EV_CONFIG\n#define PWM_CHARGE_ENABLE\n#endif")]
+EV_NEVER_CHOOSES = ("src/protocol_version_handler.c", "    chosen_pver = parse_protocol_versions(ch);", "    chosen_pver = 0xFF;")
+EV_CHOOSES_0 = ("src/protocol_version_handler.c", "    chosen_pver = parse_protocol_versions(ch);", "    chosen_pver = PVER_PWM;")
+EV_LISTS_2_ONLY = ("src/protocol_version_handler.c", "const uint8_t pversions_list[] = {", "#ifdef EV_CONFIG\n#undef PWM_SUPPORT\n#define PWM_SUPPORT\n#undef SUPPORTED_PVERSIONS\n#define SUPPORTED_PVERSIONS\n#endif\nconst uint8_t pversions_list[] = {")
+EV_READS_ONE_ENTRY = ("src/protocol_version_handler.c", "    chosen_pver = parse_protocol_versions(ch);", "    chosen_pver = (LR(ch, l_u8, SeSupportedVersion1) == PVER_BASE) ? PVER_BASE : 0xFF;")
+EV_80_A = [("include/config.h", "#define EV_MAX_CURRENT_L 48", "#define EV_MAX_CURRENT_L 80"), ("include/config.h", "#define EV_MAX_CURRENT_N 48", "#define EV_MAX_CURRENT_N 80")]
+SUPPLY_600_V = ("include/config.h", "#define SE_NOMINAL_VOLTAGE_LL 2080", "#define SE_NOMINAL_VOLTAGE_LL 6000")
 NO_PROX = ("include/config.h", "//#define DISABLE_PROX_CHECKING", "#define DISABLE_PROX_CHECKING")
 NO_SE_SLEEP = ("src/lin_sleep.c", "return (bool)(!se_contactor_closed_p(ch) && Pilot_Voltage[ch] == STATE_B);", "(void)ch; return FALSE;")
 NO_EV_MIN = ("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 0xFF")
@@ -360,7 +368,7 @@ VARIANTS = [
     ("q3_se_completes_on_any_ev_status", [EV_VER_ERROR_WITH_CHOICE, ("src/lin-cp.c", "              } else if (EvStatusVer[ch] == Complete && !charging_fault_p(ch)) {\n                SeCommVer[ch] = EvCommVer[ch];", "              } else if (1) {\n                SeCommVer[ch] = EvCommVer[ch];")],
      "ver_outcome", (7,), ("fail", "the SE wrote SeStatusVer = Complete although the selection failed")),
     # Q4, J3068 10.7.2.2 in every phase once the EV has answered: TnoLIN armed in Op only, as before the fix (no restart when the EV goes silent in Init)
-    ("q4_tnolin_only_in_op", [("src/lin-cp.c", "        schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);   /* J3068 10.7.2.2: a response */\n        ReadEvVersionListSignals(ch);", "        ReadEvVersionListSignals(ch);"),
+    ("q4_tnolin_only_in_op", [("src/lin-cp.c", "        schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);   /* J3068 10.7.2.2: a response */\n        ev_answered[ch] = TRUE;\n        ReadEvVersionListSignals(ch);", "        ReadEvVersionListSignals(ch);"),
                               ("src/lin-cp.c", "      if (LFT(ch, EvStatus) || LFT(ch, EvMaxVoltages) || LFT(ch, EvMaxMinCurrents) || LFT(ch, EvMinVoltages)) {\n        schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);", "      if (0) {\n        schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);"),
                               ("src/lin-cp.c", "  if (SchedulePicker[ch] == RunVer || SchedulePicker[ch] == RunInit || SchedulePicker[ch] == RunOp) {", "  if (SchedulePicker[ch] == RunOp) {")],
      "se_no_responses_contactor_open", (), ("fail", "the SE did not restart with no response for more than TnoLIN")),
@@ -433,7 +441,7 @@ VARIANTS = [
     ("offer_without_limits_when_the_minimum_is_not_available", [("include/config.h", "#define EV_MIN_CURRENT_L 0", "#define EV_MIN_CURRENT_L 0xFF"),
                                                                 ("src/lin-cp.c", "  uint8_t v = req;\n  if ((ev_min", "  uint8_t v = req;\n  if (ev_min == NotAvail_8bit) return (v > 0U) ? 255U : 0U;\n  if ((ev_min")],
      "offer_limits", (255,), ("fail", "went out as 255")),
-    ("contactor_waits_for_a_level_it_knows", [("src/pilot.c", "} else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH)) {", "} else if (pilot_check_state_B(ch, FILTER_HIGH_THRESH)) {")],
+    ("contactor_waits_for_a_level_it_knows", [("src/pilot.c", "} else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH)) {   /* 9.7.2.6", "} else if (pilot_check_state_B(ch, FILTER_HIGH_THRESH)) {   /* 9.7.2.6")],
      "cp_level_held", (78,), ("fail", "the contactor stays closed")),
     ("no_restart_after_cp_level_0", [EV_IGNORES_CP_0, ("src/pilot.c", "  if (restart) DetermineLINCPState(ch, startLIN);", "  (void)restart;")], "cp_level_held", (0,), ("fail", "10.8.3.1, 9.4.1.2")),
     ("restart_while_cp_is_at_level_0", [("src/pilot.c", "      if (cp0) { cp0_wait[ch] = TRUE; SetEvseState(ch, EVSE_LN); }", "      if (cp0) { restart = TRUE; SetEvseState(ch, EVSE_LN); }")], "cp_level_held", (20,), ("fail", "CP still at level 0")),
@@ -454,7 +462,7 @@ VARIANTS = [
      "headers_stop_s2_open", (0,), ("fail", "10.7.1.2")),
     ("ev_forgets_the_users_request", [("src/pilot.c", "    case EV_B1:\n      hal_ev_state_set(ch, 'B');\n", "    case EV_B1:\n      hal_ev_state_set(ch, 'B');\n      enable_desire_to_charge(ch, CHARGING_DISABLED_UNLOCK_REQ);\n")],
      "user_stop_outlasts_a_restart", (), ("fail", "9.8.2.1")),
-    ("se_tglitch_over_at_once_in_a_second_pass", [("src/pilot.c", "(uint32_t)((GetCurrentRTITime() | 1U) - lr_away_since[ch])", "(uint32_t)(GetCurrentRTITime() - lr_away_since[ch])")],
+    ("se_tglitch_over_at_once_in_a_second_pass", [("src/pilot.c", "(uint32_t)((GetCurrentRTITime() | 1U) - lr_away_since[ch]) >= T_GLITCH) {   /* | 1", "(uint32_t)(GetCurrentRTITime() - lr_away_since[ch]) >= T_GLITCH) {   /* | 1")],
      "state_passes_in_one_tick", (0,), ("fail", "Tglitch: 0.5 s")),
     ("ev_tglitch_over_at_once_in_a_second_pass", [("src/pilot.c", "(uint32_t)((GetCurrentRTITime() | 1U) - ev_cp0_since[ch])", "(uint32_t)(GetCurrentRTITime() - ev_cp0_since[ch])")],
      "state_passes_in_one_tick", (1,), ("fail", "Tglitch: 0.5 s")),
@@ -475,7 +483,95 @@ VARIANTS = [
     ("se_starts_over_with_an_unconfigured_ev", [("src/lin-cp.c", "&& !ev_unconfigured[ch] && (init_restarts[ch]", "&& (init_restarts[ch]")], "unconfigured_ev", (0,), ("fail", "10.4.2")),
     ("se_opens_at_once_at_0_v", [("src/pilot.c", "      if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch)) {", "      if (pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {\n        cp0 = TRUE;\n      } else if (!LINPermitVoltage[ch] || !se_contactor_stays_p(ch)) {")], "cp_level_glitch", (), ("fail", "0.8 s at 0.0 V")),
     ("se_leaves_0_v_to_the_ev_in_init", [("src/pilot.c", "      restart = se_level_0_over(ch);\n      if (cp0_wait[ch] || restart)", "      restart = (bool)(cp0_wait[ch] && se_level_0_over(ch));\n      if (cp0_wait[ch] || restart)")], "cp_0_for_a_second", (130021,), ("fail", "9.4.1.2")),
-    ("se_leaves_0_v_to_the_ev_in_version_selection", [("src/pilot.c", "        restart = se_level_0_over(ch);\n      }", "        restart = FALSE;\n      }")], "cp_0_for_a_second", (130041,), ("fail", "9.4.1.2")),
+    ("se_leaves_0_v_to_the_ev_in_version_selection", [("src/pilot.c", "        restart = se_level_0_over(ch);\n#if", "        restart = FALSE;\n#if")], "cp_0_for_a_second", (130041,), ("fail", "9.4.1.2")),
+    # PWM charging (both sides built with it, but where the name says otherwise)
+    ("pwm_charging_session", PWM, "pwm_session", (), ("pass", None)),
+    ("pwm_the_ev_sleeps", PWM, "pwm_sleep", (), ("pass", None)),
+    ("pwm_stop_the_ev_leaves_s2_closed", PWM, "pwm_stop", (0,), ("pass", None)),
+    ("pwm_stop_of_5_ms", PWM, "pwm_stop", (5,), ("pass", None)),
+    ("pwm_stop_of_300_ms", PWM, "pwm_stop", (300,), ("pass", None)),
+    ("pwm_stop_of_4000_ms", PWM, "pwm_stop", (4000,), ("pass", None)),
+    ("pwm_not_after_900_ms_at_0_v", PWM, "pwm_not_after_a_dip", (900,), ("pass", None)),
+    ("pwm_not_after_3000_ms_at_0_v", PWM, "pwm_not_after_a_dip", (3000,), ("pass", None)),
+    ("pwm_time_runs_on_at_0_v", PWM + [("src/pilot.c", "        if (se_cp_level_0_p(ch)) {                 /* the time to PWM", "        if (FALSE) {                 /* the time to PWM")], "pwm_not_after_a_dip", (900,), ("fail", "5.3.1.4")),
+    ("pwm_no_diode_for_800_ms", PWM, "pwm_diode_lost", (800,), ("pass", None)),
+    ("pwm_no_diode_for_3000_ms", PWM, "pwm_diode_lost", (3000,), ("pass", None)),
+    ("pwm_cp_held_at_0_tenths_of_a_volt", PWM, "pwm_cp_level_held", (0,), ("pass", None)),
+    ("pwm_cp_held_at_15_tenths_of_a_volt", PWM, "pwm_cp_level_held", (15,), ("pass", None)),
+    ("pwm_cp_held_at_30_tenths_of_a_volt", PWM, "pwm_cp_level_held", (30,), ("pass", None)),
+    ("pwm_cp_held_at_43_tenths_of_a_volt", PWM, "pwm_cp_level_held", (43,), ("pass", None)),
+    ("pwm_cp_held_at_60_tenths_of_a_volt", PWM, "pwm_cp_level_held", (60,), ("pass", None)),
+    ("pwm_cp_held_at_78_tenths_of_a_volt", PWM, "pwm_cp_level_held", (78,), ("pass", None)),
+    ("pwm_cp_held_at_102_tenths_of_a_volt", PWM, "pwm_cp_level_held", (102,), ("pass", None)),
+    ("pwm_cp_held_at_120_tenths_of_a_volt", PWM, "pwm_cp_level_held", (120,), ("pass", None)),
+    ("pwm_random_0", PWM, "pwm_random", (0,), ("pass", None)),
+    ("pwm_random_1", PWM, "pwm_random", (1,), ("pass", None)),
+    ("pwm_random_2", PWM, "pwm_random", (2,), ("pass", None)),
+    ("pwm_random_3", PWM, "pwm_random", (3,), ("pass", None)),
+    ("pwm_random_4", PWM, "pwm_random", (4,), ("pass", None)),
+    ("pwm_random_5", PWM, "pwm_random", (5,), ("pass", None)),
+    ("pwm_se_and_an_ev_that_lists_no_pwm", PWM_SE_ONLY + [EV_NEVER_CHOOSES], "pwm_and_an_ev_on_lin", (0,), ("pass", None)),
+    ("pwm_se_and_an_ev_that_lists_pwm", PWM + [EV_NEVER_CHOOSES], "pwm_and_an_ev_on_lin", (1,), ("pass", None)),
+    ("pwm_chosen_by_the_ev", PWM + [EV_CHOOSES_0], "ev_chooses_pwm", (), ("pass", None)),
+    ("pwm_not_above_480_v", PWM + [SUPPLY_600_V], "pwm_fallback", (1,), ("pass", None)),
+    ("pwm_noise_1030_seed_2", PWM, "pwm_noise", (2001030,), ("pass", None)),
+    ("pwm_noise_1030_seed_3", PWM, "pwm_noise", (3001030,), ("pass", None)),
+    ("pwm_noise_104020_seed_2", PWM, "pwm_noise", (2104020,), ("pass", None)),
+    ("pwm_noise_104020_seed_3", PWM, "pwm_noise", (3104020,), ("pass", None)),
+    ("pwm_noise_105200_seed_2", PWM, "pwm_noise", (2105200,), ("pass", None)),
+    ("pwm_noise_105200_seed_3", PWM, "pwm_noise", (3105200,), ("pass", None)),
+    ("pwm_noise_1030", PWM, "pwm_noise", (1030,), ("pass", None)),
+    ("pwm_noise_2200", PWM, "pwm_noise", (2200,), ("pass", None)),
+    ("pwm_noise_3400", PWM, "pwm_noise", (3400,), ("pass", None)),
+    ("pwm_noise_4014", PWM, "pwm_noise", (4014,), ("pass", None)),
+    ("pwm_noise_5200", PWM, "pwm_noise", (5200,), ("pass", None)),
+    ("pwm_noise_6010", PWM, "pwm_noise", (6010,), ("pass", None)),
+    ("pwm_noise_7010", PWM, "pwm_noise", (7010,), ("pass", None)),
+    ("pwm_noise_8010", PWM, "pwm_noise", (8010,), ("pass", None)),
+    ("pwm_noise_104020", PWM, "pwm_noise", (104020,), ("pass", None)),
+    ("pwm_noise_105200", PWM, "pwm_noise", (105200,), ("pass", None)),
+    ("pwm_noise_106015", PWM, "pwm_noise", (106015,), ("pass", None)),
+    ("pwm_noise_107015", PWM, "pwm_noise", (107015,), ("pass", None)),
+    ("pwm_duty_5_per_cent", PWM + EV_80_A, "pwm_duty_edges", (5,), ("pass", None)),
+    ("pwm_duty_8_per_cent", PWM + EV_80_A, "pwm_duty_edges", (8,), ("pass", None)),
+    ("pwm_duty_10_per_cent", PWM + EV_80_A, "pwm_duty_edges", (10,), ("pass", None)),
+    ("pwm_duty_85_per_cent", PWM + EV_80_A, "pwm_duty_edges", (85,), ("pass", None)),
+    ("pwm_duty_96_per_cent", PWM + EV_80_A, "pwm_duty_edges", (96,), ("pass", None)),
+    ("pwm_offer_drifts", PWM, "pwm_drift", (), ("pass", None)),
+    ("pwm_pilot_gone_for_150_ms", PWM, "pwm_pilot_lost", (150,), ("pass", None)),
+    ("pwm_pilot_gone_for_1500_ms", PWM, "pwm_pilot_lost", (1500,), ("pass", None)),
+    ("pwm_for_an_unconfigured_ev", PWM, "unconfigured_ev_pwm", (0,), ("pass", None)),
+    ("pwm_for_an_unconfigured_ev_of_version_2", PWM + [EV_LISTS_2_ONLY], "unconfigured_ev_pwm", (0,), ("pass", None)),
+    ("pwm_for_an_unconfigured_ev_that_reads_one_entry", PWM + [EV_LISTS_2_ONLY, EV_READS_ONE_ENTRY], "unconfigured_ev_pwm", (0,), ("pass", None)),
+    ("pwm_version_0_first_in_the_list", PWM + [EV_LISTS_2_ONLY, EV_READS_ONE_ENTRY, ("src/protocol_version_handler.c", "{ PVER_BASE, SUPPORTED_PVERSIONS PWM_SUPPORT 0xFF,", "{ PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF,")],
+     "unconfigured_ev_pwm", (0,), ("fail", "not configured")),
+    ("pwm_not_for_an_unconfigured_ev_that_rules_it_out", PWM_SE_ONLY, "unconfigured_ev_pwm", (1,), ("pass", None)),
+    ("pwm_not_for_a_sound_ev_1", PWM, "unconfigured_ev", (1,), ("pass", None)),
+    ("pwm_not_for_a_sound_ev_5", PWM, "unconfigured_ev", (5,), ("pass", None)),
+    ("pwm_not_for_a_sound_ev_8", PWM, "unconfigured_ev", (8,), ("pass", None)),
+    ("pwm_not_for_a_sound_ev_15", PWM, "unconfigured_ev", (15,), ("pass", None)),
+    ("pwm_not_for_a_sound_ev_20", PWM, "unconfigured_ev", (20,), ("pass", None)),
+    # ... one rule at a time taken out
+    ("pwm_for_an_unconfigured_ev_that_rules_it_out", PWM_SE_ONLY + [("src/lin-cp.c", "return (bool)(check_rcvd_pvers(ch, PVER_PWM) || !check_rcvd_pvers(ch, PVER_SLASH_1));", "(void)ch; return TRUE;")], "unconfigured_ev_pwm", (1,), ("fail", "J3068/1 4.2.2.1")),
+    ("pwm_for_an_ev_with_late_values", PWM + [("include/config.h", "#define SE_UNCONFIGURED_TIME 1000U ", "#define SE_UNCONFIGURED_TIME 100U ")], "unconfigured_ev", (20,), ("fail", "0 expected")),
+    ("ev_drops_its_limit_at_the_first_gap", PWM + [("src/pilot.c", "#define PWM_LOST   200UL", "#define PWM_LOST   0UL")], "pwm_pilot_lost", (150,), ("fail", "a gap of 150 ms")),
+    ("ev_believes_every_period", PWM + [("src/lincp.c", "      if ((cycle_time > period_min_ticks) && (cycle_time < period_max_ticks) && (high_time[ch] < cycle_time)) {", "      if (cycle_time != 0) {")], "pwm_noise", (2200,), ("fail", "the EV's limit went")),
+    ("ev_takes_the_last_period_for_the_duty", PWM + [("src/pilot.c", "  return (n & 1U) ? v[n >> 1] : (uint16_t)((v[(n >> 1) - 1U] + v[n >> 1]) >> 1);", "  return pwm_duty_ring[ch][(uint8_t)((pwm_duty_index[ch] + PWM_MEDIAN - 1U) % PWM_MEDIAN)];")], "pwm_noise", (1040,), ("fail", "the EV's limit went")),
+    ("pwm_above_480_v", PWM + [SUPPLY_600_V, ("include/config.h", "(SE_NOMINAL_VOLTAGE_LL > 4800)", "(SE_NOMINAL_VOLTAGE_LL > 48000)")], "pwm_fallback", (1,), ("fail", "5.3.2.2")),
+    ("pwm_at_any_ev_on_lin", PWM_SE_ONLY + [EV_NEVER_CHOOSES, ("src/lin-cp.c", "pvers_rcvd[ch] && check_rcvd_pvers(ch, PVER_PWM)); }", "TRUE); }")], "pwm_and_an_ev_on_lin", (0,), ("fail", "J3068/1 4.2.2.1")),
+    ("pwm_choice_refused", PWM + [EV_CHOOSES_0, ("src/protocol_version_handler.c", "  /* PVER_PWM is in the list", "  if (pver == PVER_PWM) return FALSE;\n  /* PVER_PWM is in the list")], "ev_chooses_pwm", (), ("fail", "9.5.2.5")),
+    ("pwm_choice_hardly_sent", PWM + [EV_CHOOSES_0, ("src/lin-cp.c", "++pwm_lists[ch] > 3U", "++pwm_lists[ch] > 1U")], "ev_chooses_pwm", (), ("fail", "9.5.4.1")),
+    ("pwm_duty_stays_while_charging", PWM + [("src/pilot.c", "          SetPilotDutyCycle(ch, evse_state[ch].duty);             /* 6.2.3.1", "          /* 6.2.3.1")], "pwm_session", (), ("fail", "6.2.3.1")),
+    ("pwm_opens_at_once_at_0_v", PWM + [("src/pilot.c", "      if (pilot_check_state_B(ch, FILTER_HIGH_THRESH)) {          /* the EV has opened S2 */", "      if (pilot_check_state_E(ch, FILTER_HIGH_THRESH)) {\n        cp0 = TRUE;\n      } else if (pilot_check_state_B(ch, FILTER_HIGH_THRESH)) {")], "pwm_cp_level_held", (0,), ("fail", "Tglitch")),
+    ("pwm_stop_waits_3_s_for_the_ev", PWM + [("src/pilot.c", "c2_stop_since[ch]) >= T_RAMPDOWN) {", "c2_stop_since[ch]) >= T_SEOPEN) {")], "pwm_stop", (0,), ("fail", "9.7.5.3")),
+    ("pwm_stop_is_taken_back", PWM + [("src/pilot.c", "        if (se_pwm_offer_p(ch) && !c2_stop_since[ch]) {", "        if (se_pwm_offer_p(ch)) {\n          c2_stop_since[ch] = 0;")], "pwm_stop", (300,), ("fail", "Appendix E")),
+    ("pwm_again_after_a_short_pause", PWM + [("include/lin-cp.h", "#define  PWM_PAUSE     3*RTI", "#define  PWM_PAUSE     0*RTI")], "pwm_stop", (1500,), ("fail", "Appendix E")),
+    ("pwm_for_a_moment_in_a_stop", PWM + [("src/pilot.c", "        SetEvseState(ch, (c2_stop_since[ch] || !se_pwm_offer_p(ch)) ? EVSE_B1 : EVSE_B2);\n      } else if ((charge", "        SetEvseState(ch, EVSE_B2);\n      } else if ((charge")], "pwm_stop", (4000,), ("fail", "Appendix E")),
+    ("pwm_diode_not_checked_while_charging", PWM + [("src/pilot.c", "(!c2_stop_since[ch] && Negative_Pilot_Voltage[ch] != STATE_F)", "FALSE")], "pwm_diode_lost", (3000,), ("fail", "J1772 E.1")),
+    ("pwm_for_an_ev_that_has_not_chosen_at_tpwm", PWM + [EV_NEVER_CHOOSES, ("src/lin-cp.c", "{ return (bool)!ev_answered[ch]; }", "{ (void)ch; return TRUE; }")], "pwm_and_an_ev_on_lin", (1,), ("fail", "10.3.2.1")),
+    ("pwm_duty_84_for_50_a", [("src/pilot.c", "  if (amp <= 51) return", "  if (amp < 50) return"), ("include/config.h", "#define SE_MAX_CURRENT_L 48", "#define SE_MAX_CURRENT_L 100"), ("include/config.h", "#define SE_MAX_CURRENT_N 48", "#define SE_MAX_CURRENT_N 100"), ("include/config.h", "#define SE_CONNECTOR_CODING_A 32", "#define SE_CONNECTOR_CODING_A 0")], "pwm_duty_cap", (80,), ("fail", "Table 6")),
+    ("pwm_ignores_voltages_between_the_levels", PWM + [("src/pilot.c", "      } else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH) ||   /* anything but CP level 6 opens", "      } else if (   /* anything but CP level 6 opens")], "pwm_cp_level_held", (78,), ("fail", "Tglitch")),
+    ("pwm_stop_opens_the_contactor_under_load", PWM + [("src/pilot.c", "          c2_stop_since[ch] = GetCurrentRTITime() | 1U;\n          SetPilotDutyCycle(ch, 100);\n", "          SetEvseState(ch, EVSE_B1);\n")], "pwm_session", (), ("fail", "an ordinary stop")),
     ("se_restarts_at_level_0", [("src/lin-cp.c", "  if (SchedulePicker[ch] == StartVer && se_cp_level_0_p(ch)) return;\n", "")], "dead_bus_at_level_0", (300020,), ("fail", "with CP still there")),
     ("ev_without_proximity_at_level_0", [NO_PROX], "ev_reads_level_0", (1500,), ("pass", None)),
     ("ev_chooses_a_version_at_level_0", [NO_PROX, ("src/lin-cp.c", "        !ev_cp_level_0_p(ch)) { ", "        TRUE) { ")], "ev_reads_level_0", (1500,), ("fail", "no charging within 8 s of the end")),
@@ -499,9 +595,9 @@ VARIANTS = [
     # a peer whose answer the standard has a rule for
     ("ev_selects_a_version_the_se_lacks", [("src/protocol_version_handler.c", "      chosen_pver = pversions_list[i];", "      chosen_pver = 7;")],
      "ver_outcome", (3,), ("pass", None)),
-    ("ev_shares_no_version_with_the_se", [("src/protocol_version_handler.c", "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };",
+    ("ev_shares_no_version_with_the_se", [("src/protocol_version_handler.c", "const uint8_t pversions_list[] = { PVER_BASE, SUPPORTED_PVERSIONS PWM_SUPPORT 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };",
                                            "#ifdef EV_CONFIG\nconst uint8_t pversions_list[] = { 5, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#else\n"
-                                           "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#endif"),
+                                           "const uint8_t pversions_list[] = { PVER_BASE, SUPPORTED_PVERSIONS PWM_SUPPORT 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#endif"),
                                           ("src/protocol_version_handler.c", "check_rcvd_pvers(ch, PVER_BASE))  {", "check_rcvd_pvers(ch, 99))  {")],
      "ver_outcome", (3,), ("pass", None)),
     ("se_signals_deny_v", [("src/lin-cp.c", "      SeStatusOp[ch] = (se_supply_permitted_p(ch) && ", "      SeStatusOp[ch] = ((GetCurrentRTITime() <= 4000) && se_supply_permitted_p(ch) && ")],
@@ -630,13 +726,13 @@ VARIANTS = [
     ("ev_with_a_fault_sleeps_before_its_error", [("src/lin_sleep.c", "if (header && lin_cp_ev_error_sent(ch)) ask(ch);", "fall_asleep(ch, SLEEP_UNASKED);")], "internal_fault", (1,), ("fail", "no EvStatusOp = Error")),
     ("ev_counts_pages_sent_while_asleep", [("src/lin-cp.c", "  LFC(ch, EvID);          /* and", "  /* and"), ("src/lin-cp.c", "    if (EvStatusInit[ch] == Complete) on_id_frame_xmit(ch);", "    on_id_frame_xmit(ch);")], "cp_level_0_while_charging", (), ("fail", "did not begin with the first page")),
     ("ev_wakes_for_every_pause", [("include/config.h", "#define EV_UNCONDITIONAL_MAX 3 ", "#define EV_UNCONDITIONAL_MAX 100 ")], "sleep_never_let", (), ("fail", "N7")),
-    ("se_offers_only_version_2", [("src/protocol_version_handler.c", "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };",
-                                   "#ifdef EV_CONFIG\nconst uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#else\n"
-                                   "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#endif")],
+    ("se_offers_only_version_2", [("src/protocol_version_handler.c", "const uint8_t pversions_list[] = { PVER_BASE, SUPPORTED_PVERSIONS PWM_SUPPORT 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };",
+                                   "#ifdef EV_CONFIG\nconst uint8_t pversions_list[] = { PVER_BASE, SUPPORTED_PVERSIONS PWM_SUPPORT 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#else\n"
+                                   "const uint8_t pversions_list[] = { PVER_BASE, PWM_SUPPORT 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#endif")],
      "op_frames_by_version", (), ("pass", None)),
-    ("se_offers_versions_2_and_3", [("src/protocol_version_handler.c", "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };",
-                                     "#ifdef EV_CONFIG\nconst uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#else\n"
-                                     "const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, PVER_SLASH_1, 0xFF, 0xFF, 0xFF, 0xFF };\n#endif")],
+    ("se_offers_versions_2_and_3", [("src/protocol_version_handler.c", "const uint8_t pversions_list[] = { PVER_BASE, SUPPORTED_PVERSIONS PWM_SUPPORT 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };",
+                                     "#ifdef EV_CONFIG\nconst uint8_t pversions_list[] = { PVER_BASE, SUPPORTED_PVERSIONS PWM_SUPPORT 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };\n#else\n"
+                                     "const uint8_t pversions_list[] = { PVER_BASE, PVER_SLASH_1, PWM_SUPPORT 0xFF, 0xFF, 0xFF, 0xFF };\n#endif")],
      "op_frames_by_version", (), ("pass", None)),
     ("ev_cannot_accept_the_se_voltage", [("include/config.h", "#define EV_MAX_VOLTAGE_LL 4800", "#define EV_MAX_VOLTAGE_LL 1000"),
                                           ("include/config.h", "#define EV_MAX_VOLTAGE_LN 2770", "#define EV_MAX_VOLTAGE_LN 500")],
@@ -694,10 +790,15 @@ class PairBenchVariants(unittest.TestCase):
 
     def test_variants(self):
         import tempfile
-        problems = []
-        for name, edits, scenario, args, (kind, text) in VARIANTS:
-            with tempfile.TemporaryDirectory() as tmp:
-                exe = self.build_variant(tmp, name, edits)
+        problems, built = [], {}
+        with tempfile.TemporaryDirectory() as kept:         # variants with the same edits share one build
+            for name, edits, scenario, args, (kind, text) in VARIANTS:
+                key = repr(edits)
+                if key not in built:
+                    tmp = os.path.join(kept, str(len(built)))
+                    os.mkdir(tmp)
+                    built[key] = self.build_variant(tmp, name, edits)
+                exe = built[key]
                 r = subprocess.run([exe, scenario] + [str(a) for a in args], cwd=ROOT, capture_output=True, text=True, timeout=SCENARIO_TIMEOUT)
                 fails = failures_of(r.stdout)
                 with open(os.path.join(RESULTS, "variant_%s.txt" % name), "w", encoding="utf-8") as fh:

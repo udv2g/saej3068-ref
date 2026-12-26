@@ -200,6 +200,38 @@ The EV's Tinit starts at the first header of schedule Init, not when the EV choo
 Tglitch leads from every state to "waits for SeVersionList", with start values and every restart (9.4.1.3). An internal
 fault with S2 open holds the EV where it is, with Error in the status of the task in progress.
 
+### PWM charging
+
+Only in a build with `PWM_CHARGE_ENABLE`. The SE's pilot states are in `pilot.c`.
+
+```mermaid
+stateDiagram-v2
+    state "LIN first: schedules Ver and Init" as Lin
+    state "steady pilot, no offer (B1)" as B1
+    state "PWM, contactor open (B2)" as B2
+    state "PWM, contactor closed (C2)" as C2
+    [*] --> Lin: CP level 12 to 9
+    Lin --> B1: no answer on LIN for 1.4 s, or version 0 agreed for a cycle of schedule Ver, or no choice before Tver by an EV that lists version 0, or an EV controller that is not configured
+    B1 --> B2: willing to supply, at least 6 A to offer, and no PWM for 3 s
+    B2 --> C2: CP level 6 and a negative half at -12 V
+    B2 --> B1: not willing, or less than 6 A
+    C2 --> B2: CP level 9, or for 1 s any other level but 6 or no negative half at -12 V
+    C2 --> B1: ordinary stop: the pilot goes steady, then the contactor opens when S2 is open, at the latest after 6 s
+    C2 --> B1: a fault or a residual-current trip at once, CP level 0 after 1 s
+    B1 --> [*]: CP level 12
+    B2 --> [*]: CP level 12
+    C2 --> [*]: CP level 12
+```
+
+* Once PWM has begun, it stays until the connector is out. The next plug-in tries LIN first again.
+* An EV that answers on LIN and does not list version 0 gets no PWM (J3068 5.3.1.4, J3068/1 4.2.2.1). One exception: a controller that has not been configured
+  and does not list version 3 either ([CONFORMANCE.md](CONFORMANCE.md#readings-of-the-standard), 10.4.2).
+* The duty follows the coding, the safety limit and the setting at once, also while the contactor is closed. A duty cannot say less than 6 A, so less than
+  that is an ordinary stop.
+* A stop that has begun is finished, also when its cause goes away: the pilot stays steady for at least 3 s before PWM begins again. An EV may ignore a shorter
+  pause, or leave S2 open after it (SAE J1772, Appendix E).
+* After 1 s at CP level 0 the contactor opens, and the SE offers no PWM until the pilot is back.
+
 ### What ends what
 
 What an event does to the things a node remembers beyond one control sequence:
@@ -298,7 +330,7 @@ and compile, but the generated LIN configuration's second interface is inert (`i
 ## What is not here
 
 * The vehicle-side J1939 (CAN) interface of the reference is not carried over: its options remain in `config.h`, switched off.
-* The PWM-only charging mode (`PWM_CHARGE_ENABLE`) is compiled out; the tests cover LIN-CP, and of PWM only the time of the fallback (J3068 9.5.2.2).
+* PWM charging (`PWM_CHARGE_ENABLE`) is a build option and off by default ([below](#pwm-charging) is what it does when it is on).
 * No load-current measurement reaches the application (the seam has none), which is why one deviation stays open
   ([CONFORMANCE.md](CONFORMANCE.md)).
 * J3068/2 power control and grid codes, and the SunSpec tunnel are not implemented

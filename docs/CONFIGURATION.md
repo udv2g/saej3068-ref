@@ -14,7 +14,7 @@ Values in `config.h` marked "DO NOT MODIFY" derive from the others.
 | `EV_CONFIG` | command line (`-DEV_CONFIG`) | build the EV role; without it the build is the SE (`SE_CONFIG` follows) | both roles, everywhere |
 | `CH_A_ONLY` | command line | one charging channel (A). Without it both A and B are built, but channel B cannot run LIN-CP: the generated configuration's second interface is inert (`lin/ref-se.toml`, `lin/ref-ev.toml`). `config.h` leaves it off, so give it on the command line | **only `CH_A_ONLY` is built and tested**; give it always |
 | `LIN_CHARGE_ENABLE` | `config.h`, on | LIN-CP | yes |
-| `PWM_CHARGE_ENABLE` | `config.h`, off | PWM-only charging (Protocol Version 0). At least one of the two must be on. With it, an SE that gets no LIN response falls back to PWM 1.4 s (`T_PWM`) after its first header; J3068 9.5.2.2 asks for 1.3 to 1.5 s | the time of the fallback (pair bench); no PWM charging session |
+| `PWM_CHARGE_ENABLE` | `config.h`, off | PWM charging beside LIN (Protocol Version 0). At least one of the two must be on. An SE built with it tries LIN first and offers PWM 1.4 s (`T_PWM`) after its first header if the EV has not answered (J3068 9.5.2.2 asks for 1.3 to 1.5 s); at once if the EV chooses version 0; in place of the restart after Tver if the EV answers, lists version 0 and has not chosen. An SE whose supply is above 480Y/277 V offers no PWM whatever this option says (J3068 5.3.2.2) | on the pair bench, both sides built with it: variants (`pwm_session`, `pwm_stop`, `pwm_cp_level_held`, `pwm_random` and others). Not on a board, and not measured against SAE J1772's pilot tolerances |
 
 ## Protocol versions
 
@@ -105,7 +105,7 @@ Each is given on the command line (`tools/s12xet256_build.py prepare --pilot-det
 | `RAMPDOWN_TIME` | 2 s | from the reference: the EV's wait for its charger to stop drawing current before an ordinary stop. **Not used by this version** (see the known deviation in [CONFORMANCE.md](CONFORMANCE.md#known-deviations)) |
 | `VMU_WAKEUP_TIME` | 60 s | how long the EV asserts the vehicle wake line after a supply equipment is first seen |
 | `UART_BAUD` | 115 200 | from the reference; **not used by this version**: the port sets its console's rate (the S12G96: `BOARD_CONSOLE_BAUD`, also 115 200) |
-| `FILTER_SIZE` and the thresholds after it | 12 | the pilot and proximity filters |
+| `FILTER_SIZE` and the thresholds after it | 12 | the pilot and proximity filters ([TIMING.md](TIMING.md#pilot-measurement)); the EV's filter of the PWM duty is in `pilot.c` (`PWM_MEDIAN` and the values after it) |
 
 The standard's own timers (Tver, TnoLIN, Trampdown and the others) are not options: they are fixed in `lincp/include/lin-cp.h` as the standard
 gives them ([TIMING.md](TIMING.md)).

@@ -26,7 +26,8 @@
     #define PWM_SUPPORT
 #endif
 
-const uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }; //the missing commas are intentional, add a full page worth of N/A to not have to worry about it later
+/* Version 2 first: J3068 Table 12 calls that typical, and an EV may look at the first entry only. Version 0 (PWM) last */
+const uint8_t pversions_list[] = { PVER_BASE, SUPPORTED_PVERSIONS PWM_SUPPORT 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }; //the missing commas are intentional, add a full page worth of N/A to not have to worry about it later
 
 //#ifdef EV_CONFIG
 //uint8_t pversions_list[] = { PWM_SUPPORT PVER_BASE, SUPPORTED_PVERSIONS 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }; //the missing comma is intentional, add a full page worth of N/A to not have to worry about it later
@@ -72,16 +73,12 @@ void xmit_protocol_version_page(uint8_t ch) {
 }
 
 uint8_t parse_protocol_versions(uint8_t ch)    {
-#ifdef PWM_CHARGE_ENABLE
-  uint8_t i = 2;
-#else
   uint8_t i = 1;
-#endif
 
   uint8_t chosen_pver = 0xFF;
 
   while (pversions_list[i] != 0xFF) {                                   //check the preference list
-    if (check_rcvd_pvers(ch, pversions_list[i]))  {
+    if ((pversions_list[i] != PVER_PWM) && check_rcvd_pvers(ch, pversions_list[i]))  {
       chosen_pver = pversions_list[i];
       break;
     }
@@ -91,6 +88,9 @@ uint8_t parse_protocol_versions(uint8_t ch)    {
   if ((chosen_pver == 0xFF) && check_rcvd_pvers(ch, PVER_BASE))  {          //check the base version if no other version was chosen
     chosen_pver = PVER_BASE;
   }
+#ifdef PWM_CHARGE_ENABLE
+  if ((chosen_pver == 0xFF) && check_rcvd_pvers(ch, PVER_PWM)) chosen_pver = PVER_PWM;   /* only when no other version is shared (9.5.2.5) */
+#endif
 
   return chosen_pver;
 }
@@ -131,8 +131,7 @@ uint8_t rcv_protocol_version_page(uint8_t ch) {
 bool check_pver_supported(uint8_t pver) {
   uint8_t i = 0;
 
-  if (pver == PVER_PWM) return FALSE;                                   //always reject PWM
-
+  /* PVER_PWM is in the list of a build with PWM_CHARGE_ENABLE only (9.5.2.5) */
   while (pversions_list[i] != 0xFF) {
     if (pversions_list[i] == pver) return TRUE;
     i++;

@@ -26,6 +26,7 @@ bool lin_cp_two_wire(uint8_t ch);                /* the session runs on two wire
 void lin_cp_ev_connection_ended(uint8_t ch);     /* EV: the connector is out, the restart retries start again */
 bool lin_cp_in_operation(uint8_t ch);            /* schedule Op, as this side knows it */
 bool lin_cp_se_asleep_p(uint8_t ch);             /* SE: it goes to LIN sleep, or sleeps */
+bool lin_cp_se_may_use_pwm(uint8_t ch);          /* SE built with PWM: the EV has not answered on LIN in this control sequence */
 void lin_cp_ev_start_values(uint8_t ch);         /* EV: CP level 0, the control sequence is over */
 void lin_cp_no_connection(uint8_t ch);  /* SE: CP level 12 measured, no connection session spans that reset */
 
@@ -64,6 +65,7 @@ void PrintLinCPStatus(uint8_t ch);
 #define  T_EVADAPT     5*RTI_TICKS_PER_SECOND     //  R#:9.7.3.6                 EV max time to adapt load current to SeAvailableCurrents
 #define  T_SEOPEN      3*RTI_TICKS_PER_SECOND     //  R#:9.7.4.2   R#:10.7.2.2   SE max time to open the Contactor
 #define  T_RAMPDOWN    6*RTI_TICKS_PER_SECOND     //  R#:9.7.5.1   R#:10.2.1.1   SE min time to wait before interrupting supply
+#define  PWM_PAUSE     3*RTI_TICKS_PER_SECOND     //  SE built with PWM: min time of the steady pilot before PWM begins again (a shorter pause may leave the EV's S2 open: SAE J1772, Appendix E)
 #define  T_EVOPEN      3*RTI_TICKS_PER_SECOND     //  R#:9.7.5.2   R#:10.7.1.1   EV max time to open S2
 #define  T_UNLOCK      3*RTI_TICKS_PER_SECOND     //  R#:9.8.1.1   R#:9.8.2.2    EV max time to unlock Inlet
 #define  T_VER         5*RTI_TICKS_PER_SECOND     //  R#:10.3.1.1  R#:10.3.2.1   SE and EV timeout before Version selection fails

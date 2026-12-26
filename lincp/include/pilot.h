@@ -191,6 +191,7 @@ bool pilot_check_state_A(uint8_t ch, uint8_t threshold);
 bool pilot_check_below_level_6(uint8_t ch, uint8_t threshold);   /* CP level 0 as J3068 Table 9 has it: anything under 4.5 V, whatever the band */
 bool se_contactor_closed_p(uint8_t ch);     /* SE: the state machine holds the contactor closed */
 bool se_cp_level_0_p(uint8_t ch);           /* SE: CP is at level 0, or has been and is not back yet */
+void se_pwm_timer_start(uint8_t ch);        /* SE built with PWM: schedule Ver begins */
 bool se_waits_for_pilot_p(uint8_t ch);      /* SE: CP level 0 has interrupted the supply, and the pilot is not back yet (J3068 10.8.3.1) */
 
 /*******************************************************
@@ -236,7 +237,7 @@ void SetPilotDutyCycle(uint8_t ch, uint8_t duty);
 void Pilot_Voltage_Filter_Add(uint8_t ch, uint8_t value);
 void Pilot_Voltage_Neg_Filter_Add(uint8_t ch, uint8_t value);
 void Pilot_Period_Filter_Add(uint8_t ch, uint8_t value);
-void Pilot_Duty_Cycle_Filter_Add(uint8_t ch, uint8_t value);
+void Pilot_Duty_Add(uint8_t ch, uint16_t tenths);   /* EV: the duty of one good period, in tenths of a per cent */
 void Prox_Voltage_Filter_Add(uint8_t ch, uint8_t value); 
 
 

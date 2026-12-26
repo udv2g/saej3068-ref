@@ -138,4 +138,35 @@ What takes the time:
 * Each sample is taken 6 µs (`EDGE_BACKOFF_TIME_US`) after its edge, to let the line settle.
 * If no edge comes within the sample window (about 1.3 ms), the pilot is steady and is sampled as it is. While in LIN-CP the application
   waits five windows before it decides, because the LIN traffic leaves larger gaps.
-* The voltage, period and duty readings pass through filters before a state changes (`FILTER_SIZE` and the thresholds after it in `config.h`).
+* The voltage readings pass through filters before a state changes (`FILTER_SIZE` and the thresholds after it in `config.h`): one sample in 4 ms, 12 samples,
+  and 6 to 11 of them have to agree, depending on the decision. No single sample opens or closes anything.
+* The EV measures one period in 4 ms. A period outside the limits above says nothing about the duty. The duty is the median of the last 24 good periods;
+  a change of more than 3 % counts as soon as the median shows it, a smaller one when it has lasted 0.2 s. The pilot counts as gone when at most 2 of 12
+  periods have been good for 0.2 s; until then the last duty stands.
+
+### Noise on the pilot of a PWM session
+
+What the pair bench rides through (`pwm_noise`, both sides disturbed at once, a build with `PWM_CHARGE_ENABLE`), with 30 random patterns for each entry: no
+opening in 20 s, the EV's limit at 30 to 32 A for an offer of 32 A, and a lower offer followed within 0.5 s (0.3 s was the longest).
+
+| Disturbance | From before the plug-in on, with pauses | Beginning while the pair charges |
+|---|---|---|
+| jitter of every edge | ±30 µs | not run |
+| edges not seen | 20 % | not run |
+| short spikes in the high half | 40 % of the periods | not run |
+| noise on every voltage sample | ±1.4 V | ±2.0 V |
+| wild samples, anything from -12 to 12 V | 20 % | 20 % |
+| hum of 50 or 60 Hz | 1.0 V amplitude | 1.5 V amplitude |
+| all at once: ±10 µs, 5 % of the edges, 5 % of the periods, ±0.5 V, 5 % wild samples, 0.3 V at 50 Hz | yes | not run |
+
+Under all of these an unplug opens the contactor within TSE_12 (100 ms): 67 ms was the longest in these runs, 97 ms (noise of ±2.0 V) in a second series of 60 to 240
+patterns. 0 V opens it after 1 s, as on LIN.
+
+What gives way first beyond that: with 30 % wild samples an unplug took up to 147 ms in about one run in a hundred, and with ±40 µs of jitter the EV stayed 1 A above a lower
+offer for more than a second in some runs. With still more the pair does not start, or it stops with the contactor open.
+
+This is a model: it draws its disturbances at random, and the line has no capacitance, no cable and no neighbouring switching supply. A bench run should measure,
+with a load and with the longest cable: the jitter and the rise and fall times of the edges at both ends; how many periods the EV counts as bad in a
+minute, while a load is switched; the duty and the frequency at both ends (SAE J1772 allows the station ±0.5 % of duty); the edges with both LIN transceivers on
+the line; the voltage of the levels at both ends and the noise on them; the hum with the vehicle's charger running; and the time from an
+unplug to the open contactor.

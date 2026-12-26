@@ -213,6 +213,12 @@ enum {FiftyHz = 1, SixtyHz, FiftyOrSixtyHz};
   #define EV_MAX_VOLTAGE_LL 0xFFFF
   #define EV_MIN_VOLTAGE_LL 0xFFFF
 #endif
+/* J3068 5.3.2.2: no PWM-CP above 480Y/277 V (480.0 V line to line, 277.0 V line to neutral). Such an SE uses LIN-CP only, whatever PWM_CHARGE_ENABLE says */
+#if defined(SE_CONFIG) && defined(PWM_CHARGE_ENABLE)
+  #if ((SE_NOMINAL_VOLTAGE_LL != 0xFFFF) && (SE_NOMINAL_VOLTAGE_LL > 4800)) || ((SE_NOMINAL_VOLTAGE_LN != 0xFFFF) && (SE_NOMINAL_VOLTAGE_LN > 2770))
+    #undef PWM_CHARGE_ENABLE
+  #endif
+#endif
 /****DO NOT MODIFY>******/ 
 /*Ratings>*/
 

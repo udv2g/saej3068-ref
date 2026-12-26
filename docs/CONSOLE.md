@@ -128,6 +128,8 @@ The console also prints, unasked:
 | `Ver timeout ch A`, `Init timeout ch A` | SE | Tver or Tinit ran out |
 | `LIN sleep ch A: 01` | both | the node goes to LIN sleep. EV: 01 the command after its request, 02 no header for more than TnoLIN after its request, 03 a command it did not ask for, 04 the station went on with its headers, 06 CP level 0 with the connector in, 07 a PWM pilot with S2 open. SE: 05 the EV asked, 08 its own internal fault, 09 nothing to offer |
 | `EV ch A: controller not configured, all its limits are 0` | SE | the vehicle's charge controller answers on LIN and sends 0 for all its voltages, minimum currents and frequencies: nobody has entered its configuration, and it cannot charge over LIN until somebody does. Once in a connection |
+| `PWM: instead of LIN`, `PWM: not for an EV that lists version 3 without 0` | SE built with `PWM_CHARGE_ENABLE` | after the line above: whether the SE offers PWM to such an EV |
+| `PWM: the EV has chosen version 0` | SE built with `PWM_CHARGE_ENABLE` | schedule Ver stops and PWM begins (J3068 9.5.4) |
 | `LIN wake ch A: 01` | both | the node wakes. EV: 01 headers, 03 it wants to charge again. SE: 02 a wake-up signal, 04 it wants to supply again, 06 S2 has closed, 07 its one timed wake-up. Both: 05 the pilot (CP level 0 is over; at the EV also: PWM begins) |
 | `>C:C`, `>C:O` | SE | the contactor closed, opened (`:A` or `:B` added in a two-channel build) |
 | `---VIN:...` or `---Serial:...`, then `---Manu:...`, then `====ID COMPLETE!!!!===` | both | the other node's identity; the identification stage complete |

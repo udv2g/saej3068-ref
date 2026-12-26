@@ -40,7 +40,6 @@ static uint8_t timeout_counter[2];
 /* counter-tick limits derived once from the port's counter frequency: a 1 kHz pilot, with twice the standard's tolerance */
 static uint32_t period_min_ticks; /* counter_hz / 1040 */
 static uint32_t period_max_ticks; /* counter_hz / 960 */
-static uint32_t half_percent;     /* counter_hz / 200000: 0.5 % of a 1 kHz period, added to round the duty */
 
 static bool wakeup_timer = FALSE;
 
@@ -85,7 +84,6 @@ void lincp_init(void) {
   }
   period_min_ticks = hz / 1040UL;
   period_max_ticks = hz / 960UL;
-  half_percent = hz / 200000UL;
 
 #ifdef LIN_CHARGE_ENABLE
   InitializeLINCP();
@@ -323,9 +321,12 @@ void lincp_pilot_edge(uint8_t ch, bool rising, uint16_t counter) {
       hal_delay_us(EDGE_BACKOFF_TIME_US); /* shift the sample from the edge to account for capacitance on the line */
       Pilot_Voltage_Filter_Add(ch, hal_pilot_sample(ch));
 #ifdef EV_CONFIG
-      Pilot_Period_Filter_Add(ch, (cycle_time > period_min_ticks) && (cycle_time < period_max_ticks));
-      if (cycle_time != 0) {
-        Pilot_Duty_Cycle_Filter_Add(ch, (uint8_t)((100UL * ((uint32_t)high_time[ch] + half_percent)) / cycle_time));
+      /* a period that cannot be a pilot (a missed or an extra edge) counts as no pilot, and its duty as nothing */
+      if ((cycle_time > period_min_ticks) && (cycle_time < period_max_ticks) && (high_time[ch] < cycle_time)) {
+        Pilot_Period_Filter_Add(ch, 1);
+        Pilot_Duty_Add(ch, (uint16_t)((1000UL * high_time[ch] + (cycle_time >> 1)) / cycle_time));
+      } else {
+        Pilot_Period_Filter_Add(ch, 0);
       }
 #endif
       second[ch] = 0;
@@ -355,7 +356,6 @@ static void window_expired_channel(uint8_t ch) {
       Pilot_Voltage_Neg_Filter_Add(ch, sample);
 #ifdef EV_CONFIG /* period and duty cycle "invalid" */
       Pilot_Period_Filter_Add(ch, (Pilot_Voltage[ch] == STATE_E) ? 0 : 100);
-      Pilot_Duty_Cycle_Filter_Add(ch, 0);
 #endif
       edge_armed[ch] = FALSE;
       hal_pilot_edge_disarm(ch);

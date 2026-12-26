@@ -629,7 +629,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       if (EvCommVer[ch] != NotAvail_8bit) {   /* 9.5.3.2: EvStatusVer = Complete goes out with the choice, not after the SE's echo */
         EvStatusVer[ch] = Complete;
         LW(ch, l_u8, EvConnectionType, EV_CONNTP);  //Edition 3 of 3068 defines connection type in protocol version 2
-        DetermineEvState(ch, BSC_ESTABLISHED);
+        if (EvCommVer[ch] != PVER_PWM) DetermineEvState(ch, BSC_ESTABLISHED);   /* 9.5.4: with version 0 the SE stops LIN and offers PWM, and the pilot state machine follows the pilot */
         PrintConsoleString("Version Negotiation successful.  Chose Version: ", 0); // Debug
         PrintConsoleHex(EvCommVer[ch]);
         PrintConsoleString("\r\n", 0);
@@ -828,7 +828,16 @@ uint32_t init_timeoutB(void * a)  {
 /* J3068 10.3.2.1: after the SE writes SeStatusVer = Error, communication "may continue for a limited time". The SE holds its Error on the wire for
    T_VER_HOLD, then restarts the control sequence (9.4.1.2) with Version_Restart (project decision, 2026-12-21). Without this an EV that answers only
    after the SE's Error, and has restarted on its own Tver meanwhile, waits on the SE's Error while the SE waits on the EV's Complete. */
+#ifdef PWM_CHARGE_ENABLE
+static bool ev_answered[2];
+/* 9.5.3, 5.3.1.4: Tver is over, the EV has chosen no version, and version 0 is in its list: PWM takes the place of the restart. An EV that does not list it stays on LIN (J3068/1 4.2.2.1) */
+static bool se_pwm_after_tver_p(uint8_t ch) { return (bool)(ev_answered[ch] && EvSelectedVer[ch] == NotAvail_8bit && pvers_rcvd[ch] && check_rcvd_pvers(ch, PVER_PWM)); }
+#endif
+
 uint32_t ver_holdA(void * a)  {
+#ifdef PWM_CHARGE_ENABLE
+  if (se_pwm_after_tver_p(A)) { DetermineEvseState(A, BSC_FAILED); return 0; }
+#endif
   if (se_sleep_instead_of_restart(A)) { SchedulePicker[A] = StartSleep; return 0; }
   ver_Restart[A] = TRUE;
   SchedulePicker[A] = StartVer;
@@ -836,6 +845,9 @@ uint32_t ver_holdA(void * a)  {
 }
 
 uint32_t ver_holdB(void * a)  {
+#ifdef PWM_CHARGE_ENABLE
+  if (se_pwm_after_tver_p(B)) { DetermineEvseState(B, BSC_FAILED); return 0; }
+#endif
   if (se_sleep_instead_of_restart(B)) { SchedulePicker[B] = StartSleep; return 0; }
   ver_Restart[B] = TRUE;
   SchedulePicker[B] = StartVer;
@@ -853,6 +865,8 @@ enum { DENY_TO_SEND = 0, DENY_WRITTEN, DENY_SENT };
 static uint8_t fault_deny[2];          /* an internal fault in Op: how far Deny_V, which goes out before the Error, has come */
 static uint32_t fault_deny_at[2];      /* when it was sent */
 static bool fault_error[2];            /* the Error in Ver or Init is an internal fault's */
+static bool ev_answered[2];            /* the EV has answered on LIN in this control sequence */
+static uint8_t pwm_lists[2];           /* version 0 agreed: 1 + the SeVersionLists that have gone out since (0: not agreed) */
 static bool ver_list_sent[2];          /* a SeVersionList of this control sequence has gone out */
 
 void __op_timeout(uint8_t ch)  {
@@ -1077,14 +1091,25 @@ void ReadEvStatus(uint8_t ch) {
   EvStatusFrame[ch] = Received; // No other frames use "Received" value, they use "Compatible" or "Incompatible" instead
 }
 
+#ifdef PWM_CHARGE_ENABLE
+/* J3068 9.5.2.2, 5.3.1.4: PWM at Tpwm only if LIN communication fails, so not at an EV that has answered in this control sequence: LIN is established, and it has until Tver to choose */
+bool lin_cp_se_may_use_pwm(uint8_t ch) { return (bool)!ev_answered[ch]; }
+#endif
+
 /* An EV controller that answers on LIN but has not been configured sends 0 for every limit in schedule Init: no SE can be compatible with that, and starting over does not help. It is judged only on
    all three limit frames of this control sequence, and only after they have shown 0 for SE_UNCONFIGURED_TIME, because an EV may send its values a little late. The SE then keeps its Error without
-   using up its restarts, and says why on the console, once in a connection. When valid values come it starts over */
+   using up its restarts, and says why on the console, once in a connection. When valid values come it starts over.
+   An SE built with PWM charging leaves LIN instead and offers PWM until the connector is out: on a plain PWM pilot the same vehicle can charge. Not at an EV that lists protocol version 3 and not
+   version 0, where J3068/1 4.2.2.1 rules PWM out. Returns TRUE when the SE has left LIN */
 static uint32_t ev_zero_since[2];          /* 0: not all of them are 0, or not all have been read */
 static bool ev_unconfigured[2], ev_unconfigured_said[2];
 
-static void se_check_ev_configured(uint8_t ch) {
-  if (EvMaxVoltsFrame[ch] == NotReceived || EvCurrentsFrame[ch] == NotReceived || EvMinVoltsFrame[ch] == NotReceived) return;
+#ifdef PWM_CHARGE_ENABLE
+static bool se_unconfigured_ev_pwm_p(uint8_t ch) { return (bool)(check_rcvd_pvers(ch, PVER_PWM) || !check_rcvd_pvers(ch, PVER_SLASH_1)); }
+#endif
+
+static bool se_check_ev_configured(uint8_t ch) {
+  if (EvMaxVoltsFrame[ch] == NotReceived || EvCurrentsFrame[ch] == NotReceived || EvMinVoltsFrame[ch] == NotReceived) return FALSE;
   if (EvMaxVoltsLL[ch] || EvMaxVoltsLN[ch] || EvMinVoltsLL[ch] || EvMinVoltsLN[ch] || EvMinAmpsL1[ch] || EvMinAmpsL2[ch] || EvMinAmpsL3[ch] || EvFrequencies[ch]) {
     ev_zero_since[ch]   = 0;
     ev_unconfigured[ch] = FALSE;
@@ -1096,8 +1121,18 @@ static void se_check_ev_configured(uint8_t ch) {
       ev_unconfigured_said[ch] = TRUE;
       PrintConsoleString(ch ? "EV ch B: " : "EV ch A: ", 0);
       PrintConsoleString("controller not configured, all its limits are 0\r\n", 0);
+#ifdef PWM_CHARGE_ENABLE
+      PrintConsoleString(se_unconfigured_ev_pwm_p(ch) ? "PWM: instead of LIN\r\n" : "PWM: not for an EV that lists version 3 without 0\r\n", 0);
+#endif
     }
+#ifdef PWM_CHARGE_ENABLE
+    if (se_unconfigured_ev_pwm_p(ch)) {
+      DetermineEvseState(ch, BSC_FAILED);
+      return TRUE;
+    }
+#endif
   }
+  return FALSE;
 }
 
 /* The energy management's setting is 0 A: an ordinary stop (9.7.5.1: zeros, Trampdown, Deny_V), not an offer of 0 A that lasts, which 9.6.2.5 does not allow below EvMinCurrentX. So it is
@@ -1198,6 +1233,11 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       ev_unconfigured[ch] = FALSE;
       fault_error[ch] = FALSE;
       ver_list_sent[ch] = FALSE;
+      ev_answered[ch] = FALSE;
+      pwm_lists[ch] = 0;
+#ifdef PWM_CHARGE_ENABLE
+      se_pwm_timer_start(ch);
+#endif
       LFC(ch, SeVersionList);
       InitializeLINvariables(ch); // reinit if a restart
       clear_all_info_codes(ch); // Clear any info codes from a previous connection
@@ -1227,9 +1267,21 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       SchedulePicker[ch] = RunVer; // Will run next time through this loop
       break;
     case RunVer:                  // Ver schedule running, now service the signals
+#ifdef PWM_CHARGE_ENABLE
+      if (pwm_lists[ch]) {        /* 9.5.4.1: SeSelectedVersion = 0 goes out for at least one cycle of schedule Ver. The first list may have been on its way before the choice: after the third the schedule stops */
+        if (LFT(ch, SeVersionList) && ++pwm_lists[ch] > 3U) {
+          PrintConsoleString("PWM: the EV has chosen version 0\r\n", 0);
+          DetermineEvseState(ch, BSC_FAILED);
+          return;
+        }
+        LFC(ch, EvVersionList);
+        break;
+      }
+#endif
       if (LFT(ch, EvVersionList)) // If EV is responding, process Version signals, otherwise wait for wakeup
       {
         schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);   /* J3068 10.7.2.2: a response */
+        ev_answered[ch] = TRUE;
         ReadEvVersionListSignals(ch);
         /* 9.5.2.1 (with the project decision of 2026-11-25: EvStatusVer = Complete with a chosen version is accepted in place of Incomplete):
            the EV's own Init and Op statuses must be at their start values. */
@@ -1259,7 +1311,12 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
                 //LW(ch,l_u8,SeInfoEntry1,NotAvail_8bit); // Clear any info code that might have been set previously
                 //LW(ch,l_u8,SeInfoEntry2,NotAvail_8bit);
                 SeStatusVer[ch] = Complete;
-                SchedulePicker[ch] = StartInit; // Signal transition to Init schedule, which happens next time through this loop
+                if (EvCommVer[ch] == PVER_PWM) {   /* 9.5.2.5 */
+                  pwm_lists[ch] = 1;
+                  unschedule(version_timeout(ch));
+                } else {
+                  SchedulePicker[ch] = StartInit; // Signal transition to Init schedule, which happens next time through this loop
+                }
                 // DetermineEvseStateA(BSC_ESTABLISHED); // Tells the supervior system that LIN Baseband Communication has been established (it does not determine whether it has, we just did that so it is misnamed)
               } else {
                 SeCommVer[ch] = (EvStatusVer[ch] == Incomplete && !charging_fault_p(ch)) ? EvCommVer[ch] : NotAvail_8bit;
@@ -1395,7 +1452,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
       } else if ((EvMaxVoltsFrame[ch] == Incompatible) || (EvCurrentsFrame[ch] == Incompatible) || (EvMinVoltsFrame[ch] == Incompatible)) {
         SeStatusInit[ch] = Error2bit;
       }
-      se_check_ev_configured(ch);
+      if (se_check_ev_configured(ch)) return;
       if (SeStatusInit[ch] != Error2bit || charging_fault_p(ch)) {
         init_error_since[ch] = 0;                                          /* a fault holds its Error for as long as it lasts */
       } else if (!init_error_since[ch]) {

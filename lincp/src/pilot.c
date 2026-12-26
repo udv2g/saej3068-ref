@@ -59,7 +59,6 @@ static uint8_t pilot_samples[2];   /* samples added since start-up (to 255): the
 static filter_t pilot_voltage_neg_filter[2];
 static filter_t pilot_period_filter[2];
 
-static filter_t pilot_duty_filter[2];
 
 //static uint8_t _send_status_message_p;
 //static uint8_t _timeout_enabled_p;
@@ -105,8 +104,6 @@ void pilot_init(void) {
   //filter_init(&main_powergood_filter, FILTER_SIZE);
   //hardcode to 1
   //main_powergood = 1;
-  filter_init(&pilot_duty_filter[A], FILTER_SIZE);
-  filter_init(&pilot_duty_filter[B], FILTER_SIZE);
 
   //init_communication_structs();
 
@@ -265,6 +262,9 @@ uint32_t DigitalSolicitationB(void *foo) {
 uint32_t DigitalSolicitationFailedA(void *foo) {
   //USED for CAN and LIN
   unschedule(DigitalSolicitationA);
+#if defined(SE_CONFIG) && defined(PWM_CHARGE_ENABLE)
+  if (!lin_cp_se_may_use_pwm(A)) return 0;   /* this EV answers on LIN, and does not list PWM */
+#endif
   DetermineEvseState(A, BSC_FAILED);
   return 0;
 }
@@ -272,6 +272,9 @@ uint32_t DigitalSolicitationFailedA(void *foo) {
 uint32_t DigitalSolicitationFailedB(void *foo) {
   //USED for CAN and LIN
   unschedule(DigitalSolicitationB);
+#if defined(SE_CONFIG) && defined(PWM_CHARGE_ENABLE)
+  if (!lin_cp_se_may_use_pwm(B)) return 0;   /* this EV answers on LIN, and does not list PWM */
+#endif
   DetermineEvseState(B, BSC_FAILED);
   return 0;
 }
@@ -800,6 +803,22 @@ static bool se_level_0_over(uint8_t ch) {
   return FALSE;
 }
 
+static uint32_t c2_stop_since[2];     /* PWM: when the pilot went steady for an ordinary stop with the contactor closed (0: it has not) */
+static uint32_t pwm_off_since[2];     /* PWM: when it ended in this connection (0: it has not); it begins again only after PWM_PAUSE */
+
+/* PWM: the SE offers current. A PWM duty cannot signal less than 6 A (amps2duty() gives 100 % then), so a coding, a safety limit or a setting below that is a stop */
+static bool se_pwm_offer_p(uint8_t ch) {
+  return (bool)(desire_to_charge_p(ch) && inhibit_StateB2[ch] == NOT_INHIBITED && evse_state[ch].duty != 100U);
+}
+
+#if defined(SE_CONFIG) && defined(LIN_CHARGE_ENABLE) && defined(PWM_CHARGE_ENABLE)
+static bool lt_cp0[2];                /* CP level 0 has stopped the time to PWM */
+/* 9.5.2.2: the time to PWM runs from the first header of each control sequence, until LIN has once been established in this connection (lin-cp.c, StartVer) */
+void se_pwm_timer_start(uint8_t ch) {
+  if (Evse_State[ch] == EVSE_LT) schedule_and_reset(T_PWM, DigitalSolicitationFailed(ch), NULL);
+}
+#endif
+
 void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
   static uint8_t contactor_state[2] = {0, 0}, last_contactor_state[2] = {0, 0};
   bool cp0 = FALSE, restart = FALSE;
@@ -814,6 +833,7 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
     /*     manual_restart_gfi = 1;  */
     /* }  */
     cp0_wait[ch] = FALSE;                   /* the connector is out: the next plug-in starts a new session */
+    pwm_off_since[ch] = 0;
     SetEvseState(ch, EVSE_A0);
     return;
   }
@@ -860,33 +880,58 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
 
       break;
 
-    case EVSE_B1:
-      if (desire_to_charge_p(ch) &&
-          (inhibit_StateB2[ch] == NOT_INHIBITED)) {
+    case EVSE_B1:                  /* a steady pilot: no PWM, no LIN */
+      if (cp0_wait[ch]) {          /* CP level 0 has interrupted the supply: the SE waits for the pilot, as on LIN */
+        if (!pilot_check_below_level_6(ch, FILTER_SIZE - FILTER_HIGH_THRESH + 1)) cp0_wait[ch] = FALSE;
+      } else if (se_pwm_offer_p(ch) && (!pwm_off_since[ch] || (uint32_t)((GetCurrentRTITime() | 1U) - pwm_off_since[ch]) >= PWM_PAUSE)) {
         SetEvseState(ch, EVSE_B2);
       }
-      //_send_status_message_p = 0;
       break;
     case EVSE_B2:
       SetPilotDutyCycle(ch, evse_state[ch].duty);
-      if (!desire_to_charge_p(ch) ||
-          (inhibit_StateB2[ch] != NOT_INHIBITED)) {
+      if (!se_pwm_offer_p(ch)) {
+        pwm_off_since[ch] = GetCurrentRTITime() | 1U;
         SetEvseState(ch, EVSE_B1);
       } else if ((pilot_check_state_C(ch, FILTER_VERY_HIGH_THRESH)) &&
                  (Negative_Pilot_Voltage[ch] == STATE_F)) {
         SetEvseState(ch, EVSE_C2);
       }
-      //_send_status_message_p = 0;
       break;
 
     case EVSE_C2:
       contactor_state[ch] = 1; //closed
-      if (!desire_to_charge_p(ch)) {
+      if (pilot_check_state_B(ch, FILTER_HIGH_THRESH)) {          /* the EV has opened S2 */
+        SetEvseState(ch, (c2_stop_since[ch] || !se_pwm_offer_p(ch)) ? EVSE_B1 : EVSE_B2);
+      } else if ((charge_control[ch] & CHARGE_CONTROL_FAULTS) || (inhibit_StateB2[ch] != NOT_INHIBITED)) {   /* an exceptional stop */
         SetEvseState(ch, EVSE_B1);
-      } else if (pilot_check_state_B(ch, FILTER_HIGH_THRESH)) {
-        SetEvseState(ch, EVSE_B2);
+      } else if (!pilot_check_state_C(ch, FILTER_NOM_THRESH) ||   /* anything but CP level 6 opens the contactor after Tglitch, 0 V too, as on LIN (EVSE_LR) */
+                 (!c2_stop_since[ch] && Negative_Pilot_Voltage[ch] != STATE_F)) {   /* and so does a negative half that is not at -12 V: the EV's diode, or the ground, is lost (J1772 4.2.1.3.8, E.1 j) */
+        if (!lr_away_since[ch]) {
+          lr_away_since[ch] = GetCurrentRTITime() | 1U;
+        } else if ((uint32_t)((GetCurrentRTITime() | 1U) - lr_away_since[ch]) >= T_GLITCH) {
+          cp0 = pilot_check_below_level_6(ch, FILTER_HIGH_THRESH);
+          SetEvseState(ch, (c2_stop_since[ch] || !se_pwm_offer_p(ch)) ? EVSE_B1 : EVSE_B2);
+        }
+      } else {
+        lr_away_since[ch] = 0;
       }
-      //_send_status_message_p = 0;
+      if (cp0) {
+        cp0_wait[ch] = TRUE;
+        SetEvseState(ch, EVSE_B1);
+      } else if (Evse_State[ch] == EVSE_C2) {
+        if (se_pwm_offer_p(ch) && !c2_stop_since[ch]) {           /* a stop that has begun is finished: an EV may ignore a pause of the PWM, or open S2 for good (J1772 Appendix E) */
+          SetPilotDutyCycle(ch, evse_state[ch].duty);             /* 6.2.3.1, B.1.4.1.1: the coding, a safety limit and the setting reach the pilot at once */
+        } else if (!c2_stop_since[ch]) {                          /* an ordinary stop: the pilot goes steady, the EV opens S2, then the contactor opens */
+          c2_stop_since[ch] = GetCurrentRTITime() | 1U;
+          SetPilotDutyCycle(ch, 100);
+        } else if ((uint32_t)((GetCurrentRTITime() | 1U) - c2_stop_since[ch]) >= T_RAMPDOWN) {   /* 9.7.5.3: 6 s for the EV; it needs up to 5 s to follow the pilot, so less can open under load */
+          SetEvseState(ch, EVSE_B1);
+        }
+      }
+      if (Evse_State[ch] != EVSE_C2) {
+        if (Evse_State[ch] == EVSE_B1) pwm_off_since[ch] = c2_stop_since[ch] ? c2_stop_since[ch] : (GetCurrentRTITime() | 1U);
+        lr_away_since[ch] = 0; c2_stop_since[ch] = 0; contactor_state[ch] = 0;   /* open in this pass, not in the next */
+      }
       break;
 
     case EVSE_LT: //LIN Test (check for LIN responses)
@@ -896,10 +941,25 @@ void DetermineEvseState(uint8_t ch, DETERMINE_STATE_CODE code) {
         SetEvseState(ch, EVSE_B1);
       } else {
         restart = se_level_0_over(ch);
+#if defined(SE_CONFIG) && defined(PWM_CHARGE_ENABLE)
+        if (se_cp_level_0_p(ch)) {                 /* the time to PWM does not run at CP level 0, where no EV can answer: LIN gets the whole of it once the pilot is back (5.3.1.4) */
+          unschedule(DigitalSolicitationFailed(ch));
+          lt_cp0[ch] = TRUE;
+        } else if (lt_cp0[ch]) {
+          lt_cp0[ch] = FALSE;
+          se_pwm_timer_start(ch);
+        }
+#endif
       }
       break;
 
     case EVSE_LN: //LIN Not Ready to charge
+#ifdef PWM_CHARGE_ENABLE
+      if (code == BSC_FAILED) {     /* LIN-CP ends for this connection, and PWM begins (9.5.4) */
+        SetEvseState(ch, EVSE_B1);
+        break;
+      }
+#endif
       restart = se_level_0_over(ch);
       if (cp0_wait[ch] || restart) {   /* no way back into the control sequence that CP level 0 has ended */
       } else if (LINPermitVoltage[ch] && desire_to_charge_p(ch) && pilot_check_state_C(ch, FILTER_VERY_HIGH_THRESH))
@@ -965,6 +1025,9 @@ void SetEvseState(uint8_t ch, EVSE_STATE newState) {
 #ifdef LIN_CHARGE_ENABLE
       //LIN_CONTROL_A_DIR = OUTPUT;
       //LIN_CONTROL_A = 0;
+#ifdef PWM_CHARGE_ENABLE
+      unschedule(DigitalSolicitationFailed(ch));
+#endif
       DetermineLINCPState(ch, stopLIN);
 #endif
       break;
@@ -991,9 +1054,6 @@ void SetEvseState(uint8_t ch, EVSE_STATE newState) {
     case EVSE_LT:
       cp0_wait[ch] = FALSE;
       //LIN_CONTROL_A_DIR = INPUT;
-#ifdef PWM_CHARGE_ENABLE
-      schedule_and_reset(T_PWM, DigitalSolicitationFailed(ch), NULL);   /* 9.5.2.2, from the first header: startLIN, below, starts schedule Ver at once */
-#endif
       DetermineLINCPState(ch, startLIN);
       break;
 #endif
@@ -1129,7 +1189,7 @@ void SetPilotDutyCycle(uint8_t ch, uint8_t duty) {
 uint8_t duty2amps(uint8_t dc) {
   if (dc < 8) return 0;
   if (dc < 10) return 6;
-  if (dc < 85) return (uint8_t)(dc * 3 / 5);
+  if (dc <= 85) return (uint8_t)(dc * 3 / 5);                /* J1772 Table 6: 0.6 A per % up to 85 % = 51 A */
   if (dc < 97) return (uint8_t)((dc - 64) * 5 / 2);
   if (dc < 98) return 80;
   return 0; // error value
@@ -1138,7 +1198,8 @@ uint8_t duty2amps(uint8_t dc) {
 uint8_t amps2duty(uint8_t amp) {
   if (amp < 6) return 100; //FIXME error value
   if (amp > PWM_MAX_AMPS) amp = PWM_MAX_AMPS;   /* the PWM duty signals at most 80 A (96 %); the reference returned 100 % (no current) above 80 A */
-  if (amp < 50) return (uint8_t)((amp * 5) / 3);
+  if (amp <= 51) return (uint8_t)((amp * 5) / 3);
+  if (amp < 55) return 85;                                   /* 52 to 54 A: the next step above 51 A is 86 % = 55 A */
   return (uint8_t)(((amp * 2) / 5) + 64);
 }
 
@@ -1507,10 +1568,79 @@ bool pilot_check_state_A(uint8_t ch, uint8_t threshold) {
  * Arbitrary Filter Code
  ********************************************************/
 
+#ifdef EV_CONFIG
+/* The EV's reading of a PWM pilot, made to ride through noise. A measurement is one whole period in 4 ms; one whose length cannot be a pilot's says nothing about the duty. The duty is the median of
+   the last PWM_MEDIAN good ones, so single wild values do not count. A change of more than PWM_STEP is taken over as soon as the median shows it; a smaller one only when it has lasted for
+   PWM_SETTLE, so the limit does not move with the jitter. The pilot counts as there from 8 good measurements in 12, and as gone when at most 2 in 12 have been good for PWM_LOST: until then the last
+   duty stands. Both times are far below the seconds that the EV has to follow the pilot (J3068 9.7.3.6: TEVadapt, 5 s) */
+#define PWM_MEDIAN 24U      /* 96 ms; a new duty shows after half of them */
+#define PWM_STEP   30       /* tenths of a per cent */
+#define PWM_BAND   7        /* a deviation from the duty in use that is no more than rounding and jitter */
+#define PWM_SETTLE 200UL    /* ms */
+#define PWM_LOST   200UL
+static volatile uint16_t pwm_duty_ring[2][PWM_MEDIAN];   /* tenths of a per cent, written by the edge interrupt */
+static volatile uint8_t pwm_duty_index[2], pwm_duty_count[2];
+static uint32_t pwm_lost_since[2], pwm_drift_since[2];
+
+void Pilot_Duty_Add(uint8_t ch, uint16_t tenths) {
+  pwm_duty_ring[ch][pwm_duty_index[ch]] = tenths;
+  pwm_duty_index[ch] = (uint8_t)((pwm_duty_index[ch] + 1U) % PWM_MEDIAN);
+  if (pwm_duty_count[ch] < PWM_MEDIAN) pwm_duty_count[ch]++;
+}
+
+static uint16_t pwm_duty_median(uint8_t ch, uint8_t n) {
+  uint16_t v[PWM_MEDIAN], x;
+  uint8_t i, k;
+  for (i = 0; i < n; i++) {                    /* sorted as they are read */
+    x = pwm_duty_ring[ch][i];
+    for (k = i; k > 0U && v[k - 1U] > x; k--) v[k] = v[k - 1U];
+    v[k] = x;
+  }
+  return (n & 1U) ? v[n >> 1] : (uint16_t)((v[(n >> 1) - 1U] + v[n >> 1]) >> 1);
+}
+
+static void process_pwm_pilot(uint8_t ch) {
+  uint32_t now = GetCurrentRTITime() | 1U;
+  uint8_t n = pwm_duty_count[ch];
+  if (!pilot_period_filter[ch].needs_processing) return;
+  pilot_period_filter[ch].needs_processing = 0;
+
+  if (filter_check_for_val(&pilot_period_filter[ch], 1, FILTER_NOM_THRESH, NULL)) {
+    pilot_in_range[ch] = TRUE;
+    pwm_lost_since[ch] = 0;
+  } else if (!pilot_in_range[ch] || filter_check_for_val(&pilot_period_filter[ch], 1, 3, NULL)) {
+    pwm_lost_since[ch] = 0;
+  } else if (!pwm_lost_since[ch]) {
+    pwm_lost_since[ch] = now;
+  } else if ((uint32_t)(now - pwm_lost_since[ch]) >= PWM_LOST) {
+    pilot_in_range[ch] = FALSE;
+    pwm_lost_since[ch] = 0;
+    pwm_duty_count[ch] = 0;                    /* what comes back is measured afresh */
+    pwm_duty_index[ch] = 0;
+    Majority_Duty_Cycle[ch] = 0;
+  }
+
+  if (pilot_in_range[ch] && n >= FILTER_NOM_THRESH) {
+    int16_t duty = (int16_t)pwm_duty_median(ch, n), off = (int16_t)(duty - 10 * (int16_t)Majority_Duty_Cycle[ch]);
+    if (off < 0) off = (int16_t)-off;
+    if (off <= PWM_BAND) {
+      pwm_drift_since[ch] = 0;
+    } else if (off > PWM_STEP || (pwm_drift_since[ch] && (uint32_t)(now - pwm_drift_since[ch]) >= PWM_SETTLE)) {
+      Majority_Duty_Cycle[ch] = (uint8_t)((duty + 5) / 10);
+      pwm_drift_since[ch] = 0;
+    } else if (!pwm_drift_since[ch]) {
+      pwm_drift_since[ch] = now;
+    }
+  }
+  PWM_present[ch] = (bool)(LookupDutyState(Majority_Duty_Cycle[ch]) == J1772_DUTY);
+  PWM_5duty[ch]   = (bool)(LookupDutyState(Majority_Duty_Cycle[ch]) == DIGITAL_DUTY);
+}
+#endif
+
 uint32_t ProcessFilters(void *unused) {
-  int8_t neg_pilotA_voltage, pilotA_voltage, proxA_voltage, pilotA_duty;
+  int8_t neg_pilotA_voltage, pilotA_voltage, proxA_voltage;
 #ifndef CH_A_ONLY
-  int8_t neg_pilotB_voltage, pilotB_voltage, proxB_voltage, pilotB_duty;
+  int8_t neg_pilotB_voltage, pilotB_voltage, proxB_voltage;
 #endif
   (void)unused;
 
@@ -1598,49 +1728,11 @@ uint32_t ProcessFilters(void *unused) {
     pilot_period_filter.needs_processing = 0;
   } */
 
-  //PILOT IN RANGE
-  if (pilot_period_filter[A].needs_processing) {
-    pilot_in_range[A]                       = filter_check_for_val(&pilot_period_filter[A], 1, FILTER_NOM_THRESH, NULL);
-    pilot_period_filter[A].needs_processing = 0;
-  }
-
+#ifdef EV_CONFIG
+  process_pwm_pilot(A);
 #ifndef CH_A_ONLY
-  //PILOT IN RANGE
-  if (pilot_period_filter[B].needs_processing) {
-    pilot_in_range[B]                       = filter_check_for_val(&pilot_period_filter[B], 1, FILTER_NOM_THRESH, NULL);
-    pilot_period_filter[B].needs_processing = 0;
-  }
+  process_pwm_pilot(B);
 #endif
-
-  //PilotA DUTY FILTER
-  if (pilot_duty_filter[A].needs_processing) {
-
-    //Majority Duty Cycle
-    pilotA_duty = filter_check_majority(&pilot_duty_filter[A]);
-    if (pilotA_duty != -1)
-      Majority_Duty_Cycle[A] = pilotA_duty;
-
-    //Pwm Present
-    PWM_present[A] = (filter_check_for_val(&pilot_duty_filter[A], (uint8_t)J1772_DUTY, FILTER_NOM_THRESH, LookupDutyState));
-    PWM_5duty[A]   = (filter_check_for_val(&pilot_duty_filter[A], (uint8_t)DIGITAL_DUTY, FILTER_NOM_THRESH, LookupDutyState));
-
-    pilot_duty_filter[A].needs_processing = 0;
-  }
-
-#ifndef CH_A_ONLY
-  //PilotB DUTY FILTER
-  if (pilot_duty_filter[B].needs_processing) {
-
-    //Majority Duty Cycle
-    pilotB_duty = filter_check_majority(&pilot_duty_filter[B]);
-    if (pilotB_duty != -1)
-      Majority_Duty_Cycle[B] = pilotB_duty;
-
-    PWM_present[B] = (filter_check_for_val(&pilot_duty_filter[B], (uint8_t)J1772_DUTY, FILTER_NOM_THRESH, LookupDutyState)); // && filter_consistent(&pilot_duty_filter, 8));
-    PWM_5duty[B]   = (filter_check_for_val(&pilot_duty_filter[B], (uint8_t)DIGITAL_DUTY, FILTER_NOM_THRESH, LookupDutyState));
-
-    pilot_duty_filter[B].needs_processing = 0;
-  }
 #endif
 
   return PROCESS_FILTERS_DELAY;
@@ -1745,13 +1837,6 @@ void Pilot_Voltage_Neg_Filter_Add(uint8_t ch, uint8_t value) {
 #endif
 void Pilot_Period_Filter_Add(uint8_t ch, uint8_t value) {
   filter_add(&pilot_period_filter[ch], value);
-}
-
-#ifdef __HIWARE__
-#pragma INLINE
-#endif
-void Pilot_Duty_Cycle_Filter_Add(uint8_t ch, uint8_t value) {
-  filter_add(&pilot_duty_filter[ch], value);
 }
 
 #ifdef __HIWARE__

@@ -21,7 +21,7 @@
   },
   "numbered_requirements": {
     "comment": "[numbered requirements in the standard, of them with a row in oracle/requirements.py], as tools/req_gaps.py counts them from the standards' text (std/, not distributed).",
-    "counts": {"J3068": [204, 110], "J3068/1": [50, 13], "J3068/2": [79, 13]},
+    "counts": {"J3068": [204, 116], "J3068/1": [50, 14], "J3068/2": [79, 13]},
     "note": "J3068/1's own index lists 47: it leaves out 5.1.2.1, 5.1.6.1 and 7.2.3.1, which its body numbers."
   },
   "non_conformances": [
@@ -31,8 +31,8 @@
     "One channel only (`CH_A_ONLY`): channel B's code compiles, but the generated LIN configuration's second interface is inert, so channel B cannot run LIN-CP ([CONFIGURATION](docs/CONFIGURATION.md)).",
     "J3068/2: no power control, no grid codes, no SunSpec tunnel. The EV offers no power-control mode, and Protocol Version 252 is off by default ([CONFIGURATION](docs/CONFIGURATION.md#protocol-versions)).",
     "The LIN transceiver is not switched to its own sleep mode during LIN sleep ([ARCHITECTURE](docs/ARCHITECTURE.md#lin-sleep-and-wake-up)).",
-    "No PWM-only charging by default (`PWM_CHARGE_ENABLE` is off; the tests cover the time of the fallback, not a PWM charging session).",
-    "An EV controller that has not been configured (it sends 0 for all its limits) is recognised, but not charged: there is no change to PWM for it.",
+    "PWM charging is a build option, off by default (`PWM_CHARGE_ENABLE`). It is host-tested only, and its pilot has not been measured against SAE J1772 ([CONFIGURATION](docs/CONFIGURATION.md)).",
+    "An EV controller that has not been configured (it sends 0 for all its limits) is recognised, but charges only at an SE built with `PWM_CHARGE_ENABLE`, and not if it lists version 3 without version 0.",
     "No load-current input: the EV's ramp-down before it interrupts the supply is the known deviation ([CONFORMANCE](docs/CONFORMANCE.md#known-deviations)).",
     "No temperature input, no inlet lock in the default EV, no cable assembly as a LIN node.",
     "The S12G96 port has never run on a board; the XET256 port has run on one bench pair, with proximity checking off.",
