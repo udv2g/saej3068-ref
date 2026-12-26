@@ -388,6 +388,13 @@ static void init_signals(uint8_t ch) {
   } */
 }
 
+/* what the SE has said in Initialization; Not Available before (init_signals()) */
+void lin_cp_ev_supply(uint8_t ch, uint16_t *volts_ln, uint16_t *volts_ll, uint8_t *frequency) {
+  *volts_ln = SeNomVoltsLN[ch];
+  *volts_ll = SeNomVoltsLL[ch];
+  *frequency = (SeNomVoltsLN[ch] == NotAvail_16bit && SeNomVoltsLL[ch] == NotAvail_16bit) ? NotAvail_8bit : SeFrequency[ch];
+}
+
 void InitializeLINvariables(uint8_t ch) {
   init_signals(ch);
   ids_init(ch);

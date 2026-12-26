@@ -6,6 +6,7 @@
 #include "globals.h"
 #include "ids_handler.h"
 #include "paged_crc.h"
+#include "vehicle_data.h"
 #include "utils.h"
 #include "console.h"
 #include "hal.h"
@@ -362,6 +363,9 @@ void on_id_frame_xmit(uint8_t ch) {
         xmit_pgs_indx[ch]++;
       }
     }
+#ifdef EV_CONFIG
+    if (xmit_pgs_indx[ch] == 0) vehicle_data_fill(ch, &(act_data_xmit[ch]->v));   /* a cycle begins: one set of values for all its pages */
+#endif
     data_xmit(ch, (xmit_pgs_indx[ch] == NUM_DATA_PGS2SND) ? CRC_PAGE : data_pages_to_send[xmit_pgs_indx[ch]]);
   }
 }
@@ -696,9 +700,11 @@ void data_xmit(uint8_t ch, uint8_t page) {
     case 101:
       buffer[0] = ((act_data_xmit[ch]->v).EvHVESSRange) & 0xFF;
       buffer[1] = ((act_data_xmit[ch]->v).EvHVESSRange >> 8) & 0xFF;
+      buffer[2] = ((act_data_xmit[ch]->v).EvFuelRange) & 0xFF;
+      buffer[3] = ((act_data_xmit[ch]->v).EvFuelRange >> 8) & 0xFF;
       buffer[4] = ((act_data_xmit[ch]->v).EvEVTimeToEnergyForDept) & 0xFF;
       buffer[5] = ((act_data_xmit[ch]->v).EvEVTimeToEnergyForDept >> 8) & 0xFF;
-      mask = 0b0011001;
+      mask = 0b0000001;
       break;
     case 102:
       buffer[0] = ((act_data_xmit[ch]->v).EvDurMin) & 0xFF;
@@ -1260,6 +1266,7 @@ void data_parse(uint8_t ch)  {
     case 101:
       (act_data_rcv[ch]->v).EvHVESSRange = ((uint16_t)buffer[1] << 8) | ((uint16_t)buffer[0]);
       //printf("EvHVESSRange %d km\n", ((act_data_rcv[ch]->v).EvHVESSRange));
+      (act_data_rcv[ch]->v).EvFuelRange = ((uint16_t)buffer[3] << 8) | ((uint16_t)buffer[2]);
       (act_data_rcv[ch]->v).EvEVTimeToEnergyForDept = ((uint16_t)buffer[5] << 8) | ((uint16_t)buffer[4]);
       //printf("EvEVTimeToEnergyForDept %d min\n", ((act_data_rcv[ch]->v).EvEVTimeToEnergyForDept));
       break;

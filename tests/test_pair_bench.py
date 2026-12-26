@@ -99,7 +99,7 @@ def _make(name):
 
 
 # (test name, scenario, arguments)
-SCENARIOS = [(n, n, ()) for n in ("session", "se_starts_ver_in_time", "ev_ready_in_time", "wire_is_valid", "publishers", "ev_never_sends_headers", "status_signals",
+SCENARIOS = [(n, n, ()) for n in ("session", "vehicle_values", "vehicle_status", "se_starts_ver_in_time", "ev_ready_in_time", "wire_is_valid", "publishers", "ev_never_sends_headers", "status_signals",
                                   "schedule_frames", "ev_no_headers_s2_closed", "se_no_responses_contactor_closed", "se_no_responses_contactor_open", "se_silent_ev_from_plug_in",
                                   "ev_no_headers_s2_open", "cp_level_12_while_charging", "cp_level_0_while_charging", "identity_arrives", "checksum_faults",
                                   "se_restarts_on_ev_not_available", "se_init_restart_storm", "ev_restarts_on_se_not_available", "closing_times", "ev_stops_and_resumes", "se_stops",
@@ -846,6 +846,10 @@ VARIANTS = [
     ("ev_says_stop_before_it_begins_to", [("include/config.h", "//#define EV_BATTERY_SECONDS 3600 ", "#define EV_BATTERY_SECONDS 5 "), ("src/pilot.c", "if (ev_s2_closed_p(ch) && !charging_fault_p(ch)) return", "if (ev_s2_closed_p(ch) && ev_stop_since[ch] && !charging_fault_p(ch)) return")], "ev_stops_by_itself", (), ("fail", "9.7.4.1")),
     ("ev_with_a_simulated_battery", [("include/config.h", "//#define EV_BATTERY_SECONDS 3600 ", "#define EV_BATTERY_SECONDS 5 ")], "sleep_battery_full", (), ("pass", None)),
     # the inlet's lock and the stop button
+    ("vehicle_lock_state", [INLET_LOCK], "vehicle_lock_state", (), ("pass", None)),
+    ("vehicle_values_written_in_every_pass", [("src/ids_handler.c", "    if (xmit_pgs_indx[ch] == 0) vehicle_data_fill(", "    vehicle_data_fill(")], "vehicle_values", (), ("fail", "on pages 108 and 110")),
+    ("vehicle_values_never_go_away", [("src/vehicle_data.c", "  known[ch] &= (uint16_t)~(uint16_t)(1U << (uint8_t)group);", "")], "vehicle_values", (), ("fail", "the cleared values are still sent")),
+    ("ev_fuel_range_not_sent", [("src/ids_handler.c", "      mask = 0b0000001;\n      break;\n    case 102:\n      buffer[0] = ((act_data_xmit[ch]->v).EvDurMin)", "      mask = 0b0011001;\n      break;\n    case 102:\n      buffer[0] = ((act_data_xmit[ch]->v).EvDurMin)")], "vehicle_values", (), ("fail", "EvFuelRange")),
     ("lock_session_300_ms", [INLET_LOCK], "lock_session", (300,), ("pass", None)),
     ("lock_session_450_ms_silent", [INLET_BY_PORT], "lock_session", (1450,), ("pass", None)),
     ("lock_wanted_10_ms_after_it_opens", [INLET_LOCK], "lock_wanted_while_it_opens", (10,), ("pass", None)),

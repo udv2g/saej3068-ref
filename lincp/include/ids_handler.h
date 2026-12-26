@@ -97,6 +97,7 @@ typedef struct  {
   uint32_t EvHVESSDishargeCapacity;
   uint32_t EvHVESSChargeCapacity;
   uint16_t EvHVESSRange;
+  uint16_t EvFuelRange;
   uint16_t EvEVTimeToEnergyForDept;
   uint16_t EvDurMin;
   uint16_t EvChaDurMax;

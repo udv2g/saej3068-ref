@@ -270,3 +270,16 @@ Available (`identity_ref.c`); a product writes its own.
 `ports/host/hal_host.c` is not a simulator: it records what the application did (pilot mode and duty, EV state, contactor, lock drive, edge
 arming, the console text, the mask depth) in a structure `hal_host`, and returns what a test put there (samples, lock sense, tick period, counter
 frequency, identity strings, LIN counters). `tests/host/test_seam.c` and the pair bench drive the application through it.
+
+## What the EV's product gives and asks (`lincp_vehicle.h`)
+
+An EV that knows its vehicle, over a vehicle bus or in the same controller, can tell the layer more than it needs for charging, and ask it what the vehicle needs to know. All of it is optional, and all calls are for
+the main loop. The header is the authority.
+
+| Function | Use |
+|---|---|
+| `lincp_ev_vehicle_group_set(ch, group, values)` | battery voltage and current, state of charge, energy, temperatures, cell voltages, odometer, fuel range: the fields of the data stage (J3068/1 6.2.3) that a vehicle bus usually carries, in twelve groups, in the units and codes of J3068/1. A group is taken as a whole. Its values go out with the next cycle of pages, so a cycle never mixes two moments |
+| `lincp_ev_vehicle_group_clear(ch, group)` | the values are too old or their source is gone: from the next cycle on they are Not Available |
+| `lincp_ev_status_get(ch, out)` | is a supply connected, on LIN or PWM; may the vehicle draw current, and how much on each contact; the nominal voltages and the frequency; the inlet's latch, lock and stop button; is a connector in |
+
+The layer has no timeouts of its own for these values: whoever sets a group also clears it. The state of the inlet's latch, lock and override switch goes to the SE without the product's help (J3068/1 6.1.50 to 6.1.52).

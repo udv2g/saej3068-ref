@@ -9,6 +9,7 @@
 #define PAIR_NODE_H
 
 #include "hal_host.h"
+#include "lincp_vehicle.h"
 
 typedef struct {
     const char *name;                 /* "SE" or "EV" */
@@ -51,6 +52,9 @@ typedef struct {
     int (*present_current)(const unsigned char amps[4]);   /* EV: lincp_ev_present_current_set(0, amps): 1 if taken */
     int (*report_fault)(int fault);           /* lincp_report_fault(0, fault): 1 if taken */
     int (*pwm_duty_for)(unsigned amps);       /* SE: the PWM duty (%) evse_set_c() gives a request of `amps` on a copy of channel 0's state (nothing of the node changes); EV: -1 */
+    int (*vehicle_set)(unsigned group, const void *values);   /* EV: lincp_ev_vehicle_group_set(0, group, values), or _clear() with NULL; SE: 0 */
+    int (*ev_status)(lincp_ev_status_t *out);  /* EV: lincp_ev_status_get(0, out); SE: 0 */
+    int (*rx_field)(const char *std_name, unsigned long *v);   /* the value this node holds of the field that the standard calls std_name, from the peer's last complete cycle; 0: no such field */
 } pair_node_t;
 
 /* the character i (0-based) of a certification string field that cert_tx(seed) writes: ASCII letters, never the terminator */

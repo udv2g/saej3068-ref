@@ -38,6 +38,6 @@
     "The S12G96 port has never run on a board; the XET256 port has run on one bench pair, with proximity checking off.",
     "The 1 ms tick is longer than its budget of 400 µs in some cases, counted in the machine code: at a restart (S12G96 up to 1.0 ms, XET256 up to 0.5 ms), on the S12G96 also before Operation (up to 0.67 ms), and on the S12G96 in the longest passes of Operation (0.46 ms). Measured on the XET256 with commit `249caa2`, ticks were up to 28 % longer than counted, and the EV lost a byte in 27 of 339 wake-ups, most likely while it chose the version, without a delay of the charging. The tick is shorter now, but a byte on the LIN bus can still be lost ([TIMING](docs/TIMING.md#the-interrupt-budget)).",
     "Host tests have run on macOS only.",
-    "The product's own application drives the layer through the console's commands or the few calls in `lincp/include/lincp.h`; there is no fuller product interface yet."
+    "The product's own application drives the layer through the console's commands or the few calls in `lincp/include/lincp.h`, and an EV's through `lincp/include/lincp_vehicle.h` as well ([HAL](docs/HAL.md#what-the-evs-product-gives-and-asks-lincp_vehicleh)); there is no fuller product interface yet."
   ]
 }

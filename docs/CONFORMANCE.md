@@ -131,7 +131,7 @@ summarised and cited by clause number; some rows follow the standard's wording. 
 | J3068/2 6.3.1.1 | shall | EvModeCtrl, SeModeCtrl and SeTargets1 are sent at least four times per second. | `pair/pair_main.c:sc_schedule_repetition` | 3 builds |
 | J3068/1 6.2.2 | fact | The EV's identification strings lie in the pages and bytes of Table 4 (ASCII7, terminated with 00 when shorter than the field). | `pair/pair_main.c:sc_id_content` | 3 builds |
 | J3068/1 6.2.5 | fact | The SE's identification strings lie in the pages and bytes of Table 7 (ASCII7, terminated with 00 when shorter than the field). | `pair/pair_main.c:sc_id_content` | 3 builds |
-| J3068/1 6.2.3 | fact | The EV's data fields lie in the pages, bytes and bits of Table 5 (the table's byte F for the three status fields of page 109 is read as G: F is taken by the 16-bit field before them). | `pair/pair_main.c:sc_data_pages_on_wire` | 3 builds |
+| J3068/1 6.2.3 | fact | The EV's data fields lie in the pages, bytes and bits of Table 5 (the table's byte F for the three status fields of page 109 is read as G: F is taken by the 16-bit field before them). | `pair/pair_main.c:sc_data_pages_on_wire`; `pair/pair_main.c:sc_vehicle_values` | 3 builds |
 | J3068/1 6.2.6 | fact | The SE's data fields lie in the pages, bytes and bits of Table 8. | `pair/pair_main.c:sc_data_pages_on_wire` | 3 builds |
 | J3068/1 7.2.2.4 | shall | A device's control page gives its ID status, the number of ID pages it will send, the first page and the last page. | `pair/pair_main.c:sc_id_protocol` | 3 builds |
 | J3068/1 7.2.2.5 | shall | The data of the ID pages does not change once the ID status is ID_INCOMPLETE. | `pair/pair_main.c:sc_id_protocol` | 3 builds |

@@ -5745,6 +5745,127 @@ static void sc_old_responses_after_a_restart(void) {
     CHECK(both_charge(), "no charging after the restarts");
 }
 
+/* What the vehicle tells the EV (lincp_vehicle.h) arrives at the SE: every group in its fields, a pair of values that belong together never mixed although it changes every 90 ms, and Not Available
+   again once the group is cleared. The inlet's own state goes out without the vehicle: here an inlet with neither lock nor latch */
+static const struct { const char *name; unsigned long v, none; } VEHICLE_FIELDS[] = {
+    { "EvOdometer", 0x01020304UL, 0xFFFFFFFFUL }, { "EvHVESSDschCapacity", 0x112233UL, 0xFFFFFFUL }, { "EvHVESSChargeCapacity", 0x445566UL, 0xFFFFFFUL }, { "EvFuelRange", 0x0777UL, 0xFFFFUL },
+    { "EvHVESSVoltage", 0x1B58UL, 0xFFFFUL }, { "EvHVESSCurrent", 0x84D0UL, 0xFFFFUL }, { "EvHVESSHealth", 0xFAUL, 0xFFUL }, { "EvHVESSUserSOC", 0xAFUL, 0xFFUL }, { "EvAmbientTemp", 0x2491UL, 0xFFFFUL },
+    { "EvCabinTemp", 0x2580UL, 0xFFFFUL }, { "EvMaxHVESSTemp", 0x2701UL, 0xFFFFUL }, { "EvMinHVESSTemp", 0x2602UL, 0xFFFFUL }, { "EvHVESSCellTemp", 0x2680UL, 0xFFFFUL }, { "EvHVESSElecTemp", 0x41UL, 0xFFUL },
+    { "EvHVESSTemp", 0x42UL, 0xFFUL }, { "EvMaxHVESSCellVolt", 0x0E74UL, 0xFFFFUL }, { "EvMinHVESSCellVolt", 0x0E10UL, 0xFFFFUL }, { "EvStatusCellVoltDiff", 4UL, 0x0FUL },
+    { "EvNumHVESSCellBalancing", 0x0123UL, 0xFFFFUL }, { "EvStatusCellBal", 1UL, 3UL }, { "EvActiveCellBal", 1UL, 3UL } };
+static unsigned vehicle_fields_wrong(int none, const char **first) {
+    unsigned i, wrong = 0;
+    for (i = 0; i < sizeof VEHICLE_FIELDS / sizeof VEHICLE_FIELDS[0]; i++) {
+        unsigned long v = 0, want = none ? VEHICLE_FIELDS[i].none : VEHICLE_FIELDS[i].v;
+        if (nodes[SE_N]->rx_field(VEHICLE_FIELDS[i].name, &v) && (v & VEHICLE_FIELDS[i].none) == want) continue;
+        if (wrong++ == 0) *first = VEHICLE_FIELDS[i].name;
+    }
+    return wrong;
+}
+/* REQ: J3068/1 6.2.3 */
+static void sc_vehicle_values(void) {
+    static const lincp_vehicle_odometer_t odometer = { 0x01020304UL };
+    static const lincp_vehicle_capacity_t capacity = { 0x112233UL, 0x445566UL };
+    static const lincp_vehicle_fuel_range_t fuel = { 0x0777U };
+    static const lincp_vehicle_health_t health = { 0xFAU };
+    static const lincp_vehicle_soc_t soc = { 0xAFU };
+    static const lincp_vehicle_air_t air = { 0x2491U, 0x2580U };
+    static const lincp_vehicle_battery_temp_t temp = { 0x2701U, 0x2602U, 0x2680U };
+    static const lincp_vehicle_coarse_temp_t coarse = { 0x41U, 0x42U };
+    static const lincp_vehicle_cell_volt_t volt = { 0x0E74U, 0x0E10U, 4U };
+    static const lincp_vehicle_balancing_t cells = { 0x0123U };
+    static const lincp_vehicle_balance_state_t state = { 1U, 1U };
+    lincp_vehicle_battery_t battery = { 0x1B58U, 0x84D0U };
+    const void *all[LINCP_VEHICLE_GROUPS] = { &odometer, &capacity, &fuel, &battery, &health, &soc, &air, &temp, &coarse, &volt, &cells, &state };
+    const char *first = "-";
+    unsigned long v = 0, i_now = 0, last = 0;
+    unsigned k, wrong, mixed = 0, changes = 0, mixed_pages = 0;
+    lincp_vehicle_coarse_temp_t two_pages;
+    bench_start(200);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(12000);
+    wrong = vehicle_fields_wrong(1, &first);
+    CHECK(wrong == 0, "%u fields are not Not Available although the vehicle has said nothing: %s", wrong, first);
+    CHECK(nodes[SE_N]->rx_field("EvStatusInletLatch", &v) && v == 3UL, "6.1.50: latch %lu, not 3 (this inlet has none)", v);
+    CHECK(nodes[SE_N]->rx_field("EvStatusInletOverride", &v) && v == 3UL, "6.1.52: override %lu, not 3 (no switch)", v);
+    CHECK(nodes[SE_N]->rx_field("EvStatusInletLock", &v) && v == 5UL, "6.1.51: lock %lu, not 5 (no lock on this inlet)", v);
+    for (k = 0; k < LINCP_VEHICLE_GROUPS; k++) (void)nodes[EV_N]->vehicle_set(k, all[k]);
+    run_ms(8000);
+    wrong = vehicle_fields_wrong(0, &first);
+    CHECK(wrong == 0, "%u fields did not arrive as the vehicle gave them: %s", wrong, first);
+    for (k = 0; k < 20000U; k++) {           /* voltage and current of one moment: here the current is the voltage with every bit turned */
+        if (k % 90U == 0) { battery.voltage = (uint16_t)(0x1000U + k / 90U); battery.current = (uint16_t)~battery.voltage; (void)nodes[EV_N]->vehicle_set(LINCP_VEHICLE_BATTERY, &battery);
+            two_pages.electronics = (uint8_t)(k / 90U); two_pages.battery = (uint8_t)~two_pages.electronics; (void)nodes[EV_N]->vehicle_set(LINCP_VEHICLE_COARSE_TEMP, &two_pages); }   /* pages 108 and 110 */
+        run_ms(1);
+        (void)nodes[SE_N]->rx_field("EvHVESSVoltage", &v); (void)nodes[SE_N]->rx_field("EvHVESSCurrent", &i_now);
+        if (v >= 0x1000UL && v < 0x1100UL) { if (((v ^ i_now) & 0xFFFFUL) != 0xFFFFUL) mixed++; if (v != last) changes++; last = v; }
+        (void)nodes[SE_N]->rx_field("EvHVESSElecTemp", &v); (void)nodes[SE_N]->rx_field("EvHVESSTemp", &i_now);
+        if (k > 8000U && ((v ^ i_now) & 0xFFUL) != 0xFFUL) mixed_pages++;
+    }
+    INFO("%u pairs of voltage and current arrived", changes);
+    CHECK(changes >= 3U && mixed == 0, "6.1.22, 6.1.29: %u pairs arrived, %u ms with a voltage and a current of different moments", changes, mixed);
+    CHECK(mixed_pages == 0, "7.2.4: for %u ms the SE held two values of one group, on pages 108 and 110, of different moments", mixed_pages);
+    (void)nodes[EV_N]->vehicle_set(LINCP_VEHICLE_BATTERY, NULL);
+    run_ms(8000);
+    CHECK(nodes[SE_N]->rx_field("EvHVESSVoltage", &v) && v == 0xFFFFUL && nodes[SE_N]->rx_field("EvHVESSCurrent", &v) && v == 0xFFFFUL, "the cleared values are still sent: %04lX", v);
+    CHECK(nodes[SE_N]->rx_field("EvOdometer", &v) && v == 0x01020304UL, "another group went with them: the odometer reads %lX", v);
+    for (k = 0; k < LINCP_VEHICLE_GROUPS; k++) (void)nodes[EV_N]->vehicle_set(k, NULL);
+    run_ms(8000);
+    wrong = vehicle_fields_wrong(1, &first);
+    CHECK(wrong == 0, "%u cleared fields are still sent: %s", wrong, first);
+    CHECK(both_charge(), "the charging was disturbed");
+}
+
+/* What the EV tells the vehicle (lincp_ev_status_get()): before the plug-in, while it charges, while the user has stopped it, and after the unplug */
+static void sc_vehicle_status(void) {
+    lincp_ev_status_t s;
+    unsigned k;
+    bench_start(0);
+    unplug(); run_ms(2000);
+    (void)nodes[EV_N]->ev_status(&s);
+    CHECK(!s.supply_present && !s.supply_permitted && s.limit_a[0] == 0 && s.connector == LINCP_CONNECTOR_NONE, "nothing plugged in: supply %d, permitted %d, %u A, connector %u",
+          s.supply_present, s.supply_permitted, s.limit_a[0], s.connector);
+    CHECK(s.nom_volt_ln == 0xFFFFU && s.nom_volt_ll == 0xFFFFU && s.frequency == 0xFFU, "nothing plugged in: %u, %u, %u, not Not Available", s.nom_volt_ln, s.nom_volt_ll, s.frequency);
+    plug_in(0x66);
+    CHECK(run_to_charging(8000), "no charging within 8 s");
+    run_ms(1000);
+    (void)nodes[EV_N]->ev_status(&s);
+    CHECK(s.supply_present && !s.supply_pwm && s.supply_permitted && s.connector == LINCP_CONNECTOR_IN, "charging: supply %d, PWM %d, permitted %d, connector %u", s.supply_present, s.supply_pwm,
+          s.supply_permitted, s.connector);
+    for (k = 0; k < 3U; k++) CHECK(s.limit_a[k] == last_wire_value(k == 0 ? "SeAvailableCurrentL1" : (k == 1 ? "SeAvailableCurrentL2" : "SeAvailableCurrentL3")), "charging: %u A on L%u, not what the SE offers", s.limit_a[k], k + 1U);
+    CHECK(s.nom_volt_ln == last_wire_value("SeNomVoltageL1N") && s.nom_volt_ll == last_wire_value("SeNomVoltageLL") && s.frequency == last_wire_value("SeFrequency"),
+          "charging: %u, %u, frequency %u, not the SE's", s.nom_volt_ln, s.nom_volt_ll, s.frequency);
+    CHECK(s.inlet_latch == 3U && s.inlet_lock == 5U && s.inlet_override == 3U, "latch %u, lock %u, override %u of an inlet that has none of them", s.inlet_latch, s.inlet_lock, s.inlet_override);
+    console_send(EV_N, ">EU:82:S#"); run_ms(5600);   /* S2 has opened, and the link is still awake (it sleeps after 6 s here) */
+    (void)nodes[EV_N]->ev_status(&s);
+    CHECK(s.supply_present && !s.supply_permitted && s.limit_a[0] == 0 && s.connector == LINCP_CONNECTOR_IN, "stopped: supply %d, permitted %d, %u A, connector %u", s.supply_present, s.supply_permitted,
+          s.limit_a[0], s.connector);
+    unplug(); run_ms(3000);
+    (void)nodes[EV_N]->ev_status(&s);
+    CHECK(!s.supply_present && !s.supply_permitted && s.connector == LINCP_CONNECTOR_NONE && s.nom_volt_ln == 0xFFFFU, "unplugged: supply %d, permitted %d, connector %u, %u", s.supply_present,
+          s.supply_permitted, s.connector, s.nom_volt_ln);
+    nodes[EV_N]->hal->prox_sample[0] = 0xFF; run_ms(500);
+    (void)nodes[EV_N]->ev_status(&s);
+    CHECK(s.connector == LINCP_CONNECTOR_PROX_ERROR, "the proximity circuit is open: connector %u, not 2", s.connector);
+}
+
+/* An inlet with a lock tells the SE its state: locked while it charges, unlocked after the stop */
+static void sc_vehicle_lock_state(void) {
+    unsigned long v = 0;
+    unsigned k;
+    lincp_ev_status_t s;
+    bench_start(200);
+    fit_the_lock(300); pl.tell = 1;
+    CHECK(run_to_charging(10000), "no charging within 10 s");
+    run_ms(12000);
+    (void)nodes[EV_N]->ev_status(&s);
+    CHECK(nodes[SE_N]->rx_field("EvStatusInletLock", &v) && v == 1UL && s.inlet_lock == 1U, "6.1.51: charging, and the SE reads lock %lu, the vehicle %u, not 1", v, s.inlet_lock);
+    console_send(EV_N, ">EU:82:S#");
+    for (k = 0; k < 16000U && !(nodes[SE_N]->rx_field("EvStatusInletLock", &v) && v == 0UL); k++) run_ms(1);
+    (void)nodes[EV_N]->ev_status(&s);
+    CHECK(v == 0UL && s.inlet_lock == 0U, "6.1.51: the inlet is open, and the SE reads lock %lu, the vehicle %u, not 0", v, s.inlet_lock);
+}
+
 /* Two full lists of information codes that have nothing in common, one after the other: the console names every change once, and none of it is printed by the tick, which would take many times its time
    (docs/TIMING.md) */
 /* REQ: J3068 11.1 */
@@ -6523,7 +6644,8 @@ static const scenario_t SCENARIOS[] = {
     { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact },
     { "state_passes_in_one_tick", sc_state_passes_in_one_tick }, { "internal_fault", sc_internal_fault }, { "setting_stays", sc_setting_stays }, { "j3072_times", sc_j3072_times },
     { "no_power_control_offered", sc_no_power_control_offered }, { "info_code_pages", sc_info_code_pages }, { "pwm_fallback", sc_pwm_fallback }, { "cp_0_for_a_second", sc_cp_0_for_a_second },
-    { "first_pages_after_a_restart", sc_first_pages_after_a_restart }, { "old_responses_after_a_restart", sc_old_responses_after_a_restart }, { "many_code_changes", sc_many_code_changes }, { "choice_without_complete", sc_choice_without_complete },
+    { "first_pages_after_a_restart", sc_first_pages_after_a_restart }, { "old_responses_after_a_restart", sc_old_responses_after_a_restart }, { "many_code_changes", sc_many_code_changes }, { "vehicle_values", sc_vehicle_values }, { "vehicle_status", sc_vehicle_status },
+    { "vehicle_lock_state", sc_vehicle_lock_state }, { "choice_without_complete", sc_choice_without_complete },
     { "choice_at_tver", sc_choice_at_tver }, { "limits_fit_late", sc_limits_fit_late }, { "limits_fit_late_every_time", sc_limits_fit_late_every_time },
     { "lock_switch_fails", sc_lock_switch_fails }, { "lock_switch_says_locked", sc_lock_switch_says_locked }, { "lock_without_a_connector", sc_lock_without_a_connector }, { "stop_button_and_more", sc_stop_button_and_more }, { "stop_button_before_the_plug_in", sc_stop_button_before_the_plug_in },
     { "ev_tells_its_current", sc_ev_tells_its_current }, { "ev_stop_taken_back", sc_ev_stop_taken_back }, { "ev_stops_after_the_se", sc_ev_stops_after_the_se }, { "ev_stops_by_itself", sc_ev_stops_by_itself }, { "v1_ev_session", sc_v1_ev_session }, { "v1_ev_interrupted", sc_v1_ev_interrupted }, { "v1_random", sc_v1_random },

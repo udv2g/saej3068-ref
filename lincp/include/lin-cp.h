@@ -29,6 +29,7 @@ bool lin_cp_se_asleep_p(uint8_t ch);             /* SE: it goes to LIN sleep, or
 bool lin_cp_se_may_use_pwm(uint8_t ch);          /* SE built with PWM: the EV has not answered on LIN in this control sequence */
 void lin_cp_ev_start_values(uint8_t ch);         /* EV: CP level 0, the control sequence is over */
 #ifdef EV_CONFIG
+void lin_cp_ev_supply(uint8_t ch, uint16_t *volts_ln, uint16_t *volts_ll, uint8_t *frequency);
 void lin_cp_ev_pages(uint8_t ch);                /* EV, from the ticks without a pass of the state machine: clears the page buffers after a restart of the SE */
 void tell_version(void);                         /* EV, from the main loop: prints the version it has chosen */
 #endif

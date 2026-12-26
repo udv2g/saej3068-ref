@@ -1452,6 +1452,8 @@ three_phase_currents_t DetermineEvMaxC(uint8_t ch, three_phase_currents_t evse_m
  * VEHICLE MANAGEMENT SYSTEM (VMS)
  *******************************************************/
 
+EV_STATE ev_state(uint8_t ch) { return Ev_State[ch]; }
+
 #ifdef __HIWARE__
 #pragma INLINE
 #endif

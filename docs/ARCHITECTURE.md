@@ -130,6 +130,7 @@ sequenceDiagram
 | J3068/2 certification and SunSpec pages | `j3072_handler.c` |
 | information code lists (SeInfoList, EvInfoList) | `info_code_handler.c`, `info_codes.h`, `InfoCodeStrings.h` |
 | the inlet lock and the stop button (EV) | `lock.c` |
+| the vehicle data interface (EV): the vehicle's values for the data stage, and the supply's state for the vehicle | `vehicle_data.c` |
 | console commands | `serialCmds.c`, [CONSOLE.md](CONSOLE.md) |
 
 Which frames each schedule carries, and which node publishes each frame, are the standard's tables; the generated configuration holds them, and
@@ -368,7 +369,7 @@ and compile, but the generated LIN configuration's second interface is inert (`i
 * The EV measures no load current. The product can tell it (`lincp_ev_present_current_set()`); without that an ordinary stop waits 5 s before S2 opens.
 * J3068/2 power control and grid codes, and the SunSpec tunnel are not implemented
   ([CONFORMANCE.md](CONFORMANCE.md#known-non-conformances)).
-* No product interface beyond the console and the few calls of `lincp.h` (`lincp_ev_current_limit`, `lincp_se_set_connector_coding`, ...).
+* No product interface beyond the console, the few calls of `lincp.h` (`lincp_ev_current_limit`, `lincp_se_set_connector_coding`, ...) and, for the EV, the vehicle data interface `lincp_vehicle.h`.
 
 ## Safety scope
 

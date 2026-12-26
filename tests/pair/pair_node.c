@@ -90,8 +90,8 @@ typedef struct { const char *name, *std; unsigned off, size, mask_bits; } dfield
 #define DF(T, f, bits) { #f, #f, (unsigned)offsetof(T, f), (unsigned)sizeof(((T *)0)->f), bits }
 #define DFA(T, f, stdname, bits) { #f, stdname, (unsigned)offsetof(T, f), (unsigned)sizeof(((T *)0)->f), bits }
 static const dfield_t EV_FIELDS[] = {
-    DF(ev_data_vars_t, EvOdometer, 32), DF(ev_data_vars_t, EvStatusInletLatch, 2), DF(ev_data_vars_t, EvStatusInletOverride, 2), DF(ev_data_vars_t, EvStatusInletLock, 3),
-    DFA(ev_data_vars_t, EvHVESSDishargeCapacity, "EvHVESSDschCapacity", 24), DF(ev_data_vars_t, EvHVESSChargeCapacity, 24), DF(ev_data_vars_t, EvHVESSRange, 16), DFA(ev_data_vars_t, EvEVTimeToEnergyForDept, "EVTimeToEnergyForDept", 16),
+    DF(ev_data_vars_t, EvOdometer, 32), /* latch, override and lock are the EV's own state: not the product's to write */
+    DFA(ev_data_vars_t, EvHVESSDishargeCapacity, "EvHVESSDschCapacity", 24), DF(ev_data_vars_t, EvHVESSChargeCapacity, 24), DF(ev_data_vars_t, EvHVESSRange, 16), DF(ev_data_vars_t, EvFuelRange, 16), DFA(ev_data_vars_t, EvEVTimeToEnergyForDept, "EVTimeToEnergyForDept", 16),
     DF(ev_data_vars_t, EvDurMin, 16), DF(ev_data_vars_t, EvChaDurMax, 16), DF(ev_data_vars_t, EvDschDurMax, 16), DF(ev_data_vars_t, EvTimeReqNum, 8), DFA(ev_data_vars_t, EvEVTimeToRange, "EVTimeToRange", 16),
     DFA(ev_data_vars_t, EvEVTimeToEnergy, "EVTimeToEnergy", 16), DF(ev_data_vars_t, EvHVESSVoltage, 16), DF(ev_data_vars_t, EvHVESSCurrent, 16), DF(ev_data_vars_t, EvHVESSHealth, 8), DF(ev_data_vars_t, EvHVESSUserSOC, 8),
     DF(ev_data_vars_t, EvACActivePower, 16), DF(ev_data_vars_t, EvACReactivePower, 16), DF(ev_data_vars_t, EvACFrequency, 8), DF(ev_data_vars_t, EvL1NVolts, 16), DF(ev_data_vars_t, EvL2NVolts, 16),
@@ -436,6 +436,39 @@ static int n_pwm_duty_for(unsigned amps) {
 #endif
 }
 
+static int n_vehicle_set(unsigned group, const void *values) {
+#ifdef ROLE_EV
+    if (values) lincp_ev_vehicle_group_set(0, (lincp_vehicle_group_t)group, values);
+    else lincp_ev_vehicle_group_clear(0, (lincp_vehicle_group_t)group);
+    return 1;
+#else
+    (void)group; (void)values;
+    return 0;
+#endif
+}
+static int n_ev_status(lincp_ev_status_t *out) {
+#ifdef ROLE_EV
+    lincp_ev_status_get(0, out);
+    return 1;
+#else
+    (void)out;
+    return 0;
+#endif
+}
+static int n_rx_field(const char *std_name, unsigned long *v) {
+    unsigned i, n;
+    const dfield_t *tab;
+#ifdef ROLE_EV
+    tab = SE_FIELDS; n = (unsigned)(sizeof SE_FIELDS / sizeof SE_FIELDS[0]);
+#else
+    static const dfield_t INLET[] = { DF(ev_data_vars_t, EvStatusInletLatch, 2), DF(ev_data_vars_t, EvStatusInletOverride, 2), DF(ev_data_vars_t, EvStatusInletLock, 3) };
+    for (i = 0; i < 3U; i++) if (strcmp(INLET[i].std, std_name) == 0) { *v = d_get(&inact_data_rcv[0]->v, &INLET[i]); return 1; }
+    tab = EV_FIELDS; n = (unsigned)(sizeof EV_FIELDS / sizeof EV_FIELDS[0]);
+#endif
+    for (i = 0; i < n; i++) if (strcmp(tab[i].std, std_name) == 0) { *v = d_get(&inact_data_rcv[0]->v, &tab[i]); return 1; }
+    return 0;
+}
+
 #ifdef ROLE_EV
 #define NODE_NAME "EV"
 #else
@@ -443,6 +476,6 @@ static int n_pwm_duty_for(unsigned amps) {
 #endif
 
 const pair_node_t *PAIR_NODE_GETTER(void) {
-    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_poke_max_volts, n_poke_limits, n_own_status, n_state_pass, n_clock_step, n_restart, n_start_mark, n_set_vehicle, n_present_current, n_report_fault, n_pwm_duty_for };
+    static const pair_node_t node = { NODE_NAME, &hal_host, n_reset, n_init, n_tick, n_main_step, n_edge, n_window, n_console_rx, n_timeout, n_picker, n_status, n_own_status_op, n_poke_selected_version, n_cpu_busy_us, n_flag, n_data_tx, n_data_rx, n_cert_tx, n_cert_expect, n_data_expect, n_avail_amps, n_ram_clear, n_reset_cause, n_set_coding, n_set_safety_limit, n_set_fixed_load, n_poke_info_page, n_cert_time_rx, n_poke_max_volts, n_poke_limits, n_own_status, n_state_pass, n_clock_step, n_restart, n_start_mark, n_set_vehicle, n_present_current, n_report_fault, n_pwm_duty_for, n_vehicle_set, n_ev_status, n_rx_field };
     return &node;
 }

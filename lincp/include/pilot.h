@@ -143,6 +143,7 @@ bool inband_comm_established_p(void);
 #define B0_DELAY 250
 
 void DetermineEvState(uint8_t, DETERMINE_STATE_CODE);
+EV_STATE ev_state(uint8_t ch);
 
 void SetEvState(uint8_t, EV_STATE);
 
