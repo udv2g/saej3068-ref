@@ -160,6 +160,8 @@
     "info_code_pages": "Has each side in turn send an information-code list one page longer than the other's receive buffer and checks it is dropped and charging goes on, then a list of one code followed by an empty one, and checks the console reports the code set and cleared.",
     "pwm_fallback": "Uses a layer variant with PWM_CHARGE_ENABLE and an EV that never answers, and checks the SE offers PWM between 1.3 s and 1.5 s after its first header and sends headers until then.",
     "ev_stops_by_itself": "The EV ends the charging inside its own tick (a full simulated battery) at 40 moments of the schedule with 30 A flowing: Deny_V goes out, and the contactor opens, at 1 A at most.",
-    "ev_stops_after_the_se": "The SE stops for a short fault, and the EV's user stops before S2 is open: Deny_V goes out at once, and the contactor does not close again."
+    "ev_stops_after_the_se": "The SE stops for a short fault, and the EV's user stops before S2 is open: Deny_V goes out at once, and the contactor does not close again.",
+    "fixed_load_told_before": "The product declares a fixed load before the plug-in: the EV says 0x25 in the connection, after a new start by the SE and after LIN sleep, until the product takes it back.",
+    "first_code_list": "The first list of information codes in a new control sequence, after an unplug or LIN sleep (argument: the case), holds only codes that are valid then."
   }
 }

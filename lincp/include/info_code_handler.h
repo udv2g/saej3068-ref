@@ -13,6 +13,8 @@ void clear_info_code_when_sent(uint8_t ch, uint8_t code);   /* remove the code a
 void info_code_data_init(void); /* the buffers the reference port initialised statically; called by lincp_data_init() */
 
 void xmit_info_code_page(uint8_t ch);
+void info_code_pages(uint8_t ch);          /* in every pass: the own list goes out page by page */
+void info_codes_new_start(uint8_t ch);     /* a new control sequence begins: its first list holds what is valid then */
 void rcv_info_code_page(uint8_t ch);
 void tell_info_code_changes(void);   /* from the main loop: prints what has changed in the other side's list, a line in each call */
 

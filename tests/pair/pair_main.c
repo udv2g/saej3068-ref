@@ -5559,6 +5559,57 @@ static void sc_setting_of_zero(void) {
     CHECK(both_charge() && nodes[EV_N]->avail_amps(0) == 16, "9.7.5.4: a setting of 16 A after 0 A: charging %d, the EV may draw %d A", both_charge(), nodes[EV_N]->avail_amps(0));
 }
 
+static unsigned ev_code_since(unsigned code, unsigned long from_us) {
+    unsigned long n = vb_frame_count(0), i; unsigned k, c = 0;
+    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f && f->nbytes == 9U && f->id == 12 && frame_start_us(f) >= from_us) for (k = 2; k < 8U; k++) if (f->bytes[k] == code) c++; }
+    return c;
+}
+
+/* The product says before the plug-in that its load needs EvMinCurrentX: the EV says so (0x25) in this connection, after a new start by the SE and after LIN sleep, and no more when the product takes it back */
+/* REQ: J3068 9.7.5.1 */
+static void sc_fixed_load_told_before(void) {
+    unsigned long t0;
+    bench_start(1000); CHECK(nodes[EV_N]->set_fixed_load(1) == 1, "this layer has no fixed load");
+    CHECK(run_to_charging(9000), "no charging within 9 s"); run_ms(1000);
+    CHECK(ev_code_since(0x25U, 0) > 0, "Table 15: the EV does not say 0x25, although the product has told it before the plug-in");
+    t0 = t_us; nodes[SE_N]->poke_selected_version(0xFF); run_ms(6000);
+    CHECK(charging() && ev_code_since(0x25U, t0 + MS(3000)) > 0, "Table 15: the EV does not say 0x25 any more after a new start by the SE");
+    (void)to_sleep(); console_send(EV_N, ">EU:82:C#"); t0 = t_us; run_ms(8000);
+    CHECK(charging() && ev_code_since(0x25U, t0 + MS(3000)) > 0, "Table 15: the EV does not say 0x25 any more after LIN sleep");
+    (void)nodes[EV_N]->set_fixed_load(0); run_ms(500); t0 = t_us; run_ms(2000);
+    CHECK(ev_code_since(0x25U, t0) == 0, "the EV still says 0x25 after the product has taken it back");
+}
+
+static unsigned code_since(unsigned code, unsigned long from_us) {
+    unsigned long n = vb_frame_count(0), i; unsigned k, c = 0;
+    for (i = 0; i < n; i++) { const vb_frame_t *f = vb_frame(0, i); if (f && f->nbytes == 9U && f->id == 11 && frame_start_us(f) >= from_us) for (k = 2; k < 8U; k++) if (f->bytes[k] == code) c++; }
+    return c;
+}
+
+/* The first list of information codes in a new control sequence holds the codes that are valid then, not the page written last. The argument: 0 the EV has reported a fixed load (0x25), and the next vehicle has none;
+   1 the same EV after LIN sleep, in which the fixed load has ended; 2 the SE has said 0x19 (a setting of 0 A), and a new setting comes while the pair sleeps */
+/* REQ: J3068 9.4.1.2, J3068 9.4.1.3 */
+static void sc_first_code_list(void) {
+    unsigned long t0;
+    bench_start(200);
+    if (g_param < 2UL) CHECK(nodes[EV_N]->set_fixed_load(1) == 1, "this layer has no fixed load");
+    CHECK(run_to_charging(8000), "no charging within 8 s"); run_ms(2000);
+    if (g_param == 0UL) {
+        CHECK(ev_code_since(0x25U, 0) > 0, "the EV has not said 0x25: this shows nothing");
+        unplug(); run_ms(8000); (void)nodes[EV_N]->set_fixed_load(0); run_ms(100); plug_in(0x66); t0 = t_us;
+    } else if (g_param == 1UL) {
+        (void)to_sleep(); run_ms(1000); (void)nodes[EV_N]->set_fixed_load(0); run_ms(500); console_send(EV_N, ">EU:82:C#"); t0 = t_us;
+    } else {
+        console_send(SE_N, ">SI:00#"); run_ms(24000);
+        CHECK(asleep_se() && code_since(0x19U, 0) > 0, "the pair does not sleep, or 0x19 was not said: this shows nothing");
+        console_send(SE_N, ">SI:10#"); t0 = t_us;
+    }
+    run_ms(8000);
+    CHECK(charging(), "no charging in the new control sequence");
+    if (g_param < 2UL) CHECK(ev_code_since(0x25U, t0) == 0, "9.4.1.3: the EV still says 0x25 in %u places of the new control sequence", ev_code_since(0x25U, t0));
+    else CHECK(code_since(0x19U, t0) == 0, "9.4.1.2: the SE still says 0x19 in the new control sequence");
+}
+
 /* An internal fault, reported by the product (lincp_report_fault). The argument: 0 at the SE while charging, 1 at the EV while charging; 2, 3 the same before the first header is answered; 4, 5 in Init; 6, 7 after a
    restart by the SE, when the EV has just chosen its version and the SE has not completed the selection: both are still in Ver.
    The supply is interrupted first, Deny_V included; then the status of the task in progress is Error for as long as the fault lasts, S2 and the contactor stay open, and the pair charges again when
@@ -6005,7 +6056,7 @@ static const scenario_t SCENARIOS[] = {
     { "cp_glitch_is_ignored", sc_cp_glitch_is_ignored }, { "cp_level_9_stays", sc_cp_level_9_stays }, { "cp_level_held", sc_cp_level_held }, { "cp_level_glitch", sc_cp_level_glitch },
     { "offer_limits", sc_offer_limits }, { "new_connection_after_failure", sc_new_connection_after_failure }, { "headers_stop_s2_open", sc_headers_stop_s2_open },
     { "old_timer_ends_with_the_sequence", sc_old_timer_ends_with_the_sequence }, { "init_fails_at_the_se", sc_init_fails_at_the_se }, { "user_stop_outlasts_a_restart", sc_user_stop_outlasts_a_restart },
-    { "setting_of_zero", sc_setting_of_zero }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
+    { "setting_of_zero", sc_setting_of_zero }, { "fixed_load_told_before", sc_fixed_load_told_before }, { "first_code_list", sc_first_code_list }, { "old_init_frames", sc_old_init_frames }, { "ev_reads_level_0", sc_ev_reads_level_0 }, { "dead_bus_at_level_0", sc_dead_bus_at_level_0 },
     { "unconfigured_ev", sc_unconfigured_ev }, { "pwm_session", sc_pwm_session }, { "pwm_stop", sc_pwm_stop }, { "pwm_not_after_a_dip", sc_pwm_not_after_a_dip }, { "pwm_not_after_lin", sc_pwm_not_after_lin }, { "pwm_diode_lost", sc_pwm_diode_lost }, { "pwm_cp_level_held", sc_pwm_cp_level_held }, { "pwm_and_an_ev_on_lin", sc_pwm_and_an_ev_on_lin },
     { "ev_chooses_pwm", sc_ev_chooses_pwm }, { "pwm_sleep", sc_pwm_sleep }, { "pwm_random", sc_pwm_random }, { "stopped_ev_takes_part_again", sc_stopped_ev_takes_part_again },
     { "late_choice_keeps_the_error", sc_late_choice_keeps_the_error }, { "se_restart_ends_the_hold", sc_se_restart_ends_the_hold }, { "rcd_trip", sc_rcd_trip }, { "setting_per_contact", sc_setting_per_contact },

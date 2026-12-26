@@ -186,13 +186,23 @@ bool lin_cp_se_asleep_p(uint8_t ch) { return (bool)(SchedulePicker[ch] == StartS
 ************************<EV_CONFIG*************************
 ***********************************************************/
 
+/* What the product has told is no leftover of the connection before: it is said again after the list has been cleared */
+static bool fixed_load[2];
+static void say_fixed_load(uint8_t ch) { if (fixed_load[ch]) (void)set_info_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX); }
+void lin_cp_ev_fixed_load_set(uint8_t ch, bool on) {
+  fixed_load[ch] = on;
+  if (on) say_fixed_load(ch); else (void)clear_info_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX);
+}
+
 uint32_t clear_last_connectionA(void * a)  {
   clear_all_info_codes(A);
+  say_fixed_load(A);
   return 0;
 }
 
 uint32_t clear_last_connectionB(void * a)  {
   clear_all_info_codes(B);
+  say_fixed_load(B);
   return 0;
 }
 
@@ -305,6 +315,7 @@ uint8_t lin_cp_se_connection_type(uint8_t ch) { return SeConnType[ch]; }
 uint8_t lin_cp_ev_connection_type(uint8_t ch) { (void)ch; return EV_CONNTP; }   /* the EV's own */
 
 static void init_signals(uint8_t ch) {
+  info_codes_new_start(ch);
 #ifdef __HIWARE__
 #pragma MESSAGE DISABLE C2705
 #endif
@@ -669,6 +680,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         version_to_tell[ch] = TRUE;   /* the main loop prints it */
         if (SeStatusVer[ch] == Complete) unschedule(version_timeout(ch));   /* 10.3.1.1: the selection is done when the SE has completed it too (or its Init frames come) */
         clear_info_codes_but_restarts(ch);  //clear anything that might be left over from previous connection
+        say_fixed_load(ch);
       }
     } else  {
       PrintConsoleString("Incorrect SE Status, V:" ,0);
@@ -718,9 +730,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     SeMaxCurrentsRcvd[ch] = TRUE;
     two_wire_init[ch]     = init_says_two_wire(SeMaxAmpsL2[ch], SeMaxAmpsL3[ch], SP(EvMaxAmpsL2[ch], NotAvail_8bit), SP(EvMaxAmpsL3[ch], NotAvail_8bit));   /* the EV's own as it writes them */
   }
-  if (LFT(ch, EvInfoList)) {
-    xmit_info_code_page(ch);
-  }
+  info_code_pages(ch);
   if (LFT(ch, SeInfoList)) {
     rcv_info_code_page(ch);
   }
@@ -1310,6 +1320,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
         (void)set_priority_info_code(ch, SEINFOENTRY_INT_FAULT_RESTART);
         int_Restart[ch] = FALSE;
       }
+      info_codes_new_start(ch);
       StartScheduleVer(ch);
       SchedulePicker[ch] = RunVer; // Will run next time through this loop
       break;
@@ -1602,9 +1613,7 @@ void DetermineLINCPState(uint8_t ch, SCHEDULE_PICKER_EVENTS SchedulePickerMessag
     if (LFT(ch, EvModeCtrl)) { LFC(ch, EvModeCtrl); if (in_op) ev_responded = TRUE; }
     if (ev_responded) schedule_and_reset(T_NOLIN, op_timeout(ch), NULL);
   }
-  if (LFT(ch, SeInfoList)) {
-    xmit_info_code_page(ch);
-  }
+  info_code_pages(ch);
   if (LFT(ch, EvInfoList)) {
     rcv_info_code_page(ch);
   }

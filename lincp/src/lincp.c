@@ -212,11 +212,7 @@ bool lincp_ev_set_fixed_load(uint8_t ch, bool needs_ev_min) {
   hal_irq_state_t s;
   if (ch > 1U) return FALSE;
   s = hal_irq_save();
-  if (needs_ev_min) {
-    (void)set_info_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX);
-  } else {
-    (void)clear_info_code(ch, EVINFOENTRY_LOAD_REQUIRES_EVMINCURRENTX);
-  }
+  lin_cp_ev_fixed_load_set(ch, needs_ev_min);
   hal_irq_restore(s);
   return TRUE;
 #else

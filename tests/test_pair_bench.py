@@ -109,6 +109,8 @@ SCENARIOS += [("cp_held_at_%d_%d_v" % divmod(v, 10), "cp_level_held", (v,)) for 
 SCENARIOS += [("headers_stop_in_init", "headers_stop_s2_open", (0,)), ("headers_stop_in_ver", "headers_stop_s2_open", (1,)), ("headers_stop_in_a_pause", "headers_stop_s2_open", (2,)),
               ("state_passes_in_one_tick_se", "state_passes_in_one_tick", (0,)), ("state_passes_in_one_tick_ev", "state_passes_in_one_tick", (1,)),
               ("setting_of_zero_while_charging", "setting_of_zero", (0,)), ("setting_of_zero_before_the_plug_in", "setting_of_zero", (1,))]
+SCENARIOS += [("fixed_load_told_before", "fixed_load_told_before", ())]
+SCENARIOS += [("first_code_list_%d" % k, "first_code_list", (k,)) for k in range(3)]
 SCENARIOS += [("internal_fault_%s_%s" % (("se", "ev")[k & 1], ("while_charging", "in_ver", "in_init", "after_the_choice")[k >> 1]), "internal_fault", (k,)) for k in range(8)]
 SCENARIOS += [("offer_limits_ev_minimum_0", "offer_limits", (0,))]
 SCENARIOS += [("sleep_wake_block_lost", "sleep_command_lost", (1,)), ("sleep_command_other_first_byte", "sleep_unasked", (1,)), ("sleep_command_other_data", "sleep_unasked", (2,)),
@@ -612,6 +614,9 @@ VARIANTS = [
     ("a_residual_current_trip_counts_as_a_fault", [("src/pilot.c", "(charge_control[ch] & CHARGING_DISABLED_ERROR) != 0", "(charge_control[ch] & CHARGE_CONTROL_FAULTS) != 0")], "rcd_trip", (), ("fail", "residual-current trip")),
     ("se_shows_its_error_before_s2_opens", [("src/lin-cp.c", " && (Pilot_Voltage[ch] == STATE_B || (uint32_t)(GetCurrentRTITime() - fault_deny_at[ch]) >= T_SEOPEN)) {", ") {")], "internal_fault", (0,), ("fail", "before the EV had opened S2")),
     ("se_offers_0_a_for_ever", [("src/lin-cp.c", "  if (zero == setting_0[ch]) return;", "  if (zero || !zero) return;")], "setting_of_zero", (0,), ("fail", "with a setting of 0 A")),
+    ("the_ses_first_list_is_the_old_page", [("src/lin-cp.c", "      info_codes_new_start(ch);\n      StartScheduleVer(ch);", "      StartScheduleVer(ch);")], "first_code_list", (2,), ("fail", "9.4.1.2")),
+    ("the_evs_first_list_is_the_old_page", [("src/lin-cp.c", "static void init_signals(uint8_t ch) {\n  info_codes_new_start(ch);\n", "static void init_signals(uint8_t ch) {\n")], "first_code_list", (0,), ("fail", "9.4.1.3")),
+    ("a_fixed_load_is_forgotten_at_the_plug_in", [("src/lin-cp.c", "previous connection\n        say_fixed_load(ch);\n", "previous connection\n")], "fixed_load_told_before", (), ("fail", "Table 15")),
     ("se_hides_an_internal_fault", [("src/lin-cp.c", "        SeStatusOp[ch] = Error2bit;                    /* once S2", "        SeStatusOp[ch] = Deny_V;                    /* once S2")], "internal_fault", (0,), ("fail", "no SeStatusOp = Error")),
     # a peer whose answer the standard has a rule for
     ("ev_selects_a_version_the_se_lacks", [("src/protocol_version_handler.c", "      chosen_pver = pversions_list[i];", "      chosen_pver = 7;")],

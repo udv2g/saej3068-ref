@@ -32,6 +32,7 @@ void lin_cp_ev_start_values(uint8_t ch);         /* EV: CP level 0, the control 
 void lin_cp_ev_pages(uint8_t ch);                /* EV, from the ticks without a pass of the state machine: clears the page buffers after a restart of the SE */
 void tell_version(void);                         /* EV, from the main loop: prints the version it has chosen */
 #endif
+void lin_cp_ev_fixed_load_set(uint8_t ch, bool on);   /* EV: info code 0x25, for as long as the product says so */
 void lin_cp_no_connection(uint8_t ch);  /* SE: CP level 12 measured, no connection session spans that reset */
 
 void PrintLinCPStatus(uint8_t ch);

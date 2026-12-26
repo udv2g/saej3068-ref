@@ -4,7 +4,8 @@
 
 The generated configuration gives channel B an inert interface, so no LIN session can run there. This test builds lincp without CH_A_ONLY against a copy of the
 generated lin_app_names.h in which every signal and frame flag, of both interfaces, is a variable; the C test fills them and calls the handlers. It shows that
-each channel keeps its own received lists, and (with the sanitizers) that a page past the buffer is not stored. The mutations show that it sees both.
+each channel keeps its own received lists, (with the sanitizers) that a page past the buffer is not stored, and that the node's own list goes out as it was set and
+cleared, over random calls. The mutations show that it sees all of them.
 
     python3 -I -m unittest discover -s tests -p "test_two_channels.py"
 """
@@ -23,8 +24,10 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import open_stack  # noqa: E402
 READY = bool(CC and shutil.which("patch") and not open_stack.problems())
 
-# the defects of the code before 2026-12-23, put back one at a time: (file under lincp/, old text, new text, what shows it)
+# defects the code had (found on 2026-12-23 and 25), put back one at a time: (file under lincp/, old text, new text, what shows it)
 MUTATIONS = [
+    ("src/info_code_handler.c", "if (inserted < 0 && info_codes_xmit_buff_1[ch][index] == code) return FALSE;", "if (info_codes_xmit_buff_1[ch][index] == code) return FALSE;", "own list went out wrong"),
+    ("src/info_code_handler.c", "if (!end && (index != 0) && (curr == code)) return FALSE;", "if ((index != 0) && (curr == code)) return FALSE;", "own list went out wrong"),
     ("src/info_code_handler.c", "rcv_page >= RCV_BUFFER_SIZE / 6", "rcv_page > RCV_BUFFER_SIZE / 6", "info_codes_rcv_buff"),
     ("src/info_code_handler.c", "mem_copy(new_rcvd_codes, current_rcvd_codes[ch], 32);", "mem_copy(new_rcvd_codes, current_rcvd_codes[0], 32);", "a code received on B"),
     ("src/protocol_version_handler.c", "mem_copy(new_rcvd_protocol_versions[ch], rcvd_protocol_versions[ch], 32);",

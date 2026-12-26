@@ -83,7 +83,7 @@ bool set_info_code(uint8_t ch, uint8_t code) {
   for (i = 0; i < size; i++) {
     for (j = 0; j < 6; j++) {
       index = i * 6 + j;
-      if (info_codes_xmit_buff_1[ch][index] == code) return FALSE;
+      if (inserted < 0 && info_codes_xmit_buff_1[ch][index] == code) return FALSE;   /* once inserted, what follows is not the list: a page that has not been cleared */
       if (inserted >= 0) {
         info_codes_xmit_buff_1[ch][index] = XMIT_INFOENTRY_EMPTY;
       } else {
@@ -116,8 +116,8 @@ bool set_priority_info_code(uint8_t ch, uint8_t code) {
       index = i * 6 + j;
       curr  = prev;
       prev  = info_codes_xmit_buff_1[ch][index];
-      if ((index != 0) && (curr == code)) return FALSE;
-      if (curr == XMIT_INFOENTRY_EMPTY) end = TRUE;
+      if (curr == XMIT_INFOENTRY_EMPTY) end = TRUE;   /* what follows is not the list: a page that has not been cleared */
+      if (!end && (index != 0) && (curr == code)) return FALSE;
       info_codes_xmit_buff_1[ch][index] = end ? XMIT_INFOENTRY_EMPTY : curr;
     }
     if (end) {
@@ -137,6 +137,7 @@ bool clear_info_code(uint8_t ch, uint8_t code) {
   for (i = 0; i < size; i++) {
     for (j = 0; j < 6; j++) {
       index = i * 6 + j;
+      if (!removed && info_codes_xmit_buff_1[ch][index] == XMIT_INFOENTRY_EMPTY) return FALSE;   /* the end of the list: the code is not in it */
       if (info_codes_xmit_buff_1[ch][index] == code)  {
         print_info_code_change(ch, MY_ID_BOOL, code, FALSE);
         removed = TRUE;
@@ -179,8 +180,8 @@ void clear_info_codes_but_restarts(uint8_t ch) {
 void clear_info_code_when_sent(uint8_t ch, uint8_t code) {
   uint8_t k, free_slot = CLEAR_WHEN_SENT_SLOTS;
   bool listed = FALSE;
-  for (k = 0; k < XMIT_BUFFER_SIZE; k++) {
-    if (info_codes_xmit_buff_1[ch][k] == code) listed = TRUE;
+  for (k = 0; k < XMIT_BUFFER_SIZE && info_codes_xmit_buff_1[ch][k] != XMIT_INFOENTRY_EMPTY; k++) {   /* the list ends at its first empty entry: a walk over the whole buffer for each code made a long tick (docs/TIMING.md) */
+    if (info_codes_xmit_buff_1[ch][k] == code) { listed = TRUE; break; }
   }
   if (!listed) return;
   for (k = 0; k < CLEAR_WHEN_SENT_SLOTS; k++) {
@@ -241,7 +242,7 @@ void tell_info_code_changes(void) {
   }
 }
 
-void xmit_info_code_page(uint8_t ch) {
+static void codes_sent(uint8_t ch) {
   uint8_t k, j;
   /* the list frame has gone out with the page written last time: the codes waiting for that are now sent */
   for (k = 0; k < CLEAR_WHEN_SENT_SLOTS; k++) {
@@ -254,6 +255,10 @@ void xmit_info_code_page(uint8_t ch) {
       }
     }
   }
+}
+
+static void write_code_page(uint8_t ch) {
+  uint8_t j;
   if (xmit_page[ch] == 0) {
     copy_buffer(info_codes_xmit_buff_1[ch], info_codes_xmit_buff_2[ch], XMIT_BUFFER_SIZE);
   }
@@ -292,6 +297,38 @@ void xmit_info_code_page(uint8_t ch) {
 
   //clear flag
   LFC(ch, XMIT_INFO(List));
+}
+
+void xmit_info_code_page(uint8_t ch) {
+  codes_sent(ch);
+  write_code_page(ch);
+}
+
+/* A new control sequence begins (J3068 9.4.1.2, 9.4.1.3, 8.3.24): its first list holds the codes that are valid then. The page that was written last may be from the sequence before, or for another
+   connection. Until a list frame has gone out, a change of the codes still goes into it */
+enum { LIST_RUNS = 0, LIST_BEGINS, LIST_WAITS };
+static uint8_t list_start[2];
+void info_codes_new_start(uint8_t ch) { list_start[ch] = LIST_BEGINS; }
+
+/* in every pass: the next page once the one before has gone out */
+void info_code_pages(uint8_t ch) {
+  uint8_t j;
+  bool sent = (bool)LFT(ch, XMIT_INFO(List));
+  if (sent) {
+    codes_sent(ch);
+    if (list_start[ch] == LIST_WAITS) list_start[ch] = LIST_RUNS;
+  }
+  if (list_start[ch] == LIST_RUNS) {
+    if (sent) write_code_page(ch);
+    return;
+  }
+  if (!sent && list_start[ch] == LIST_WAITS) {
+    for (j = 0; j < 6U && written_page[ch][j] == info_codes_xmit_buff_1[ch][j]; j++) { }
+    if (j == 6U) return;                       /* as written */
+  }
+  list_start[ch] = LIST_WAITS;
+  xmit_page[ch] = 0;
+  write_code_page(ch);
 }
 
 void rcv_info_code_page(uint8_t ch) {
